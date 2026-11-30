@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30b';
+const APP_VERSION = '2026.11.30c';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -666,6 +666,7 @@ function vSettings() {
     <div class="bar"><span class="btn o file">Load calibration file<input type="file" accept="application/json,.json" id="calIn"></span></div></div>
   <div class="card"><h2>Homeworks customers</h2><div class="mut">${CUST ? `${CUST.list.length} customers, saved ${esc(new Date(CUST.saved).toLocaleString('en-CA'))}.` : 'No customer list on this tablet yet.'} Save the list from the Send page in Claude (button at the top), then load it here. Refresh it now and then for new customers.</div>
     <div class="bar"><span class="btn o file">Load customer list<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
+  <div class="card"><h2>Satellite map</h2><label>Esri API key (optional)<input id="mapKey" value="${esc(ls.get('oce-mapkey', ''))}" autocomplete="off" spellcheck="false" placeholder="Paste key from location.arcgis.com"></label><div class="mut sm">Stored on this tablet only.</div></div>
   <div class="card"><h2>Price data</h2><div class="mut">Master ${esc(M.version)} built ${esc(M.built)} · ${M.services.length} services · ${M.tasks.length} tasks · ${M.materials.length} materials · ${M.rentals.length} rentals. Green Thumb ${esc(PL.stock_date)}, ${PL.rows.length} rows${PL.flag ? ' · ' + esc(PL.flag) : ''}. App ${APP_VERSION}.</div>
     <div class="bar"><button class="o" data-act="refreshData">Check for updates</button></div><div class="mut sm">Needs a connection. Without one, the saved copy keeps working.</div></div>`;
 }
@@ -769,7 +770,8 @@ async function openMap() {
   sheet = { type: 'map' }; renderSheet();
   try { await loadLeaflet(); } catch (e) { $('#map').innerHTML = '<div class="flag" style="margin:12px">The map needs a connection. Use Measure shapes offline.</div>'; return; }
   const m = L.map('map', { zoomControl: true, maxZoom: 21 });
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics' }).addTo(m);
+  const key = ls.get('oce-mapkey', '');
+  L.tileLayer(key ? 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=' + encodeURIComponent(key) : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics' }).addTo(m);
   m.setView([49.27, -124.18], 17);
   const pts = [], layer = L.polygon([], { color: '#c9732c', weight: 3, fillOpacity: 0.25 }).addTo(m), line = L.polyline([], { color: '#ffe08a', weight: 3, dashArray: '6 6' }).addTo(m), marks = L.layerGroup().addTo(m);
   const upd = () => {
@@ -966,6 +968,7 @@ document.addEventListener('input', e => {
   if (t.dataset.sdepth) { const [sid, sl] = t.dataset.sdepth.split('|'); const c = cfgOf(sid); c.slots[sl] = Object.assign(c.slots[sl] || {}, { depth: numv(t.value) }); save(); livePrice(); return; }
   if (t.dataset.xq) { it.extra[+t.dataset.xq].q = t.value; save(); livePrice(); return; }
   if (t.dataset.plq != null) { it.plants[+t.dataset.plq].qty = parseInt(t.value) || 0; save(); livePrice(); return; }
+  if (t.id === 'mapKey') { ls.set('oce-mapkey', t.value.trim()); return; }
   if (t.id === 'mkText' && MK) { MK.text = t.value; return; }
   if (t.dataset.sh) { const [i, j] = t.dataset.sh.split('|').map(Number); const x = it.shapes[i]; x.v = x.v || []; x.v[j] = t.value; save(); const tot = it.shapes.reduce((o, y) => { const c = shapeCalc(y); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); $('#shTot').textContent = num(tot.A, 1) + ' sq ft'; $('#shPer').textContent = 'Outside edge ≈ ' + num(tot.P, 1) + ' ft'; return; }
   if (t.id === 'addSearch') { sheet.q = t.value; const el = document.createElement('div'); el.innerHTML = addSheet(); $('#addList').innerHTML = el.querySelector('#addList').innerHTML; return; }
