@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01d';
+const APP_VERSION = '2026.12.01e';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -1045,7 +1045,13 @@ async function openMap() {
 
 let LAST_EDIT = 0;
 function safeToReload() { const a = document.activeElement; return !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && Date.now() - LAST_EDIT > 8000 && !sheet; }
-async function applyUpdate(reg) { flushSave(); window.__oceUpdating = true; try { await loadData(true); } catch (e) { } if (reg && reg.waiting) reg.waiting.postMessage('skip'); else location.reload(); }
+// switch to the new version straight away; price data reloads with it. Fallback reload if the switch is slow.
+let UPDATING = false;
+function applyUpdate(reg) {
+  if (UPDATING) return; UPDATING = true; flushSave(); window.__oceUpdating = true;
+  if (reg && reg.waiting) reg.waiting.postMessage('skip');
+  setTimeout(() => location.reload(), reg && reg.waiting ? 4000 : 0);
+}
 function showUpdate() {
   if ($('#upd')) return;
   const d = document.createElement('div'); d.id = 'upd'; d.className = 'updbar';
