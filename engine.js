@@ -266,7 +266,10 @@
         const sids = item.kind === 'family' ? (FAM[item.fam].tiers[tier] || []) : [item.svc];
         parts = sids.map((sid, i) => priceService(sid, item, Object.assign({}, opts, { tier, first: i === 0 })));
       }
-      parts.forEach(p => { res.sell += p.sell; res.lab += p.lab; res.mat += p.mat; res.ph += p.ph; res.cost += p.cost; res.flags.push(...p.flags); });
+      const rec = item.kind !== 'planting' && parts.some(p => (M.recurring || []).includes(p.sid));
+      const v = rec ? Math.max(1, Math.round(+(item.m || {}).visits || 1)) : 1;
+      parts.forEach(p => { res.sell += p.sell * v; res.lab += p.lab * v; res.mat += p.mat * v; res.ph += p.ph * v; res.cost += p.cost * v; res.flags.push(...p.flags); });
+      res.visits = v; res.recurring = rec;
       res.parts = parts;
       res.tm = parts.some(p => p.mode === 'tm');
       res.assess = parts.length > 0 && parts.every(p => p.mode === 'assess');
