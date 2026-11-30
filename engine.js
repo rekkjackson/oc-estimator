@@ -233,7 +233,7 @@
         if (qty > row.qty) o.flags.push(row.variety + ' ' + row.pot + ': only ' + row.qty + ' in stock');
         if (n > 15) o.flags.push(row.variety + ' ' + row.pot + ': large stock, handling by assessment');
         o.mats.push(line);
-        (n <= 3 ? small : large).push({ n: qty, pot: row.pot });
+        (n <= 7 ? small : large).push({ n: qty, pot: row.pot });
       });
       const f = opts.f || {};
       [[474944, small], [474945, large]].forEach(([sid, list]) => {

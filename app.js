@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30d';
+const APP_VERSION = '2026.11.30f';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -98,7 +98,26 @@ function tierWhat(it, t) {
 }
 const calMap = () => { if (!CAL || !job || job.settings.useCal === false) return null; const o = {}; for (const k in CAL.factors) o[k] = CAL.factors[k].f; return o; };
 const opts = a => ({ level: job.settings.level, hourly: job.settings.hourly, f: a.f, cal: calMap() });
-const TOT = (j, force) => E.jobTotals(j, PIDX, force, j === job ? calMap() : (CAL && j.settings.useCal !== false ? Object.fromEntries(Object.entries(CAL.factors).map(([k, v]) => [k, v.f])) : null));
+const TOT = (j, force) => {
+  const t = E.jobTotals(j, PIDX, force, j === job ? calMap() : (CAL && j.settings.useCal !== false ? Object.fromEntries(Object.entries(CAL.factors).map(([k, v]) => [k, v.f])) : null));
+  const pct = Math.max(0, Math.min(50, +j.discount || 0));
+  t.list = t.pre; t.discPct = pct; t.disc = t.pre * pct / 100;
+  if (pct) { t.pre = t.pre - t.disc; t.gst = t.pre * M.gst; t.total = t.pre + t.gst; t.margin = t.pre - t.cost; t.mpct = t.pre ? t.margin / t.pre : 0; }
+  return t;
+};
+const floor = () => (job && job.settings.floor != null ? job.settings.floor : (M.margin_floor || 0.2));
+// pricing confidence: hours-weighted, from each task's baseline confidence
+function confidence(j) {
+  let w = 0, h = 0, prov = 0; const mats = new Set();
+  j.areas.forEach(a => a.items.forEach(it => { const r = E.priceItem(it, E.chosenTier(it), opts(a), PIDX); r.parts.forEach(p => {
+    if (p.mode === 'assess') return;
+    const s = E.S[p.sid] || {};
+    if (p.tasks && p.tasks.length) p.tasks.forEach(x => { const c = (E.T[x.id] || {}).conf || 0.7; w += x.h * c; h += x.h; if (c < 0.6) prov += x.h; });
+    else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t => (E.T[t] || {}).conf || 0.7); const c = cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7; w += p.ph * c; h += p.ph; if (c < 0.6) prov += p.ph; }
+    (p.mats || []).forEach(m => { const mt = E.MAT[m.id]; if (mt && /ALLOWANCE|BALLPARK|PROXY|BOOK RATE|PUBLIC LIST/i.test(mt.status || '')) mats.add(mt.name); });
+  }); }));
+  return { score: h ? w / h : 0, hours: h, prov, mats: [...mats] };
+}
 
 // ---------- header / nav ----------
 function updateHeader() {
@@ -264,10 +283,13 @@ function totalsCard(t) {
   ${t.flags.length ? `<div class="flag">${t.flags.length} item${t.flags.length > 1 ? 's' : ''} to check: ${esc(t.flags.slice(0, 4).join(' · '))}${t.flags.length > 4 ? ' …' : ''}</div>` : ''}
   <div class="kv"><span>Subtotal</span><span class="money">${money(t.sub)}</span></div>
   ${t.top ? `<div class="kv"><span>Job minimum top-up</span><span class="money">${money(t.top)}</span></div>` : ''}
+  ${t.disc ? `<div class="kv"><span>Discount (${num(t.discPct, 1)}%)</span><span class="money">−${money(t.disc)}</span></div>` : ''}
   <div class="kv"><span>GST</span><span class="money">${money(t.gst)}</span></div>
   <div class="kv b"><span>Total</span><span class="money">${money(t.total)}</span></div>
   ${t.tm ? `<div class="kv"><span>T&amp;M deposit (50%)</span><span class="money">${money(t.deposit)}</span></div>` : ''}
-  <div class="mut sm" style="margin-top:8px">Internal: cost ${money(t.cost)} · margin ${money(t.margin)} (${Math.round(t.mpct * 100)}%) · ${num(t.ph, 1)} person-hours · ${num(t.crewDays, 1)} crew days at ${job.settings.crew} people · L${job.settings.level}</div></div>`;
+  <div class="mut sm" style="margin-top:8px">Internal: cost ${money(t.cost)} · margin ${money(t.margin)} (${Math.round(t.mpct * 100)}%) · ${num(t.ph, 1)} person-hours · ${num(t.crewDays, 1)} crew days at ${job.settings.crew} people · L${job.settings.level}</div>
+  ${t.pre > 0 && t.mpct < floor() - 0.0005 ? `<div class="flag">Margin ${num(t.mpct * 100, 1)}% is below your ${num(floor() * 100, 1)}% floor.${t.disc ? ' Reduce the discount.' : ''}</div>` : ''}
+  ${(() => { const c = confidence(job); if (!c.hours) return ''; const pc = Math.round(c.score * 100); return `<div class="kv" style="margin-top:6px"><span>Pricing confidence</span><span><span class="tag ${pc >= 75 ? '' : 'w'}">${pc}%</span></span></div><div class="mut sm">${c.prov ? num(c.prov, 1) + ' h on low-confidence rates. ' : ''}${c.mats.length ? c.mats.length + ' material price' + (c.mats.length > 1 ? 's' : '') + ' to confirm with suppliers before a firm quote.' : 'Material prices are set.'}</div>`; })()}</div>`;
 }
 
 function vArea() {
@@ -407,12 +429,13 @@ function vPlanting(a, it) {
     <div class="chips"><button class="chip ${q.evergreen ? 'on' : ''}" data-act="ptog" data-k="evergreen">Evergreen</button><button class="chip ${q.native ? 'on' : ''}" data-act="ptog" data-k="native">Native</button></div>
     <label>Theme<select data-pqs="theme"><option value="">No theme</option>${M.themes.map(t => `<option value="${t.id}" ${q.theme === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
     <label>Bed area (sq ft, optional)<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
-    <button data-act="picker" class="w">Open plant picker</button></div>
+    <div class="bar"><button data-act="planBuild">${(it.plants || []).length ? 'Rebuild planting plan' : 'Build planting plan'}</button>${(it.plants || []).length && it.planSeed ? '<button class="o" data-act="planShuffle">Try other plants</button>' : ''}<button class="o" data-act="picker">Open plant picker</button></div>
+    <div class="mut sm">The plan uses the bed area, questions and theme: about one feature plant per 120 sq ft, one shrub per 25 sq ft and one perennial or groundcover per 7 sq ft, all from Green Thumb stock.</div></div>
   <div class="card"><h2>Plant schedule</h2>
     ${(it.plants || []).length ? `<table class="tbl"><thead><tr><th>Plant</th><th class="num">Qty</th><th>${TN[tierTab]} size</th><th></th></tr></thead><tbody>${it.plants.map((pl, i) => {
       const opts2 = PIDX.byVar[pl.variety] || [];
       const sel = (pl.pick || {})[tierTab];
-      return `<tr><td>${esc(pl.variety)}<div class="mut sm">${esc(pl.type || '')}</div></td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(pl.qty)}"></td>
+      return `<tr><td>${esc(pl.variety)}<div class="mut sm">${esc(pl.type || '')}${pl.role ? ' · ' + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : ''}</div></td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(pl.qty)}"></td>
       <td><select data-plpot="${i}">${opts2.map(r => `<option value="${r.i}" ${r.i === sel ? 'selected' : ''}>${esc(r.pot)}${r.size && r.size !== '-' ? ' ' + esc(r.size) : ''} · ${money(r.price[0] * (1 + M.plant_markup))} · ${r.qty} in stock</option>`).join('')}</select></td>
       <td><button class="s d" data-act="delPlant" data-i="${i}" aria-label="Remove">×</button></td></tr>`;
     }).join('')}</tbody></table>` : '<div class="mut">No plants yet. Answer the questions, then open the plant picker.</div>'}
@@ -439,6 +462,36 @@ function pickerSheet(it) {
       return `<div class="it"><div class="n"><b>${esc(v)}</b><div class="mut sm">${esc(r0.type)}${r0.sun ? ` · ${{ F: 'full sun', P: 'part sun', S: 'shade' }[r0.sun] || ''}${r0.deer === 'R' ? ' · deer resistant' : ''}${r0.water === 'L' ? ' · drought tolerant' : ''}${r0.evergreen === 'Y' ? ' · evergreen' : ''}` : ' · untagged'}</div><div class="sm">${l.map(r => `<span class="tag">${esc(r.pot)} ${money0(r.price[0] * (1 + M.plant_markup))} · ${r.qty}</span>`).join(' ')}</div></div>
       ${has.has(v) ? '<span class="tag">added</span>' : `<input class="qty" type="number" min="1" step="1" inputmode="numeric" value="3" data-pkq="${esc(v)}"><button class="s" data-act="pkAdd" data-v="${esc(v)}">Add</button>`}</div>`;
     }).join('') || '<div class="mut">No plants match. Loosen the questions or turn off In stock.</div>'}</div></div>`;
+}
+
+
+// ---------- one-tap planting plan ----------
+const ROLE_TYPES = { feature: ['Tree', 'Conifer', 'Camellia', 'Rhodo', 'General', 'Native Plant'], shrub: ['General', 'Rhodo', 'Conifer', 'Camellia', 'Native Plant', 'Heather'], small: ['Perennial', 'Grass', 'Fern', 'Ground Cover', 'Heather', 'Native Plant'] };
+function roleOf(r) {
+  if (['Edible', 'Palm', 'Exotic', 'Vine'].includes(r.type)) return null;
+  if (r.height === 'T' || r.height === 'L' || r.type === 'Tree') return 'feature';
+  if (r.height === 'S' || ['Perennial', 'Grass', 'Fern', 'Ground Cover'].includes(r.type)) return 'small';
+  return 'shrub';
+}
+function rng(seed) { let x = seed % 2147483647 || 1; return () => (x = x * 16807 % 2147483647) / 2147483647; }
+function buildPlan(it, seed) {
+  const q = Object.assign({ inStock: true }, it.q), bed = +q.bed || 0;
+  if (bed < 10) return { err: 'Enter the bed area first (sq ft).' };
+  const ok = plantFilter(q), byV = {};
+  PIDX.rows.forEach(r => { if (!ok(r)) return; const role = roleOf(r); if (!role) return; if (role === 'feature' && q.height === 'small') return; if (role === 'feature' && q.height === 'medium' && r.height === 'T') return; (byV[r.variety] = byV[r.variety] || { v: r.variety, type: r.type, role, stock: 0, tagged: !!r.sun }).stock += r.qty; });
+  const rnd = rng(seed || 1);
+  const need = { feature: bed >= 60 ? Math.max(1, Math.round(bed / 120)) : 0, shrub: Math.max(1, Math.round(bed / 25)), small: Math.max(3, Math.round(bed / 7)) };
+  const kinds = { feature: Math.min(2, need.feature), shrub: Math.min(4, Math.max(1, Math.ceil(need.shrub / 3))), small: Math.min(5, Math.max(1, Math.ceil(need.small / 5))) };
+  const out = [], miss = [];
+  ['feature', 'shrub', 'small'].forEach(role => {
+    if (!need[role]) return;
+    const pool = Object.values(byV).filter(x => x.role === role).map(x => Object.assign({ k: (x.tagged ? 2 : 0) + Math.min(2, Math.log10(x.stock + 1)) + rnd() * 2 }, x)).sort((a, b) => b.k - a.k);
+    const pick = pool.slice(0, kinds[role]);
+    if (!pick.length) { miss.push(role); return; }
+    let left = need[role];
+    pick.forEach((x, i) => { const n = i === pick.length - 1 ? left : Math.max(1, Math.round(need[role] / pick.length)); left -= n; if (n > 0) out.push({ variety: x.v, type: x.type, qty: n, role, pick: { F: autoPot(x.v, 'F'), S: autoPot(x.v, 'S'), P: autoPot(x.v, 'P') } }); });
+  });
+  return { plants: out, miss, need };
 }
 
 // ---------- add-work sheet ----------
@@ -542,6 +595,7 @@ function vPresent() {
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
   ${g.length ? `<h2 class="cv-area">Our guarantee</h2><div class="cv-item"><div class="body"><ul>${g.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}
   <div class="cv-item"><div class="body sm mut">Estimate valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}. Your official estimate arrives from Outside Concepts through Homeworks for review and acceptance. Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca</div></div>
+  ${tC.disc ? `<div class="cv-item"><div class="body"><b>Includes a ${num(tC.discPct, 1)}% discount</b> (${money(tC.disc * (1 + M.gst))} off, GST included).</div></div>` : ''}
   <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid ${M.valid_days} days.${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div></div>`;
 }
 function plantBullets(it, t) {
@@ -598,8 +652,11 @@ function buildPayload() {
     if (fx || a.notes) notes.push(`[${a.name}] site: ${fx || 'standard'}${a.notes ? ' · ' + a.notes : ''}`);
   });
   if (tot.top > 0) lines.push({ itemId: null, name: 'Job minimum', description: 'Minimum charge for a visit.', price: +tot.top.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
+  const cf = confidence(job);
   const head = [`Outside Concepts estimator ${APP_VERSION} · data ${M.version} · L${job.settings.level} · crew ${job.settings.crew} · hourly pricing: ${job.settings.hourly}`,
     `Selected total ${money(tot.pre)} + GST ${money(tot.gst)} = ${money(tot.total)} · cost ${money(tot.cost)} · margin ${money(tot.margin)} (${Math.round(tot.mpct * 100)}%) · ${num(tot.ph, 1)} person-hours · ${num(tot.crewDays, 1)} crew days`];
+  head.push(`Pricing confidence ${Math.round(cf.score * 100)}%${cf.prov ? ' · ' + num(cf.prov, 1) + ' h on low-confidence rates' : ''}${cf.mats.length ? ' · confirm prices: ' + cf.mats.join('; ') : ''}`);
+  if (tot.disc) head.push(`Discount ${num(tot.discPct, 1)}% = ${money(tot.disc)} · margin after discount ${Math.round(tot.mpct * 100)}%`);
   if (tot.flags.length) head.push('CHECK: ' + tot.flags.join(' | '));
   if (job.prop.notes) head.push('Property: ' + job.prop.notes);
   if (job.notes) head.push('Job notes: ' + job.notes);
@@ -613,7 +670,8 @@ function buildPayload() {
     notes: (job.wants.text ? 'Your request: ' + job.wants.text.trim() + '\n\n' : '') + 'Prepared on site by Outside Concepts Landscaping.',
     terms: terms.join('\n'),
     internalNotes: head.join('\n') + '\n\n' + notes.join('\n\n'),
-    lines, totals: { sub: +tot.sub.toFixed(2), top: +tot.top.toFixed(2), pre: +tot.pre.toFixed(2), gst: +tot.gst.toFixed(2), total: +tot.total.toFixed(2), hours: +tot.ph.toFixed(2), deposit: +tot.deposit.toFixed(2) },
+    discountPercent: tot.discPct || 0,
+    lines, totals: { list: +tot.list.toFixed(2), disc: +tot.disc.toFixed(2), sub: +tot.sub.toFixed(2), top: +tot.top.toFixed(2), pre: +tot.pre.toFixed(2), gst: +tot.gst.toFixed(2), total: +tot.total.toFixed(2), hours: +tot.ph.toFixed(2), deposit: +tot.deposit.toFixed(2) },
   };
 }
 
@@ -628,6 +686,9 @@ function vSend() {
   <div class="grid"><div class="card"><h2>Checklist</h2>${checks.map(([ok, l]) => `<div class="it"><div class="n">${esc(l)}</div><span class="tag ${ok ? '' : 'w'}">${ok ? 'OK' : 'Check'}</span></div>`).join('')}
     ${t.flags.length ? `<div class="flag">${t.flags.map(esc).join('<br>')}</div>` : ''}</div>
   ${totalsCard(t)}</div>
+  <div class="card"><h2>Discount</h2><div class="row"><label>Discount on the whole estimate (%)<input type="number" min="0" max="50" step="0.5" inputmode="decimal" id="discIn" value="${esc(job.discount || '')}" placeholder="0"></label>
+    <label>Margin floor (%)<input type="number" min="0" max="80" step="1" inputmode="decimal" id="floorIn" value="${Math.round(floor() * 100)}"></label></div>
+    <div class="mut sm">The discount goes to Homeworks as the estimate discount. You're warned when margin drops below the floor.</div></div>
   <div class="card"><h2>Send to Homeworks</h2>
     <label>Estimate title<input data-bind="title" value="${esc(job.title)}" placeholder="${esc(pl.title)}"></label>
     <div class="mut">Makes a job file with ${pl.lines.length} lines (${pl.lines.filter(l => l.include).length} switched on) and ${nPhotos} photos. Open the Outside Concepts Send page in Claude, load the file and tap Upload. You can also drop the file into a Claude chat.</div>
@@ -898,6 +959,14 @@ document.addEventListener('click', async e => {
       it.plants.push({ variety: v, type: r0 ? r0.type : '', qty, pick: { F: autoPot(v, 'F'), S: autoPot(v, 'S'), P: autoPot(v, 'P') } });
       save(); const y = $('#sheet .in').scrollTop; renderSheet(); $('#sheet .in').scrollTop = y; toast(`Added ${qty} × ${v}`); break;
     }
+    case 'planBuild': case 'planShuffle': {
+      if (a === 'planBuild' && (it.plants || []).length && !window.confirm('Replace the current plant schedule with a new plan?')) return;
+      it.planSeed = a === 'planShuffle' ? (it.planSeed || 1) + 7919 : (it.planSeed || Date.now() % 100000);
+      const r = buildPlan(it, it.planSeed);
+      if (r.err) { toast(r.err); return; }
+      it.plants = r.plants; save(); rerenderKeepScroll();
+      toast(`${r.plants.reduce((x, p) => x + p.qty, 0)} plants planned${r.miss.length ? '. No stock matched for: ' + r.miss.join(', ') : ''}`); break;
+    }
     case 'delPlant': it.plants.splice(+d.i, 1); save(); rerenderKeepScroll(); break;
     // present
     case 'cvPick': { const ar = job.areas.find(x => x.id === d.a), x = ar.items.find(i => i.id === d.i); x.pick = d.t; save(); rerenderKeepScroll(); break; }
@@ -952,6 +1021,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.act === 'tm') { it.tm = t.checked; save(); rerenderKeepScroll(); return; }
   if (t.id === 'sgArea' && t.value === '__new') { const x = ensureArea('Area ' + job.areas.length); save(); toast('New area added; rename it on the Site tab'); rerenderKeepScroll(); return; }
   // number fields commit on change (blur) for a full re-render
+  if (t.id === 'discIn' || t.id === 'floorIn') { rerenderKeepScroll(); return; }
   if (t.dataset.m || t.dataset.tq || t.dataset.sq || t.dataset.sdepth || t.dataset.xq || t.dataset.plq != null) rerenderKeepScroll();
 });
 document.addEventListener('input', e => {
@@ -968,6 +1038,8 @@ document.addEventListener('input', e => {
   if (t.dataset.sdepth) { const [sid, sl] = t.dataset.sdepth.split('|'); const c = cfgOf(sid); c.slots[sl] = Object.assign(c.slots[sl] || {}, { depth: numv(t.value) }); save(); livePrice(); return; }
   if (t.dataset.xq) { it.extra[+t.dataset.xq].q = t.value; save(); livePrice(); return; }
   if (t.dataset.plq != null) { it.plants[+t.dataset.plq].qty = parseInt(t.value) || 0; save(); livePrice(); return; }
+  if (t.id === 'discIn') { job.discount = Math.max(0, Math.min(50, parseFloat(t.value) || 0)); save(); return; }
+  if (t.id === 'floorIn') { job.settings.floor = Math.max(0, Math.min(0.8, (parseFloat(t.value) || 0) / 100)); save(); return; }
   if (t.id === 'mapKey') { ls.set('oce-mapkey', t.value.trim()); return; }
   if (t.id === 'mkText' && MK) { MK.text = t.value; return; }
   if (t.dataset.sh) { const [i, j] = t.dataset.sh.split('|').map(Number); const x = it.shapes[i]; x.v = x.v || []; x.v[j] = t.value; save(); const tot = it.shapes.reduce((o, y) => { const c = shapeCalc(y); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); $('#shTot').textContent = num(tot.A, 1) + ' sq ft'; $('#shPer').textContent = 'Outside edge ≈ ' + num(tot.P, 1) + ' ft'; return; }
