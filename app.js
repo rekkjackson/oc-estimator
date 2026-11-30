@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01b';
+const APP_VERSION = '2026.12.01c';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -1354,7 +1354,7 @@ async function loadData(fresh, passIn) {
   return true;
 }
 async function cacheTemplateImages() {
-  try { const c = await caches.open('oce-img'); const imgs = [...new Set(M.services.map(s => s.img).filter(Boolean))]; for (const k of await c.keys()) if (!k.url.includes('/icons/examples/') && !imgs.includes(k.url)) c.delete(k); for (const u of imgs) { if (await c.match(u)) continue; fetch(u, { mode: 'no-cors' }).then(r => c.put(u, r)).catch(() => { }); } } catch (e) { }
+  try { const c = await caches.open('oce-img'); const imgs = [...new Set(M.services.map(s => s.img).filter(Boolean))]; for (const k of await c.keys()) if (!k.url.includes('/icons/examples/') && !imgs.includes(k.url)) c.delete(k); const stale = Date.now() - (+ls.get('oce-imgsync', 0) || 0) > 12 * 3600 * 1000; if (navigator.onLine && stale) ls.set('oce-imgsync', Date.now()); for (const u of imgs) { if (!stale && await c.match(u)) continue; if (!navigator.onLine) continue; fetch(u, { mode: 'no-cors', cache: 'no-cache' }).then(r => c.put(u, r)).catch(() => { }); } } catch (e) { }
 }
 function lockScreen(msg) {
   $('#nav').innerHTML = '';
