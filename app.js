@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30k';
+const APP_VERSION = '2026.11.30l';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -242,6 +242,9 @@ function vJobs() {
     return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">exported</span>' : ''}</div></div>
       <div class="p money">${money0(t.total)}</div><button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
+  <div class="card"><h2>Backup</h2><div class="mut">Estimates live on this tablet only. Save a backup now and then (Drive, email or a computer). Restoring adds any estimates that aren't on the tablet already and keeps the ones that are.</div>
+    <div class="bar"><button class="o" data-act="backup">Save backup</button><span class="btn o file">Restore backup<input type="file" accept="application/json,.json" id="restoreIn"></span></div>
+    <div class="mut sm">${ls.get('oce-lastbackup', null) ? 'Last backup ' + esc(new Date(ls.get('oce-lastbackup')).toLocaleString('en-CA')) : 'No backup saved from this tablet yet.'}</div></div>
   <div class="mut sm">Saved on this tablet. Works offline. Price data ${esc(M.version)}, built ${esc(M.built)}. Green Thumb stock ${esc(PL.stock_date)}.</div>`;
 }
 
@@ -909,12 +912,20 @@ async function openMap() {
   MAP.find = find;
 }
 
+function showUpdate() {
+  if ($('#upd')) return;
+  const d = document.createElement('div'); d.id = 'upd'; d.className = 'updbar';
+  d.innerHTML = '<span>A new version of the estimator is ready.</span><button class="s" id="updGo">Update now</button>';
+  document.body.appendChild(d);
+  $('#updGo').onclick = async () => { window.__oceUpdating = true; try { await loadData(true); } catch (e) { } const reg = await navigator.serviceWorker.getRegistration(); if (reg && reg.waiting) reg.waiting.postMessage('skip'); else location.reload(); };
+}
 // ================= RENDER =================
 function render() {
   if (!M) return;
   if (!job && view !== 'jobs' && view !== 'settings') view = 'jobs';
   const V = { jobs: vJobs, client: vClient, site: vSite, area: vArea, item: vItem, present: vPresent, send: vSend, settings: vSettings }[view] || vJobs;
-  $('#main').innerHTML = V();
+  try { $('#main').innerHTML = V(); }
+  catch (err) { console.error(err); $('#main').innerHTML = `<div class="card"><h2>Something went wrong on this screen</h2><div class="flag">${esc(err && err.message || err)}</div><div class="mut">Your estimate is saved. Go back and try again; if it repeats, send me a screenshot.</div><div class="bar"><button data-act="go" data-v="site">Back to site</button><button class="o" data-act="go" data-v="jobs">Estimates</button></div></div>`; }
   nav(); updateHeader(); hydratePhotos();
   if (sheet) renderSheet(); else $('#sheet').hidden = true;
 }
@@ -1041,6 +1052,17 @@ document.addEventListener('click', async e => {
       } catch (err) { if (err && err.name !== 'AbortError') toast('Could not make the file: ' + err.message); }
       break;
     }
+    case 'backup': {
+      try {
+        const photos = await DB.all('photos'), all = await DB.all('jobs');
+        const data = JSON.stringify({ format: 'oc-backup', v: 1, saved: new Date().toISOString(), app: APP_VERSION, jobs: all, photos, customers: CUST, calibration: CAL });
+        const f = new File([data], `oc-estimator-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: 'Estimator backup' });
+        else { const u = URL.createObjectURL(f); const el = document.createElement('a'); el.href = u; el.download = f.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+        ls.set('oce-lastbackup', new Date().toISOString()); toast(`Backup of ${all.length} estimates ready`); rerenderKeepScroll();
+      } catch (err) { if (err && err.name !== 'AbortError') toast('Backup failed: ' + err.message); }
+      break;
+    }
     case 'copyNotes': try { await navigator.clipboard.writeText(buildPayload().internalNotes); toast('Internal notes copied'); } catch (err) { toast('Copy blocked'); } break;
     // settings
     case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew' || d.k === 'zone') v = +v; if (d.k === 'minOn' || d.k === 'useCal') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
@@ -1050,6 +1072,19 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target, it = itemOf(), A = area();
+  if (t.id === 'restoreIn' && t.files && t.files[0]) {
+    try {
+      const b = JSON.parse(await t.files[0].text()); if (b.format !== 'oc-backup' || !Array.isArray(b.jobs)) throw new Error('not a backup');
+      const have = new Set(jobs.map(j => j.id)); let nj = 0, np = 0;
+      for (const j of b.jobs) if (!have.has(j.id)) { await DB.put('jobs', j); jobs.push(j); nj++; }
+      const ph = new Set((await DB.all('photos')).map(p => p.id));
+      for (const p of (b.photos || [])) if (!ph.has(p.id)) { await DB.put('photos', p); np++; }
+      if (b.customers && !CUST) { CUST = b.customers; await DB.put('kv', { id: 'customers', v: CUST }); }
+      if (b.calibration && !CAL) { CAL = b.calibration; await DB.put('kv', { id: 'calib', v: CAL }); }
+      toast(`Restored ${nj} estimates and ${np} photos`);
+    } catch (err) { toast('That file is not an estimator backup'); }
+    rerenderKeepScroll(); return;
+  }
   if (t.id === 'calIn' && t.files && t.files[0]) {
     try { const j = JSON.parse(await t.files[0].text()); if (j.format !== 'oc-calibration' || !j.factors) throw 0; CAL = { saved: j.saved, factors: j.factors }; await DB.put('kv', { id: 'calib', v: CAL }); toast(`Calibration loaded for ${Object.keys(j.factors).length} services`); }
     catch (err) { toast('That file is not a calibration file from the Send page'); }
@@ -1152,6 +1187,19 @@ function lockScreen(msg) {
   };
   $('#unlock').onclick = go; $('#passIn').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
+async function backgroundRefresh() {
+  if (!navigator.onLine) return;
+  try {
+    const k = await DB.get('kv', 'pass'); if (!k) return;
+    const [m, p] = await Promise.all([decryptFile('data/master.enc', k.v, true), decryptFile('data/plants.enc', k.v, true)]);
+    const changed = JSON.stringify(m) !== JSON.stringify(M) || p.stock_date !== PL.stock_date || p.rows.length !== PL.rows.length;
+    if (!changed) return;
+    M = m; PL = p; E = OCE.Engine(M); buildPlants();
+    await DB.put('kv', { id: 'master', v: m }); await DB.put('kv', { id: 'plants', v: p });
+    if (!sheet) rerenderKeepScroll();
+    toast(`Price data updated (master ${M.version}, built ${M.built})`);
+  } catch (e) { if (e.code === 'pass') { await DB.del('kv', 'pass').catch(() => { }); toast('Price data passcode changed: unlock again from Settings'); } }
+}
 async function afterData() {
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
@@ -1160,12 +1208,22 @@ async function afterData() {
   view = job ? 'site' : 'jobs';
   render();
 }
+window.addEventListener('error', e => { try { toast('Error: ' + (e.message || 'unknown')); } catch (x) { } });
+window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e.reason && e.reason.message) || 'unknown')); } catch (x) { } });
 (async function boot() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      const ready = w => { if (!w) return; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(); }); };
+      ready(reg.installing); reg.addEventListener('updatefound', () => ready(reg.installing));
+      setInterval(() => reg.update().catch(() => { }), 30 * 60 * 1000);
+    }).catch(() => { });
+    let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (window.__oceUpdating && !reloaded) { reloaded = true; location.reload(); } });
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
   let ok = false;
   try { ok = await loadData(false); } catch (e) { ok = false; }
   if (!ok) { lockScreen(); return; }
   await afterData();
+  backgroundRefresh();
 })();
 })();

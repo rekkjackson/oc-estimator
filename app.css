@@ -86,3 +86,6 @@ ul.feat{margin:0;padding-left:18px;font-size:14px;color:var(--ink)}ul.feat li{ma
   .cv-item,.tier{break-inside:avoid;border-color:#bbb}.tier:not(.on){opacity:.75}.cover{print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .cv-area{break-after:avoid}
 }
+
+.updbar{position:fixed;left:12px;right:12px;bottom:84px;z-index:45;background:#1b2420;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;max-width:700px;margin:0 auto}
+.updbar button{background:#fff;color:#1b2420;border-color:#fff}
