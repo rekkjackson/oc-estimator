@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30n';
+const APP_VERSION = '2026.11.30o';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -193,7 +193,7 @@ function newItem(key) {
   if (key.startsWith('f:')) return { id: uid(), kind: 'family', fam: key.slice(2), pick: 'S', m: {}, cfg: {} };
   return { id: uid(), kind: 'svc', svc: +key, m: {}, cfg: {} };
 }
-function addItem(a, key) { const it = newItem(key); a.items.push(it); save(); return it; }
+function addItem(a, key) { const it = newItem(key); if (it.kind !== 'planting') OCQ.apply(it, E); a.items.push(it); save(); return it; }
 function ensureArea(name) { let a = job.areas.find(x => x.name === name); if (!a) { a = { id: uid(), name, f: { condition: 'normal', ground: 'normal', slope: 'flat', wetness: 'dry', access: 'direct' }, photos: [], items: [], notes: '' }; job.areas.push(a); } return a; }
 
 // ---------- measurement fields an item needs ----------
@@ -341,6 +341,7 @@ function vItem() {
   ${ts.length > 1 ? `<div class="tabs">${ts.map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
    <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>` : ''}
   ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
+  ${questionsCard(it)}
   ${fields.length ? `<div class="card"><h2>Measurements</h2><div class="row">${fields.map(k => `<label>${FIELD_LABEL[k]}<input type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>` : ''}
   ${sAssess ? `<div class="card"><h2>${TN[tierTab] || ''} custom work</h2><div class="seg"><button class="${it.mode !== 'custom' ? 'on' : ''}" data-act="mode" data-v="assess">Assessment (${money(sAssess.fee || 45)})</button>${sAssess.custom_on ? `<button class="${it.mode === 'custom' ? 'on' : ''}" data-act="mode" data-v="custom">Custom fixed price</button>` : ''}</div>
     <div class="mut sm" style="margin-top:6px">${it.mode === 'custom' ? 'Priced from the tasks below at the Specialty rate, plus custom materials.' : 'Shows the client a $45 assessment. Firm price follows the assessment.'}</div></div>` : ''}
@@ -352,6 +353,16 @@ function vItem() {
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials (labour at ${money(M.tm_rate)}/h, 50% deposit)</label>
     <label style="margin-top:10px">Item notes (internal)<textarea data-bind-item="note">${esc(it.note || '')}</textarea></label>
     <div class="bar"><button class="s o" data-act="moveItem">Move to another area</button><button class="s d" data-act="delItem">Remove item</button></div></div>`;
+}
+function questionsCard(it) {
+  const gs = OCQ.groupsFor(it, E); if (!gs.length) return '';
+  const qa = it.qa || {};
+  return `<div class="card"><h2>Site questions</h2><div class="mut sm" style="margin-bottom:6px">Each answer adjusts labour, materials or measurements for every option.</div>${gs.map(({ g, qs }) => qs.map(q => {
+    const k = g + '.' + q.id, v = qa[k] != null ? qa[k] : q.def;
+    if (q.type === 'num') return `<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.def)}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`;
+    if (q.type === 'text') return `<label>${esc(q.label)}<textarea data-qa="${k}">${esc(qa[k] || '')}</textarea></label>`;
+    return `<label>${esc(q.label)}</label><div class="seg" style="margin-bottom:10px">${q.opts.map(o => `<button class="${String(v) === o[0] ? 'on' : ''}" data-act="qa" data-k="${k}" data-v="${esc(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
+  }).join('')).join('')}</div>`;
 }
 function extraName(x) { if (x.t === 'mat') return (E.MAT[x.id] || {}).name || x.id; if (x.t === 'rent') return (E.REN[x.id] || {}).name || x.id; return x.name || 'Custom material'; }
 function partHtml(it, p) {
@@ -659,6 +670,7 @@ function buildPayload() {
         if (mm) nl.push('  measurements: ' + mm);
         nl.push(`  total ${money(r.sell)} · ${num(r.ph, 2)} h${r.flags.length ? ' · CHECK: ' + r.flags.join('; ') : ''}`);
         if (it.note) nl.push('  note: ' + it.note);
+        if (it.kind !== 'planting') { const qs = OCQ.summary(it, E); if (qs.length && (t === ch || t === 'X')) nl.push('  site answers: ' + qs.join('; ')); }
         const ck = Object.entries(it.chk || {}).flatMap(([sid, l]) => { const s2 = E.S[sid]; return s2 ? l.map(i => s2.record[i]).filter(Boolean) : []; });
         if (ck.length && (t === ch || t === 'X')) nl.push('  recorded on site: ' + ck.join('; '));
         notes.push(nl.join('\n'));
@@ -1007,6 +1019,7 @@ document.addEventListener('click', async e => {
     case 'mkUndo': MK.shapes.pop(); MK.draw(); break;
     case 'mkRevert': MK.shapes = []; MK.draw(); break;
     case 'mkSave': await mkSave(); break;
+    case 'qa': (it.qa = it.qa || {})[d.k] = d.v; OCQ.apply(it, E); save(); rerenderKeepScroll(); break;
     case 'chk': { const c = (it.chk = it.chk || {}); const l = c[d.sid] = c[d.sid] || []; const i = +d.i; const k = l.indexOf(i); k < 0 ? l.push(i) : l.splice(k, 1); save(); rerenderKeepScroll(); break; }
     case 'measure': sheet = { type: 'measure' }; renderSheet(); break;
     case 'shAdd': (it.shapes = it.shapes || []).push({ t: d.t, v: [] }); save(); renderSheet(); break;
@@ -1131,6 +1144,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.act === 'tm') { it.tm = t.checked; save(); rerenderKeepScroll(); return; }
   if (t.id === 'sgArea' && t.value === '__new') { const x = ensureArea('Area ' + job.areas.length); save(); toast('New area added; rename it on the Site tab'); rerenderKeepScroll(); return; }
   // number fields commit on change (blur) for a full re-render
+  if (t.dataset.qa) { rerenderKeepScroll(); return; }
   if (t.dataset.m || t.dataset.tq || t.dataset.sq || t.dataset.sdepth || t.dataset.xq || t.dataset.plq != null) rerenderKeepScroll();
 });
 document.addEventListener('input', e => {
@@ -1140,6 +1154,7 @@ document.addEventListener('input', e => {
     if (t.dataset.live === 'sugg') { const el = $('#sugg'); if (el) { const v = $('#sgArea') && $('#sgArea').value; el.innerHTML = suggHtml(suggestions(), job.areas.map(a => `<option value="${esc(a.id)}" ${a.id === v ? 'selected' : ''}>${esc(a.name)}</option>`).join('') + '<option value="__new">New area…</option>'); } } return; }
   if (t.dataset.bindArea) { A[t.dataset.bindArea] = t.value; save(); return; }
   if (t.dataset.bindItem) { it[t.dataset.bindItem] = t.value; save(); return; }
+  if (t.dataset.qa) { (it.qa = it.qa || {})[t.dataset.qa] = t.value; OCQ.apply(it, E); save(); livePrice(); return; }
   if (t.dataset.m) { it.m[t.dataset.m] = t.value === '' ? '' : t.value; save(); livePrice(); return; }
   const cfgOf = sid => { const c = it.cfg[sid] = it.cfg[sid] || { tasks: {}, slots: {} }; c.tasks = c.tasks || {}; c.slots = c.slots || {}; return c; };
   if (t.dataset.tq) { const [sid, tid] = t.dataset.tq.split('|'); const c = cfgOf(sid); c.tasks[tid] = Object.assign(c.tasks[tid] || {}, { q: numv(t.value) }); save(); livePrice(); return; }

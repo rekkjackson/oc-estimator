@@ -1,0 +1,132 @@
+/* Site questions per service group. Each answer changes the estimate:
+   f  = labour factor on the whole service, tf = factor on matching tasks (prefixes),
+   on/off = tasks switched, m = measurement, depth = material slot depth, slotOn = material slot switched. */
+(function (root) {
+  const G = {
+    beds: { svcs: [474938, 474939, 474940, 474943, 474941], qs: [
+      { id: 'target', label: 'Finished mulch depth (in)', type: 'num', def: 3 },
+      { id: 'existing', label: 'Mulch already there (in)', type: 'num', def: 0, help: 'Only the top-up is bought and placed.' },
+      { id: 'weeds', label: 'Weeds in the beds', opts: [['light', 'Light', { f: 0.85 }], ['normal', 'Normal', {}], ['heavy', 'Heavy', { f: 1.4 }]], def: 'normal' },
+      { id: 'edges', label: 'Recut bed edges', opts: [['yes', 'Yes', { on: ['EDGE-CUT'] }], ['no', 'No', { off: ['EDGE-CUT'] }]], def: 'yes', only: 'EDGE-CUT' },
+      { id: 'carry', label: 'Wheelbarrow distance', opts: [['short', 'Under 50 ft', {}], ['long', '50–150 ft', { tf: [['MULCH-', 'SOIL-'], 1.25] }], ['vlong', 'Over 150 ft', { tf: [['MULCH-', 'SOIL-'], 1.5] }]], def: 'short' },
+    ] },
+    hedge: { svcs: [474912, 474913], qs: [
+      { id: 'sides', label: 'Sides to trim', opts: [['1', 'One side', { f: 0.6 }], ['2', 'Both sides', {}]], def: '2' },
+      { id: 'top', label: 'Trim the top', opts: [['yes', 'Yes', {}], ['no', 'No', { f: 0.85 }]], def: 'yes' },
+      { id: 'height', label: 'Hedge height', opts: [['low', 'Up to 6 ft', {}], ['mid', '6–10 ft (ladder)', { f: 1.35 }], ['high', 'Over 10 ft', { f: 1.8 }]], def: 'low' },
+      { id: 'growth', label: 'Growth since last trim', opts: [['reg', 'Regular', {}], ['over', 'Overgrown', { f: 1.5 }]], def: 'reg' },
+    ] },
+    shrubs: { svcs: [474911], qs: [
+      { id: 'size', label: 'Shrub sizes', opts: [['small', 'Mostly small', { f: 0.75 }], ['mixed', 'Mixed', {}], ['large', 'Mostly large', { f: 1.4 }]], def: 'mixed' },
+      { id: 'growth', label: 'Growth since last trim', opts: [['reg', 'Regular', {}], ['over', 'Overgrown', { f: 1.4 }]], def: 'reg' },
+    ] },
+    mow: { svcs: [474902], qs: [
+      { id: 'grass', label: 'Grass length', opts: [['reg', 'Regular cut', {}], ['long', 'Long (first cut)', { f: 1.5 }]], def: 'reg' },
+      { id: 'obst', label: 'Obstacles to trim around', opts: [['few', 'Few', {}], ['many', 'Many', { f: 1.2 }]], def: 'few' },
+      { id: 'clip', label: 'Clippings', opts: [['mulch', 'Mulched', {}], ['bag', 'Bagged and removed', { f: 1.15 }]], def: 'mulch' },
+    ] },
+    cleanup: { svcs: [474907, 474908, 474909, 474910, 474983, 474981], qs: [
+      { id: 'debris', label: 'Leaves and debris', opts: [['light', 'Light', { f: 0.8 }], ['normal', 'Normal', {}], ['heavy', 'Heavy', { f: 1.5 }]], def: 'normal' },
+      { id: 'cutback', label: 'Cut back perennials', opts: [['no', 'No', {}], ['yes', 'Yes', { f: 1.15 }]], def: 'no' },
+    ] },
+    lawn: { svcs: [474918, 474919, 474920, 474921, 474916, 474917, 474922, 474923], qs: [
+      { id: 'cond', label: 'Lawn condition', opts: [['fair', 'Fair', {}], ['thin', 'Thin or patchy', { f: 1.1 }], ['poor', 'Very poor', { f: 1.25 }]], def: 'fair' },
+      { id: 'obst', label: 'Beds, trees and obstacles in the lawn', opts: [['few', 'Few', {}], ['many', 'Many', { f: 1.15 }]], def: 'few' },
+      { id: 'td', label: 'Topdressing depth (in)', type: 'num', def: 0.25, depth: 'soil', only: 'TOPDRESS' },
+    ] },
+    newlawn: { svcs: [474936, 474937, 474942], qs: [
+      { id: 'soil', label: 'New soil to add (in)', type: 'num', def: 3, depth: 'soil' },
+      { id: 'old', label: 'Remove the old lawn', opts: [['yes', 'Yes', { on: ['SOD-REMOVE'] }], ['no', 'No', { off: ['SOD-REMOVE'] }]], def: 'yes', only: 'SOD-REMOVE' },
+      { id: 'grade', label: 'Grading needed', opts: [['light', 'Light levelling', {}], ['major', 'Major regrade', { tf: [['SOD-PREP', 'GRADE-'], 1.4] }]], def: 'light' },
+    ] },
+    patio: { svcs: [474965, 474966, 474967, 474968, 474804, 474972, 474973, 474974], qs: [
+      { id: 'exc', label: 'Dig depth (in)', type: 'num', def: 8, m: 'exc', help: 'Used for excavation and soil disposal.' },
+      { id: 'base', label: 'Gravel base depth (in)', type: 'num', def: 6, depth: 'aggregate' },
+      { id: 'pattern', label: 'Pattern', opts: [['simple', 'Simple running bond', {}], ['mixed', 'Mixed sizes', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE'], 1.15] }], ['complex', 'Herringbone or circles', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE'], 1.35] }]], def: 'simple' },
+      { id: 'cuts', label: 'Cuts and curves', opts: [['few', 'Few', {}], ['many', 'Many', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE', 'PAVER-RESTRAINT'], 1.25] }]], def: 'few' },
+    ] },
+    wall: { svcs: [474976, 474977, 474824], qs: [
+      { id: 'height', label: 'Wall height (ft)', type: 'num', def: 2, m: 'height' },
+      { id: 'drain', label: 'Drain pipe behind the wall', opts: [['yes', 'Yes', { on: ['DRAIN-PIPE'], slotOn: [['collectorPipe', true], ['outletPipe', true]] }], ['no', 'No', { off: ['DRAIN-PIPE'], slotOn: [['collectorPipe', false], ['outletPipe', false]] }]], def: 'yes' },
+      { id: 'caps', label: 'Cap units on top', opts: [['yes', 'Yes', { slotOn: [['wallCaps', true]] }], ['no', 'No', { slotOn: [['wallCaps', false]] }]], def: 'no' },
+      { id: 'corners', label: 'Corners and curves', opts: [['none', 'Straight', {}], ['some', 'Some', { tf: [['WALL-'], 1.15] }], ['many', 'Many', { tf: [['WALL-'], 1.3] }]], def: 'none' },
+    ] },
+    irrig: { svcs: [474953, 474954, 474955, 474959, 474960, 474961, 474956, 474957], qs: [
+      { id: 'zones', label: 'Number of zones', type: 'num', def: '', m: 'zones' },
+      { id: 'access', label: 'Valve boxes and controller', opts: [['easy', 'Easy to reach', {}], ['hard', 'Buried or hard to find', { f: 1.2 }]], def: 'easy' },
+      { id: 'age', label: 'System age', opts: [['new', 'Under 10 years', {}], ['old', 'Older system', { f: 1.2 }]], def: 'new' },
+    ] },
+    gutter: { svcs: [474985], qs: [
+      { id: 'storeys', label: 'Storeys', opts: [['1', 'One', {}], ['2', 'Two', { f: 1.4 }], ['3', 'Three', { f: 1.8 }]], def: '1' },
+      { id: 'guards', label: 'Gutter guards to lift', opts: [['no', 'No', {}], ['yes', 'Yes', { f: 1.3 }]], def: 'no' },
+    ] },
+    wash: { svcs: [474986, 474975], qs: [
+      { id: 'cond', label: 'Moss and staining', opts: [['light', 'Light', { f: 0.85 }], ['normal', 'Normal', {}], ['heavy', 'Heavy moss', { f: 1.3 }]], def: 'normal' },
+    ] },
+    lights: { svcs: [474987], qs: [
+      { id: 'roof', label: 'Roofline (ft)', type: 'num', def: '', tq: 'LIGHT-ROOF' },
+      { id: 'trees', label: 'Tree and shrub wrap (ft)', type: 'num', def: '', tq: 'LIGHT-TREE' },
+      { id: 'storeys', label: 'Roof height', opts: [['1', 'One storey', {}], ['2', 'Two storeys', { tf: [['LIGHT-ROOF'], 1.4] }]], def: '1' },
+    ] },
+    trees: { svcs: [474914], qs: [
+      { id: 'size', label: 'Tree size', opts: [['small', 'Small (from the ground)', { f: 0.8 }], ['med', 'Medium (ladder)', {}], ['large', 'Large', { f: 1.6 }]], def: 'med' },
+      { id: 'last', label: 'Last pruned', opts: [['recent', 'Within 2 years', {}], ['long', 'Longer ago', { f: 1.4 }]], def: 'recent' },
+    ] },
+    removal: { svcs: [474947], qs: [
+      { id: 'size', label: 'Shrub size', opts: [['small', 'Mostly small', { f: 0.8 }], ['med', 'Medium', {}], ['large', 'Large', { f: 1.5 }]], def: 'med' },
+      { id: 'roots', label: 'Roots', opts: [['cut', 'Cut at ground level', {}], ['dig', 'Dig out root balls', { f: 1.4 }]], def: 'dig' },
+    ] },
+    invasive: { svcs: [474982], qs: [
+      { id: 'density', label: 'Density', opts: [['light', 'Scattered', { f: 0.8 }], ['normal', 'Patches', {}], ['heavy', 'Solid cover', { f: 1.5 }]], def: 'normal' },
+    ] },
+    drainage: { svcs: [474812, 474813, 474793, 474786, 474768, 474825], qs: [
+      { id: 'note', label: 'What did you see on site?', type: 'text', def: '' },
+    ] },
+  };
+  const BY = {};
+  Object.entries(G).forEach(([g, v]) => v.svcs.forEach(s => (BY[s] = BY[s] || []).push(g)));
+  // apply the item's answers to its services: returns nothing, mutates item.qf / item.tf / cfg / m
+  function apply(item, E) {
+    const qa = item.qa || {}; item.qf = {}; item.tf = {};
+    const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (E.FAM[item.fam].tiers[t] || []) : [item.svc]))];
+    sids.forEach(sid => (BY[sid] || []).forEach(g => G[g].qs.forEach(q => {
+      const s = E.S[sid]; if (!s) return;
+      if (q.only && !(s.tasks || []).some(t => t.startsWith(q.only))) return;
+      const key = g + '.' + q.id; const v = qa[key] != null ? qa[key] : q.def;
+      item.cfg = item.cfg || {}; const cfg = item.cfg[sid] = item.cfg[sid] || { tasks: {}, slots: {} }; cfg.tasks = cfg.tasks || {}; cfg.slots = cfg.slots || {};
+      if (q.type === 'num') {
+        if (qa[key] == null || qa[key] === '') { if (q.m && q.def !== '' && (item.m[q.m] == null || item.m[q.m] === '')) {} return; }
+        const n = +v;
+        if (q.m) item.m[q.m] = n;
+        if (q.tq) { cfg.tasks[q.tq] = Object.assign(cfg.tasks[q.tq] || {}, { q: n, on: n > 0 }); }
+        if (q.depth) (s.slots || []).forEach(sl => { if (sl.slot.split('.')[0] === q.depth) cfg.slots[sl.slot] = Object.assign(cfg.slots[sl.slot] || {}, { depth: n }); });
+        if (g === 'beds' && (q.id === 'target' || q.id === 'existing')) {
+          const tgt = +(qa['beds.target'] != null && qa['beds.target'] !== '' ? qa['beds.target'] : 3), ex = +(qa['beds.existing'] || 0);
+          (s.slots || []).forEach(sl => { if (sl.slot.split('.')[0] === 'mulch') cfg.slots[sl.slot] = Object.assign(cfg.slots[sl.slot] || {}, { depth: Math.max(0.5, tgt - ex) }); });
+        }
+        return;
+      }
+      if (q.type === 'text') return;
+      const opt = (q.opts || []).find(o => o[0] === String(v)); if (!opt) return;
+      const fx = opt[2] || {};
+      if (fx.f) item.qf[sid] = (item.qf[sid] || 1) * fx.f;
+      if (fx.tf) { const [pre, f] = fx.tf; (s.tasks || []).forEach(t => { if (pre.some(p => t.startsWith(p))) { item.tf[sid] = item.tf[sid] || {}; item.tf[sid][t] = (item.tf[sid][t] || 1) * f; } }); }
+      if (qa[key] == null) return; // defaults never override manual task/material choices
+      (fx.on || []).forEach(t => { if ((s.tasks || []).includes(t)) cfg.tasks[t] = Object.assign(cfg.tasks[t] || {}, { on: true }); });
+      (fx.off || []).forEach(t => { if ((s.tasks || []).includes(t)) cfg.tasks[t] = Object.assign(cfg.tasks[t] || {}, { on: false }); });
+      (fx.slotOn || []).forEach(([b, on]) => (s.slots || []).forEach(sl => { if (sl.slot.split('.')[0] === b) cfg.slots[sl.slot] = Object.assign(cfg.slots[sl.slot] || {}, { on }); }));
+    })));
+  }
+  function groupsFor(item, E) {
+    const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (E.FAM[item.fam].tiers[t] || []) : [item.svc]))];
+    const gs = [...new Set(sids.flatMap(s => BY[s] || []))];
+    return gs.map(g => ({ g, qs: G[g].qs.filter(q => !q.only || sids.some(sid => ((E.S[sid] || {}).tasks || []).some(t => t.startsWith(q.only)))) }));
+  }
+  function summary(item, E) {
+    const qa = item.qa || {}, out = [];
+    groupsFor(item, E).forEach(({ g, qs }) => qs.forEach(q => { const k = g + '.' + q.id; if (qa[k] == null || qa[k] === '') return; const o = (q.opts || []).find(x => x[0] === String(qa[k])); out.push(q.label + ': ' + (o ? o[1] : qa[k])); }));
+    return out;
+  }
+  const api = { G, BY, apply, groupsFor, summary };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
+})(typeof self !== 'undefined' ? self : this);

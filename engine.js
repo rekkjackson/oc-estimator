@@ -171,7 +171,7 @@
       if (s.kind === 'unit') {
         const q = unitQty(s, m);
         if (!(q > 0)) o.flags.push('Measurement missing');
-        const mx = matrix(s, q), fx = serviceFactor(s, f);
+        const mx = matrix(s, q), fx = serviceFactor(s, f) * ((item.qf || {})[sid] || 1);
         o.unitQty = q; o.factor = fx;
         const cf = (opts.cal && opts.cal[sid]) || 1;
         o.ph = mx.ph * fx * cf; if (cf !== 1) o.cal = cf;
@@ -190,7 +190,7 @@
           if (!on) return;
           anyOn = true;
           const q = taskQty(tid, s, cfg, m, o.mats);
-          const fx = taskFactor(tid, f);
+          const fx = taskFactor(tid, f) * (((item.tf || {})[sid] || {})[tid] || 1) * ((item.qf || {})[sid] || 1);
           const h = bh(t, level) * q * fx;
           const rate = mode === 'custom' ? M.custom_rate : (opts.hourly === 'flat' ? (M.rates.Standard) : t.rate);
           hrs += h; val += h * rate;
