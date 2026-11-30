@@ -181,3 +181,5 @@ svg.pat{width:34px;height:34px;flex:none}
 .ex{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0}.ex figure{margin:0}.ex img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block}.ex figcaption{font-size:13px;color:var(--mut);margin-top:3px}
 blockquote.rev{margin:10px 0;padding:10px 14px;border-left:4px solid var(--brand);background:var(--S-l);border-radius:0 10px 10px 0;font-size:16px}blockquote.rev cite{display:block;font-style:normal;font-size:14px;color:var(--mut);margin-top:4px}
 @media print{.choices .chip:not(.on){display:none}}
+
+ul.feat.key{padding-left:0;list-style:none;margin:0 0 4px}ul.feat.key li{padding-left:22px;position:relative;font-weight:500}ul.feat.key li::before{content:'';position:absolute;left:2px;top:.45em;width:11px;height:6px;border-left:2px solid var(--brand);border-bottom:2px solid var(--brand);transform:rotate(-45deg)}

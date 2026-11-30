@@ -1,36 +1,37 @@
 /* Client "this or that" choices per option level. Styling only: the price stays the same within a level.
    Each group: id, label, kind ('pattern' | 'colour' | 'text'), options [value, label, swatch]. */
 (function (root) {
+  /* Supplier: Sharecost Rental & Sales (sharecost.ca). Products named in the Service Reference (Classic Standard paver,
+     Allan Block AB Collection) and on Sharecost's lists. Colours are the ones made for BC; confirm stock at the yard. */
   const PAVER_PATTERNS = [['running', 'Running bond', 'running'], ['herring', 'Herringbone', 'herring'], ['basket', 'Basketweave', 'basket']];
   const SLAB_PATTERNS = [['grid', 'Grid', 'grid'], ['offset', 'Offset', 'offset'], ['diagonal', 'Diagonal', 'diagonal']];
-  const TONES_PAVER = [['charcoal', 'Charcoal', '#3d3f41'], ['natural', 'Natural blend', '#b49e82']];
+  const TONES_PAVER = [['charcoal', 'Charcoal', '#3d3f41'], ['natural', 'Natural', '#b49e82']];
   const TONES_SLAB = [['grey', 'Natural grey', '#a3a39d'], ['charcoal', 'Charcoal', '#4a4c4e']];
   const SETS = {
     slabs: [
-      { id: 'finish', label: 'Finish', kind: 'text', options: [['smooth', 'Smooth'], ['aggregate', 'Exposed aggregate']] },
+      { id: 'finish', label: 'Slab', kind: 'text', options: [['smooth', 'Traditional smooth slab', null, 'Traditional Smooth Slab 24" x 24"'], ['aggregate', 'Exposed aggregate slab', null, 'Exposed Aggregate Slab']] },
       { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_SLAB },
       { id: 'pattern', label: 'Pattern', kind: 'pattern', options: SLAB_PATTERNS },
     ],
     pavers: [
-      { id: 'style', label: 'Paver style', kind: 'text', options: [['standard', 'Standard paver'], ['rough', 'Rough brick (tumbled)']] },
+      { id: 'style', label: 'Paver', kind: 'text', options: [['standard', 'Classic Standard (smooth)', null, 'Belgard Classic Standard paver'], ['rough', 'Old Country Stone (tumbled)', null, 'Belgard Old Country Stone paver']] },
       { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_PAVER },
       { id: 'pattern', label: 'Pattern', kind: 'pattern', options: PAVER_PATTERNS },
     ],
     stone: [
-      { id: 'stone', label: 'Stone', kind: 'text', options: [['flagstone', 'Natural flagstone'], ['cut', 'Cut stone']] },
+      { id: 'stone', label: 'Stone', kind: 'text', options: [['flagstone', 'Natural flagstone'], ['rosetta', 'Rosetta flagstone (cast)', null, 'Rosetta Flagstone']] },
       { id: 'tone', label: 'Colour', kind: 'colour', options: [['grey', 'Grey', '#8f9294'], ['warm', 'Warm', '#a8896a']] },
       { id: 'pattern', label: 'Layout', kind: 'pattern', options: [['random', 'Random', 'random'], ['ashlar', 'Ashlar', 'ashlar']] },
     ],
     block: [
-      { id: 'face', label: 'Block face', kind: 'text', options: [['smooth', 'Smooth face'], ['tumbled', 'Tumbled (rough) face']] },
-      { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_PAVER },
-      { id: 'pattern', label: 'Coursing', kind: 'pattern', options: [['straight', 'Straight courses', 'running'], ['ashlar', 'Ashlar (random sizes)', 'ashlar']] },
+      { id: 'tone', label: 'Colour', kind: 'colour', options: [['grey', 'Grey', '#9a9a96'], ['sandstone', 'Sandstone', '#c4ad88']] },
+      { id: 'pattern', label: 'Coursing', kind: 'pattern', options: [['straight', 'Straight courses (AB Classic)', 'running', 'Allan Block AB Classic'], ['ashlar', 'Patterned wall (mixed AB sizes)', 'ashlar', 'Allan Block AB Collection, mixed sizes']] },
     ],
     wallstone: [
-      { id: 'stone', label: 'Wall material', kind: 'text', options: [['stone', 'Natural stone'], ['boulder', 'Basalt boulders']] },
+      { id: 'stone', label: 'Wall material', kind: 'text', options: [['stone', 'Natural basalt wallstone', null, 'Natural Basalt Wallstone'], ['boulder', 'Basalt boulders']] },
     ],
     border: [
-      { id: 'style', label: 'Border style', kind: 'text', options: [['paver', 'Border paver'], ['tumbled', 'Tumbled block']] },
+      { id: 'style', label: 'Border', kind: 'text', options: [['paver', 'Classic Standard (smooth)', null, 'Belgard Classic Standard paver'], ['tumbled', 'Old Country Stone (tumbled)', null, 'Belgard Old Country Stone paver']] },
       { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_PAVER },
       { id: 'layout', label: 'Layout', kind: 'pattern', options: [['sailor', 'Laid flat (single row)', 'sailor'], ['soldier', 'On end (soldier course)', 'soldier']] },
     ],
@@ -71,7 +72,7 @@
   }
   // chosen value for a tier, falling back to the first option
   function value(item, t, sid, gid) { const g = groups(sid).find(x => x.id === gid); const v = (((item.sel || {})[t] || {})[sid] || {})[gid]; return v || (g && g.options[0][0]); }
-  function summary(item, t, sid) { return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${o[1]}`; }); }
+  function summary(item, t, sid) { return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
   const api = { SETS, BY, groups, swatch, value, summary };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCC = api;
 })(typeof self !== 'undefined' ? self : this);

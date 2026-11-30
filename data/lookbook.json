@@ -1,5 +1,147 @@
 {
-  "note": "Real-world examples and reviews per service id. Add photos under icons/examples/ and reviews as the client wrote them. Empty entries are hidden in the proposal.",
-  "examples": {},
-  "reviews": {}
+ "note": "Real-world examples (Outside Concepts work) and product photos per service id, from the Service Reference of 30 Nov 2026. Reviews: add the client words, first name and town.",
+ "examples": {
+  "474967": [
+   {
+    "img": "icons/examples/slab-patio.jpg",
+    "caption": "Small square slab patio \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474972": [
+   {
+    "img": "icons/examples/slab-patio.jpg",
+    "caption": "Small square slab patio \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/stepping-stones.jpg",
+    "caption": "Stepping stones",
+    "kind": "product"
+   }
+  ],
+  "474968": [
+   {
+    "img": "icons/examples/paver-patio.jpg",
+    "caption": "Small backyard paver patio \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/classic-standard.jpg",
+    "caption": "Classic Standard paver",
+    "kind": "product"
+   }
+  ],
+  "474966": [
+   {
+    "img": "icons/examples/paver-patio.jpg",
+    "caption": "Small backyard paver patio \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474973": [
+   {
+    "img": "icons/examples/classic-standard.jpg",
+    "caption": "Classic Standard paver",
+    "kind": "product"
+   }
+  ],
+  "474804": [
+   {
+    "img": "icons/examples/stone-courtyard.jpg",
+    "caption": "Stone courtyard, before and after \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474908": [
+   {
+    "img": "icons/examples/courtyard-cleanup.jpg",
+    "caption": "Courtyard after a fall cleanup \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474905": [
+   {
+    "img": "icons/examples/courtyard-cleanup.jpg",
+    "caption": "Courtyard after a fall cleanup \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474909": [
+   {
+    "img": "icons/examples/tidy-front-beds.jpg",
+    "caption": "Tidy front garden beds \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474904": [
+   {
+    "img": "icons/examples/tidy-front-beds.jpg",
+    "caption": "Tidy front garden beds \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474940": [
+   {
+    "img": "icons/examples/tidy-front-beds.jpg",
+    "caption": "Tidy front garden beds \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474910": [
+   {
+    "img": "icons/examples/curved-bed-mulch.jpg",
+    "caption": "Curved bed with fresh mulch \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474906": [
+   {
+    "img": "icons/examples/curved-bed-mulch.jpg",
+    "caption": "Curved bed with fresh mulch \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474938": [
+   {
+    "img": "icons/examples/curved-bed-mulch.jpg",
+    "caption": "Curved bed with fresh mulch \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474976": [
+   {
+    "img": "icons/examples/timber-beam.jpg",
+    "caption": "Pressure-treated landscape beam (Griff Building Supplies)",
+    "kind": "product"
+   }
+  ],
+  "474977": [
+   {
+    "img": "icons/examples/curved-driveway-wall.jpg",
+    "caption": "Curved driveway wall \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/allan-block.jpg",
+    "caption": "Allan Block AB Collection",
+    "kind": "product"
+   }
+  ],
+  "474949": [
+   {
+    "img": "icons/examples/flexible-edging.jpg",
+    "caption": "Flexible edging",
+    "kind": "product"
+   }
+  ],
+  "474950": [
+   {
+    "img": "icons/examples/curved-brick-edge.jpg",
+    "caption": "Curved brick edge \u00b7 Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ]
+ },
+ "reviews": {}
 }

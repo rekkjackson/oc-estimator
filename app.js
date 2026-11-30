@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30q';
+const APP_VERSION = '2026.11.30r';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -90,6 +90,7 @@ function tierSvcs(it, t) { return it.kind === 'family' ? (E.FAM[it.fam].tiers[t]
 function tierWhat(it, t) {
   if (it.kind === 'planting') return { F: 'Starter sizes (#1 to #2 pots)', S: 'Established sizes (#2 to #3 pots)', P: 'Feature sizes (#5 to #7 pots)' }[t];
   const sids = tierSvcs(it, t), fam = it.kind === 'family' ? E.FAM[it.fam].name : '';
+  const ac = it.kind === 'family' && self.OCA ? OCA.card(it.fam, t) : (self.OCA && OCA.SVC[it.svc]); if (ac && !((E.S[sids[0]] || {}).kind === 'assess' && it.mode === 'custom')) return ac[0];
   if (it.kind === 'family' && it.fam === 'lawnreno') return sids.map(s => E.S[s].name.replace('Lawn ', '').replace(' & Thickening', '')).join(', ');
   const s = E.S[sids[0]]; if (!s) return '';
   if (s.kind === 'assess') return it.mode === 'custom' ? 'Custom design and materials' : 'Custom build, priced after assessment';
@@ -637,16 +638,16 @@ function vPresent() {
       if (ts.length === 1) {
         const chx = choicesHtml(a, it, ch, 'cvSel');
         if (!chx) { fixed.push({ it, s, r, a }); return ''; }
-        return `<div class="cv-item">${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="body"><h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${lookbookHtml([sid])}<div class="choices"><h3>Your choices</h3>${chx}</div></div></div>`;
+        return `<div class="cv-item">${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="body"><h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${OCA.SVC[sid] ? `<ul class="feat key">${OCA.SVC[sid][2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${lookbookHtml([sid])}<div class="choices"><h3>Your choices</h3>${chx}</div></div></div>`;
       }
       let prev = new Set();
       const cols = ts.map(t => { const f = features(it, t, a); const col = { t, f: f.map(x => ({ x, plus: prev.size && !prev.has(x) })) }; prev = new Set(f); return col; });
       return `<div class="cv-item">${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="body">
-        <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>
+        <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${it.kind === 'family' && OCA.intro(it.fam) ? `<div class="mut" style="margin-top:4px">${esc(OCA.intro(it.fam))}</div>` : ''}
         ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}
         <div class="tiers">${cols.map(({ t, f }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}">
           <div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Most chosen</span>' : ''}${t === ch ? ' · selected' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>
-          <ul class="feat">${f.slice(0, 9).map(z => `<li class="${z.plus ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul></button>`).join('')}</div>
+          ${(c => c ? `<div class="sm" style="margin:-2px 0 6px">${esc(c[1])}</div><ul class="feat key">${c[2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '')(it.kind === 'family' ? OCA.card(it.fam, t) : null)}<ul class="feat">${f.slice(0, it.kind === 'family' && OCA.card(it.fam, t) ? 6 : 9).map(z => `<li class="${z.plus ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul></button>`).join('')}</div>
         ${choicesHtml(a, it, ch, 'cvSel') ? `<div class="choices"><h3>Your ${TN[ch]} choices</h3>${choicesHtml(a, it, ch, 'cvSel')}</div>` : ''}
         ${(s.scope || []).length && it.kind !== 'planting' ? `<div class="mut" style="margin-top:8px">${esc(s.scope[0])}</div>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
     }).join('');
@@ -1274,7 +1275,7 @@ async function loadData(fresh, passIn) {
   return true;
 }
 async function cacheTemplateImages() {
-  try { const c = await caches.open('oce-img'); const imgs = [...new Set(M.services.map(s => s.img).filter(Boolean))]; for (const u of imgs) { if (await c.match(u)) continue; fetch(u, { mode: 'no-cors' }).then(r => c.put(u, r)).catch(() => { }); } } catch (e) { }
+  try { const c = await caches.open('oce-img'); const imgs = [...new Set(M.services.map(s => s.img).filter(Boolean))]; for (const k of await c.keys()) if (!k.url.includes('/icons/examples/') && !imgs.includes(k.url)) c.delete(k); for (const u of imgs) { if (await c.match(u)) continue; fetch(u, { mode: 'no-cors' }).then(r => c.put(u, r)).catch(() => { }); } } catch (e) { }
 }
 function lockScreen(msg) {
   $('#nav').innerHTML = '';
