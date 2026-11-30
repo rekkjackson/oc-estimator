@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30g';
+const APP_VERSION = '2026.11.30h';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -103,7 +103,6 @@ const TOT = (j, force) => {
   t.list = t.pre;
   return t;
 };
-const floor = () => (job && job.settings.floor != null ? job.settings.floor : (M.margin_floor || 0.2));
 // pricing confidence: hours-weighted, from each task's baseline confidence
 function confidence(j) {
   let w = 0, h = 0, prov = 0; const mats = new Set();
@@ -284,8 +283,7 @@ function totalsCard(t) {
   <div class="kv"><span>GST</span><span class="money">${money(t.gst)}</span></div>
   <div class="kv b"><span>Total</span><span class="money">${money(t.total)}</span></div>
   ${t.tm ? `<div class="kv"><span>T&amp;M deposit (50%)</span><span class="money">${money(t.deposit)}</span></div>` : ''}
-  <div class="mut sm" style="margin-top:8px">Internal: cost ${money(t.cost)} · margin ${money(t.margin)} (${Math.round(t.mpct * 100)}%) · ${num(t.ph, 1)} person-hours · ${num(t.crewDays, 1)} crew days at ${job.settings.crew} people · L${job.settings.level}</div>
-  ${t.pre > 0 && t.mpct < floor() - 0.0005 ? `<div class="flag">Margin ${num(t.mpct * 100, 1)}% is below your ${num(floor() * 100, 1)}% floor.${' Check rates, quantities and material markups before sending.'}</div>` : ''}
+  <div class="mut sm" style="margin-top:8px">Internal: ${num(t.ph, 1)} person-hours · ${num(t.crewDays, 1)} crew days at ${job.settings.crew} people · L${job.settings.level}</div>
   ${(() => { const c = confidence(job); if (!c.hours) return ''; const pc = Math.round(c.score * 100); return `<div class="kv" style="margin-top:6px"><span>Pricing confidence</span><span><span class="tag ${pc >= 75 ? '' : 'w'}">${pc}%</span></span></div><div class="mut sm">${c.prov ? num(c.prov, 1) + ' h on low-confidence rates. ' : ''}${c.mats.length ? c.mats.length + ' material price' + (c.mats.length > 1 ? 's' : '') + ' to confirm with suppliers before a firm quote.' : 'Material prices are set.'}</div>`; })()}</div>`;
 }
 
@@ -639,7 +637,7 @@ function buildPayload() {
         }
         const mm = Object.entries(it.m || {}).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k} ${v}`).join(', ');
         if (mm) nl.push('  measurements: ' + mm);
-        nl.push(`  total ${money(r.sell)} · cost ${money(r.cost)} · ${num(r.ph, 2)} h${r.flags.length ? ' · CHECK: ' + r.flags.join('; ') : ''}`);
+        nl.push(`  total ${money(r.sell)} · ${num(r.ph, 2)} h${r.flags.length ? ' · CHECK: ' + r.flags.join('; ') : ''}`);
         if (it.note) nl.push('  note: ' + it.note);
         notes.push(nl.join('\n'));
       });
@@ -650,7 +648,7 @@ function buildPayload() {
   if (tot.top > 0) lines.push({ itemId: null, name: 'Job minimum', description: 'Minimum charge for a visit.', price: +tot.top.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   const cf = confidence(job);
   const head = [`Outside Concepts estimator ${APP_VERSION} · data ${M.version} · L${job.settings.level} · crew ${job.settings.crew} · hourly pricing: ${job.settings.hourly}`,
-    `Selected total ${money(tot.pre)} + GST ${money(tot.gst)} = ${money(tot.total)} · cost ${money(tot.cost)} · margin ${money(tot.margin)} (${Math.round(tot.mpct * 100)}%) · ${num(tot.ph, 1)} person-hours · ${num(tot.crewDays, 1)} crew days`];
+    `Selected total ${money(tot.pre)} + GST ${money(tot.gst)} = ${money(tot.total)} · ${num(tot.ph, 1)} person-hours · ${num(tot.crewDays, 1)} crew days`];
   head.push(`Pricing confidence ${Math.round(cf.score * 100)}%${cf.prov ? ' · ' + num(cf.prov, 1) + ' h on low-confidence rates' : ''}${cf.mats.length ? ' · confirm prices: ' + cf.mats.join('; ') : ''}`);
   if (tot.flags.length) head.push('CHECK: ' + tot.flags.join(' | '));
   if (job.prop.notes) head.push('Property: ' + job.prop.notes);
@@ -710,8 +708,6 @@ function vSettings() {
     <label style="margin-top:12px">Crew size</label>${seg('crew', [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}
     <label style="margin-top:12px">Hour-built services priced at</label>${seg('hourly', [['flat', 'Base $80/h'], ['task', 'Task rate class'], ['matrix', 'Service matrix']])}
     <div class="mut sm" style="margin-top:4px">Task rate class charges Specialty work (hardscape, drainage, machine) at ${money(M.rates.Specialty)}/h. Flat and matrix charge ${money(M.rates.Standard)}/h.</div>
-    <label style="margin-top:12px">Margin floor (%)<input type="number" min="0" max="80" step="1" inputmode="decimal" id="floorIn" value="${Math.round(floor() * 100)}"></label>
-    <div class="mut sm">Estimates under this margin are flagged on review. Margin here is price minus planning labour cost and material cost.</div>
     <label style="margin-top:12px">Job minimum (${money(M.job_min)} before GST)</label>${seg('minOn', [[true, 'Apply'], [false, 'Off']])}
     <div class="bar"><button class="s o" data-act="saveDefaults">Use these for new estimates</button></div></div>
   <div class="card"><h2>Calibration from real jobs</h2><div class="mut">${CAL ? `${Object.keys(CAL.factors).length} services calibrated from Homeworks hours, saved ${esc(new Date(CAL.saved).toLocaleString('en-CA'))}. Budgeted hours (and the price of hour-built work) are scaled by each factor.` : 'No calibration yet. Run the calibration report on the Send page in Claude, save the file, and load it here.'}</div>
@@ -1014,7 +1010,6 @@ document.addEventListener('change', async e => {
   if (t.dataset.act === 'tm') { it.tm = t.checked; save(); rerenderKeepScroll(); return; }
   if (t.id === 'sgArea' && t.value === '__new') { const x = ensureArea('Area ' + job.areas.length); save(); toast('New area added; rename it on the Site tab'); rerenderKeepScroll(); return; }
   // number fields commit on change (blur) for a full re-render
-  if (t.id === 'floorIn') { rerenderKeepScroll(); return; }
   if (t.dataset.m || t.dataset.tq || t.dataset.sq || t.dataset.sdepth || t.dataset.xq || t.dataset.plq != null) rerenderKeepScroll();
 });
 document.addEventListener('input', e => {
@@ -1031,7 +1026,6 @@ document.addEventListener('input', e => {
   if (t.dataset.sdepth) { const [sid, sl] = t.dataset.sdepth.split('|'); const c = cfgOf(sid); c.slots[sl] = Object.assign(c.slots[sl] || {}, { depth: numv(t.value) }); save(); livePrice(); return; }
   if (t.dataset.xq) { it.extra[+t.dataset.xq].q = t.value; save(); livePrice(); return; }
   if (t.dataset.plq != null) { it.plants[+t.dataset.plq].qty = parseInt(t.value) || 0; save(); livePrice(); return; }
-  if (t.id === 'floorIn') { if (!job) { const dd = ls.get('oce-defaults', {}); dd.floor = Math.max(0, Math.min(0.8, (parseFloat(t.value) || 0) / 100)); ls.set('oce-defaults', dd); return; } job.settings.floor = Math.max(0, Math.min(0.8, (parseFloat(t.value) || 0) / 100)); save(); return; }
   if (t.id === 'mapKey') { ls.set('oce-mapkey', t.value.trim()); return; }
   if (t.id === 'mkText' && MK) { MK.text = t.value; return; }
   if (t.dataset.sh) { const [i, j] = t.dataset.sh.split('|').map(Number); const x = it.shapes[i]; x.v = x.v || []; x.v[j] = t.value; save(); const tot = it.shapes.reduce((o, y) => { const c = shapeCalc(y); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); $('#shTot').textContent = num(tot.A, 1) + ' sq ft'; $('#shPer').textContent = 'Outside edge ≈ ' + num(tot.P, 1) + ' ft'; return; }
