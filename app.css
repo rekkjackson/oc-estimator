@@ -224,3 +224,16 @@ label:has(> input[type=checkbox]){min-height:44px}
 .ex figure.pd img{object-fit:contain;background:#fff;border:1px solid var(--line)}
 .exl{margin:0 0 8px;padding-left:20px}.exl li{margin:4px 0}
 td input[type=checkbox],.tbl input[type=checkbox]{width:32px;height:32px}
+
+.confbtn{display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;background:#f6f7f5;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);font:inherit;text-align:left;min-height:52px;cursor:pointer}
+.confbtn .cf-l{font-weight:600;flex:none}.confbtn .cf-n{flex:none;color:var(--fir2);font-weight:600}.confbtn .meter{flex:1}
+.meter{position:relative;display:block;height:10px;background:#e3e6e2;border-radius:6px;overflow:visible}.meter>span{display:block;height:100%;border-radius:6px}
+.meter.lg{height:16px;border-radius:9px}.meter.lg>span{border-radius:9px}.meter>i{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--fir);border-radius:2px}
+.meter .g,.confhead .big.g{background:var(--brand)}.meter .y{background:#e0a92b}.meter .r{background:#e0573a}
+.confhead{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;margin-bottom:8px}
+.confhead .big{font-size:40px;font-weight:700;line-height:1;background:none!important}.confhead .big.g{color:var(--fir2)}.confhead .big.y{color:#a6740b}.confhead .big.r{color:#b3361d}
+.cfrow{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.cfrow:first-of-type{border-top:0}
+.cfrow .n{flex:1 1 320px;min-width:0}.cfrow.done{opacity:.75}
+.mpin{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.mpin input{width:110px}
+button.lnk{background:none;border:0;padding:4px 0;color:var(--fir2);text-decoration:underline;font:inherit;cursor:pointer;min-height:32px}
+details.stdrates{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}details.stdrates summary{cursor:pointer;padding:8px 0;min-height:40px}

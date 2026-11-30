@@ -118,6 +118,8 @@
 
     // ---- one service inside an item ----
     // opts: {level, f (factors), mode: 'fixed'|'assess'|'custom'|'tm', hourly: 'task'|'flat'}
+    // a supplier price confirmed in the field replaces the book price for that material
+    function mp(opts, mat) { const v = opts && opts.mp && opts.mp[mat.id]; return v != null && isFinite(+v) && +v >= 0 ? +v : mat.landed; }
     function priceService(sid, item, opts) {
       const s = S[sid];
       const o = { sid, name: s ? s.name : '(missing ' + sid + ')', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], need: [], mode: 'fixed' };
@@ -144,17 +146,17 @@
         if (!mat) return;
         const waste = st.waste != null ? +st.waste : (mat.unit === 'sq ft' && sl.slot.split('.')[0] === 'pavers' ? 5 : 0);
         const ord = orderQty(q * (1 + waste / 100), mat.unit);
-        const line = { slot: sl.slot, label: sl.label, id: mat.id, name: mat.name, unit: mat.unit, q: r2(q), ord, auto, tasks: sl.tasks, landed: mat.landed, markup: mat.markup || 0 };
-        if (mat.landed == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price, quote required'); }
-        else { line.cost = ord * mat.landed; line.sell = line.cost * (1 + line.markup); }
+        const cp = mp(opts, mat), line = { slot: sl.slot, label: sl.label, id: mat.id, name: mat.name, unit: mat.unit, q: r2(q), ord, auto, tasks: sl.tasks, landed: cp, markup: mat.markup || 0, confirmed: !!(opts && opts.mp && opts.mp[mat.id] != null) };
+        if (cp == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price, quote required'); }
+        else { line.cost = ord * cp; line.sell = line.cost * (1 + line.markup); }
         o.mats.push(line);
       });
       (opts.first ? (item.extra || []) : []).filter(x => x.tier == null || x.tier === 'all' || x.tier === opts.tier).forEach(x => {
         if (x.t === 'mat') {
           const mat = MAT[x.id]; if (!mat) return;
           const ord = orderQty((+x.q || 0) * (1 + (+x.waste || 0) / 100), mat.unit);
-          const line = { slot: 'extra', label: 'Added', id: mat.id, name: mat.name, unit: mat.unit, q: +x.q || 0, ord, tasks: [], landed: mat.landed, markup: mat.markup || 0 };
-          if (mat.landed == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price'); } else { line.cost = ord * mat.landed; line.sell = line.cost * (1 + line.markup); }
+          const cp = mp(opts, mat), line = { slot: 'extra', label: 'Added', id: mat.id, name: mat.name, unit: mat.unit, q: +x.q || 0, ord, tasks: [], landed: cp, markup: mat.markup || 0, confirmed: !!(opts.mp && opts.mp[mat.id] != null) };
+          if (cp == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price'); } else { line.cost = ord * cp; line.sell = line.cost * (1 + line.markup); }
           o.mats.push(line);
         } else if (x.t === 'rent') {
           const r = REN[x.id]; if (!r) return;
@@ -313,8 +315,8 @@
 
     // ---- job totals for a tier selection ('chosen' or a forced tier F/S/P) ----
     const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement/;
-    function jobTotals(job, P, force, cal) {
-      const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal };
+    function jobTotals(job, P, force, cal, mpx) {
+      const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal, mp: mpx || null };
       let sub = 0, cost = 0, ph = 0, tm = 0, flags = [], issues = [];
       const areas = job.areas.map(a => {
         const opts = Object.assign({ f: a.f }, opts0);
