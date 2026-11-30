@@ -242,3 +242,4 @@ details.stdrates{margin-top:10px;border-top:1px solid var(--line);padding-top:6p
 button.opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;background:#fff;border:2px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0;color:var(--ink);font:inherit;min-height:52px;cursor:pointer}
 button.opt.on{border-color:var(--brand);background:#eef7ec;box-shadow:inset 4px 0 0 var(--brand)}
 .hwlog{margin-top:10px;font-size:14px;color:var(--mut)}.hwlog .w{color:#b3361d}
+.drrow{cursor:pointer;justify-content:flex-start}.drrow input[type=checkbox]{width:28px;height:28px;flex:none}

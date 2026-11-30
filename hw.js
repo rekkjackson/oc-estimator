@@ -151,6 +151,28 @@
     } catch (err) { return { ok: false, partial: est, message: err.message, code: err.code }; }
   }
 
-  const api = { connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, REDIR, ISS, GQL, HWError };
+  // ---------- draft cleanup ----------
+  // drafts the app made carry internal notes that start with "Pricing confidence"; templates and anything sent are never offered
+  async function listDrafts(knownIds) {
+    const F = 'id number title createdAt updatedAt subtotal isSent customer { fullName }';
+    const all = (await gql(`query D { estimates(take: 1000, orderBy: { createdAt: desc }, where: { isDeleted: false, status: { equals: DRAFT } }) { ${F} } }`)).estimates || [];
+    const mine = new Set(((await gql('query M { estimates(take: 1000, where: { isDeleted: false, status: { equals: DRAFT }, internalNotes: { contains: "Pricing confidence" } }) { id } }')).estimates || []).map(x => x.id));
+    (knownIds || []).forEach(id => mine.add(id));
+    return all.filter(e => !e.isSent && !/#TEMPLATE#/i.test((e.customer && e.customer.fullName) || '')).map(e => Object.assign(e, { app: mine.has(e.id), age: Math.floor((Date.now() - new Date(e.createdAt).getTime()) / 86400000) }));
+  }
+  async function deleteDrafts(ids) {
+    // re-check each one is still an unsent draft right before deleting
+    const cur = (await gql(`query C { estimates(take: ${ids.length}, where: { id: { in: [${ids.map(Number).join(',')}] } }) { id status isSent isDeleted customer { fullName } } }`)).estimates || [];
+    const ok = cur.filter(e => e.status === 'DRAFT' && !e.isSent && !e.isDeleted && !/#TEMPLATE#/i.test((e.customer && e.customer.fullName) || '')).map(e => e.id);
+    if (!ok.length) return [];
+    const r = await gql(`mutation X { deleteEstimates(estimateIds: [${ok.join(',')}]) { id } }`);
+    return (r.deleteEstimates || []).map(x => x.id);
+  }
+  async function restoreDrafts(ids) {
+    for (let k = 0; k < ids.length; k += 10) await gql(`mutation R { ${ids.slice(k, k + 10).map((id, j) => `r${j}: restoreEstimate(estimateId: ${Number(id)}) { id }`).join(' ')} }`);
+    return ids.length;
+  }
+
+  const api = { connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);

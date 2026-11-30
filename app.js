@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01m';
+const APP_VERSION = '2026.12.01n';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -309,6 +309,44 @@ function fieldsFor(it) {
 
 // ================= VIEWS =================
 const SEND_URL = 'https://claude.ai/artifact/EMthnd2uxmn8L4ToAMziKx';
+
+// ---------- clean up: Homeworks drafts ----------
+let DR = null;
+const ago = d => d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 60 ? d + ' days ago' : Math.round(d / 30) + ' months ago';
+async function drLoad() {
+  DR = DR || { list: [], sel: new Set(), scope: 'app', days: 14, busy: false, msg: '', undo: null };
+  DR.busy = true; DR.err = null; renderSheet();
+  try { const known = jobs.map(j => j.hw && j.hw.id).filter(Boolean); DR.list = await OCHW.listDrafts(known); DR.sel = new Set(DR.list.filter(e => e.app && e.age >= DR.days).map(e => e.id)); }
+  catch (err) { DR.err = err.message; }
+  DR.busy = false; renderSheet();
+}
+function draftSheet() {
+  const head = `<div class="sheet-h"><h2>Clean up Homeworks drafts</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
+  if (DR.busy) return head + '<div class="mut">Working…</div>';
+  if (DR.err) return head + `<div class="flag">${esc(DR.err)}</div><div class="bar"><button class="o" data-act="drOpen">Try again</button></div>`;
+  const list = DR.list.filter(e => DR.scope === 'all' || e.app), n = list.filter(e => DR.sel.has(e.id)).length;
+  return head + `<div class="mut sm">Draft estimates only. Templates and anything already sent to a client are never listed. Deleted drafts can be restored in Homeworks.</div>
+  ${DR.msg ? `<div class="ok-banner">${esc(DR.msg)}${DR.undo && DR.undo.length ? ' <button class="s o" data-act="drUndo">Undo</button>' : ''}</div>` : ''}
+  <div class="seg" style="margin:10px 0"><button class="${DR.scope === 'app' ? 'on' : ''}" data-act="drScope" data-v="app">Made by this app (${DR.list.filter(e => e.app).length})</button><button class="${DR.scope === 'all' ? 'on' : ''}" data-act="drScope" data-v="all">All drafts (${DR.list.length})</button></div>
+  <div class="bar"><button class="s o" data-act="drSel" data-v="old">Select older than ${DR.days} days</button><button class="s o" data-act="drSel" data-v="all">Select all shown</button><button class="s o" data-act="drSel" data-v="none">Select none</button></div>
+  ${list.length ? list.map(e => `<label class="cfrow drrow"><input type="checkbox" data-dr="${e.id}" ${DR.sel.has(e.id) ? 'checked' : ''}><div class="n"><b>#${esc(e.number)} ${esc((e.customer && e.customer.fullName) || 'No customer')}</b>${e.app ? ' <span class="tag">from the app</span>' : ''}<div class="mut sm">${esc(e.title || 'Untitled')} · created ${esc(ago(e.age))} · ${money(+e.subtotal || 0)}</div></div></label>`).join('') : '<div class="mut" style="margin:10px 0">No drafts here.</div>'}
+  <div class="bar" style="margin-top:12px"><button class="d" data-act="drDel" ${n ? '' : 'disabled'}>Delete ${n} draft${n === 1 ? '' : 's'}</button></div>`;
+}
+// ---------- clean up: estimates on this tablet ----------
+let JC = null;
+function jcOpen() {
+  const old = j => (Date.now() - new Date(j.updated || j.created || 0).getTime()) / 86400000;
+  JC = { sel: new Set(jobs.filter(j => /^demo client$/i.test((j.client.name || '').trim()) || ((j.status === 'sent' || (j.hw && j.hw.complete)) && old(j) > 30)).map(j => j.id)) };
+  sheet = { type: 'jclean' }; renderSheet();
+}
+function jcSheet() {
+  const head = `<div class="sheet-h"><h2>Clean up this tablet</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
+  const n = JC.sel.size, photos = jobs.filter(j => JC.sel.has(j.id)).reduce((a, j) => a + j.areas.reduce((b, x) => b + (x.photos || []).length, 0), 0);
+  const tag = j => j.hw && j.hw.complete ? `<span class="tag">in Homeworks #${esc(j.hw.number)}</span>` : j.status === 'exported' ? '<span class="tag">job file saved</span>' : '<span class="tag w">not sent</span>';
+  return head + `<div class="mut sm">Removes estimates and their photos from this tablet only. Homeworks is not changed. Preselected: demo estimates, and estimates already in Homeworks that have not changed for 30 days.</div>
+  ${[...jobs].sort((a, b) => (a.updated || '').localeCompare(b.updated || '')).map(j => `<label class="cfrow drrow"><input type="checkbox" data-jc="${j.id}" ${JC.sel.has(j.id) ? 'checked' : ''}><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b> ${tag(j)}<div class="mut sm">${esc(j.prop.street || 'No address')} · last changed ${esc(ago(Math.floor((Date.now() - new Date(j.updated || 0).getTime()) / 86400000)))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items · ${j.areas.reduce((a, x) => a + (x.photos || []).length, 0)} photos</div></div></label>`).join('')}
+  <div class="bar" style="margin-top:12px"><button class="o" data-act="backup">Save a backup first</button><button class="d" data-act="jcDel" ${n ? '' : 'disabled'}>Delete ${n} estimate${n === 1 ? '' : 's'}${photos ? ` and ${photos} photo${photos === 1 ? '' : 's'}` : ''}</button></div>`;
+}
 // ---------- direct send to Homeworks ----------
 let HWS = null;
 async function hwOpen() {
@@ -361,7 +399,7 @@ let JOBQ = '';
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   return `<h1>Estimates</h1>
-  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button></div>
+  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
   <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
     const t = TOT(j);
@@ -1017,7 +1055,7 @@ function vSettings() {
     <div class="bar"><span class="btn o file">Load customer list<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
   ${(() => { const h = self.OCHW ? OCHW.status() : {}; return `<div class="card"><h2>Homeworks connection</h2>
     ${h.connected ? `<div><span class="tag">Connected</span> ${esc(h.company || '')}${h.user ? ' · ' + esc(h.user) : ''}</div><div class="mut sm">Send to Homeworks uploads straight from this tablet. ${h.rexp ? 'Stays signed in until ' + esc(new Date(h.rexp).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) + ', renewed each time you send.' : ''}</div>
-      <div class="bar"><button class="s o" data-act="hwTest">Check connection</button><button class="s o" data-act="hwOff">Disconnect</button></div>`
+      <div class="bar"><button class="s" data-act="drOpen">Clean up Homeworks drafts</button><button class="s o" data-act="hwTest">Check connection</button><button class="s o" data-act="hwOff">Disconnect</button></div>`
     : `<div class="mut">Sign in to Homeworks once and Send to Homeworks uploads estimates straight from this tablet, without the Claude page. Needs a connection.</div><div class="bar"><button class="s" data-act="hwOn">Connect Homeworks</button></div>`}
     <div id="hwMsg" class="mut sm"></div>
     <details style="margin-top:8px"><summary class="mut sm">Advanced</summary><label>API address<input data-hwgql value="${esc(localStorage.getItem('oce-hw-gql') || '')}" placeholder="${esc(self.OCHW ? OCHW.GQL() : '')}"></label><div class="mut sm">Leave empty for the standard address. Change only if Homeworks support gives you a different one.</div></details></div>`; })()}
@@ -1225,7 +1263,7 @@ function render() {
 function renderSheet() {
   const el = $('#sheet');
   const it = itemOf();
-  el.innerHTML = sheet.type === 'hw' ? `<div class="in">${hwSheet()}</div>` : sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
+  el.innerHTML = sheet.type === 'drafts' ? `<div class="in">${draftSheet()}</div>` : sheet.type === 'jclean' ? `<div class="in">${jcSheet()}</div>` : sheet.type === 'hw' ? `<div class="in">${hwSheet()}</div>` : sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
   el.hidden = false;
 }
 // redraw without losing the box the user is in, what they typed or where the cursor is
@@ -1380,6 +1418,23 @@ document.addEventListener('click', async e => {
     case 'print': window.print(); break;
     case 'cvAll': job.areas.forEach(ar => ar.items.forEach(x => { if (E.itemTiers(x).includes(d.t)) x.pick = d.t; else if (E.itemTiers(x).length > 1) x.pick = E.itemTiers(x).slice(-1)[0]; })); save(); rerenderKeepScroll(); break;
     // send
+    case 'drOpen': { if (!navigator.onLine) { toast('Needs signal'); break; } DR = null; sheet = { type: 'drafts' }; await drLoad(); break; }
+    case 'drScope': { DR.scope = d.v; renderSheet(); break; }
+    case 'drSel': { const shown = DR.list.filter(e => DR.scope === 'all' || e.app); DR.sel = new Set(d.v === 'none' ? [] : shown.filter(e => d.v === 'all' || e.age >= DR.days).map(e => e.id)); renderSheet(); break; }
+    case 'drDel': { const ids = DR.list.filter(e => DR.sel.has(e.id) && (DR.scope === 'all' || e.app)).map(e => e.id); if (!ids.length) break;
+      if (!window.confirm(`Delete ${ids.length} draft estimate${ids.length === 1 ? '' : 's'} in Homeworks? You can undo this straight after, or restore them in Homeworks later.`)) break;
+      DR.busy = true; renderSheet();
+      try { const done = await OCHW.deleteDrafts(ids); DR.undo = done; DR.msg = `Deleted ${done.length} draft${done.length === 1 ? '' : 's'}.${done.length < ids.length ? ` ${ids.length - done.length} skipped because they changed or were sent.` : ''}`; DR.busy = false; await drLoad(); }
+      catch (err) { DR.busy = false; DR.err = err.message; renderSheet(); }
+      break; }
+    case 'drUndo': { if (!DR.undo || !DR.undo.length) break; DR.busy = true; renderSheet();
+      try { const n = await OCHW.restoreDrafts(DR.undo); DR.msg = `Restored ${n} draft${n === 1 ? '' : 's'}.`; DR.undo = null; DR.busy = false; await drLoad(); } catch (err) { DR.busy = false; DR.err = err.message; renderSheet(); }
+      break; }
+    case 'jcOpen': jcOpen(); break;
+    case 'jcDel': { const ids = [...JC.sel]; if (!ids.length) break;
+      if (!window.confirm(`Delete ${ids.length} estimate${ids.length === 1 ? '' : 's'} and their photos from this tablet? This cannot be undone unless you saved a backup.`)) break;
+      for (const id of ids) { const j = jobs.find(x => x.id === id); if (!j) continue; for (const x of j.areas) for (const pid of (x.photos || [])) await DB.del('photos', pid).catch(() => { }); await DB.del('jobs', id).catch(() => { }); }
+      jobs = jobs.filter(j => !JC.sel.has(j.id)); if (job && JC.sel.has(job.id)) job = null; JC.sel = new Set(); toast(`Deleted ${ids.length} estimate${ids.length === 1 ? '' : 's'} from this tablet`); sheet = null; view = 'jobs'; render(); break; }
     case 'hwOn': { if (!navigator.onLine) { toast('Connect needs signal'); break; } flushSave(); try { await OCHW.connect(); } catch (err) { const el = $('#hwMsg'); if (el) el.textContent = err.message + (err.code === 'blocked' ? ' Send through the Claude page for now.' : ''); toast(err.message); } break; }
     case 'hwOff': { OCHW.disconnect(); toast('Disconnected from Homeworks'); render(); break; }
     case 'hwTest': { const el = $('#hwMsg'); if (el) el.textContent = 'Checking…'; try { const d = await OCHW.gql('query Me { company { name } }'); if (el) el.textContent = 'Working. Connected to ' + d.company.name + '.'; } catch (err) { if (el) el.textContent = err.message; } break; }
@@ -1480,6 +1535,8 @@ document.addEventListener('input', e => {
   if (t.dataset.bind) { setPath(job, t.dataset.bind, t.value); save(); if (t.dataset.live === 'cm' && !job.client.hwId) { const el = $('#cm'); if (el) el.innerHTML = custMatchHtml(); }
     if (t.dataset.live === 'sugg') { const el = $('#sugg'); if (el) { const v = $('#sgArea') && $('#sgArea').value; el.innerHTML = suggHtml(suggestions(), job.areas.map(a => `<option value="${esc(a.id)}" ${a.id === v ? 'selected' : ''}>${esc(a.name)}</option>`).join('') + '<option value="__new">New area…</option>'); } } return; }
   if (t.id === 'jobFind') { JOBQ = t.value; rerenderKeepScroll(); return; }
+  if (t.dataset.dr) { const id = +t.dataset.dr; if (t.checked) DR.sel.add(id); else DR.sel.delete(id); renderSheet(); return; }
+  if (t.dataset.jc) { if (t.checked) JC.sel.add(t.dataset.jc); else JC.sel.delete(t.dataset.jc); renderSheet(); return; }
   if (t.dataset.hwgql != null) { const v = t.value.trim(); if (v) localStorage.setItem('oce-hw-gql', v); else localStorage.removeItem('oce-hw-gql'); return; }
   if (t.dataset.co) { const c = CO(); c[t.dataset.co] = t.value; ls.set('oce-company', c); return; }
   if (t.dataset.bindArea) { A[t.dataset.bindArea] = t.value; save(); return; }
