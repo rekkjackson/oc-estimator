@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30j';
+const APP_VERSION = '2026.11.30k';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -228,7 +228,6 @@ function fieldsFor(it) {
     (s.slots || []).forEach(sl => { const st = Object.assign({ on: sl.on }, (cfg.slots || {})[sl.slot] || {}); if (!st.on) return; const mt = E.MAT[st.mid || sl.def]; if (!mt) return; if (wall) { f.add('len'); f.add('height'); } else if (['yd³', 'sq ft', 'bag'].includes(mt.unit) || sl.slot.startsWith('slab')) f.add('area'); else if (mt.unit === 'lin ft' || ['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0])) f.add('len'); });
   }));
   f.add('extraHours');
-  if (E.itemTiers(it).some(t => tierSvcs(it, t).some(sid => (M.recurring || []).includes(sid)))) f.add('visits');
   const order = ['visits', 'area', 'len', 'height', 'depth', 'exc', 'count', 'zones', 'vol', 'hours', 'extraHours'];
   return order.filter(x => f.has(x));
 }
@@ -335,7 +334,7 @@ function vItem() {
   const sAssess = tierSvcs(it, tierTab).map(s => E.S[s]).find(s => s && s.kind === 'assess');
   return `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="area">← ${esc(a.name)}</button></div>
   <h1>${esc(itemTitle(it))}</h1>
-  <div class="pricebar sticky"><div><div class="mut">${ts.length > 1 ? TN[tierTab] + ' · ' : ''}${esc(tierWhat(it, tierTab) || '')}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${r.visits > 1 ? r.visits + ' visits × ' + money(r.sell / r.visits) + ' · ' : ''}${num(r.ph, 2)} person-hours · labour ${money(r.lab)} · materials ${money(r.mat)}</div></div>
+  <div class="pricebar sticky"><div><div class="mut">${ts.length > 1 ? TN[tierTab] + ' · ' : ''}${esc(tierWhat(it, tierTab) || '')}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${r.recurring ? 'per visit · ' : ''}${num(r.ph, 2)} person-hours · labour ${money(r.lab)} · materials ${money(r.mat)}</div></div>
   ${ts.length > 1 ? `<div class="tabs">${ts.map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
    <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>` : ''}
   ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
@@ -584,7 +583,7 @@ function vPresent() {
       return `<div class="cv-item">${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="body">
         <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>
         <div class="tiers">${cols.map(({ t, f }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}">
-          <div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Most chosen</span>' : ''}${t === ch ? ' · selected' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).visits > 1 ? ` · ${E.priceItem(it, t, opts(a), PIDX).visits} visits` : ''}</div>
+          <div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Most chosen</span>' : ''}${t === ch ? ' · selected' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>
           <ul class="feat">${f.slice(0, 9).map(z => `<li class="${z.plus ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul></button>`).join('')}</div>
         ${(s.scope || []).length && it.kind !== 'planting' ? `<div class="mut" style="margin-top:8px">${esc(s.scope[0])}</div>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
     }).join('');
@@ -600,7 +599,7 @@ function vPresent() {
   ${anyTier ? `<div class="tiers" style="margin:14px 0">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${money0(x.total)}${hasAssess(t) ? '<span class="sm" style="font-weight:400"> + custom work</span>' : ''}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our most popular finish', P: 'Custom and feature level' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
    <div class="mut">Totals include GST. Tap an option to choose it for everything, or mix and match below. <b>+</b> marks what each step up adds.</div>` : ''}
   ${blocks}
-  ${fixed.length ? `<h2 class="cv-area">Included in every option</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${r.visits > 1 ? ` (${r.visits} visits)` : ''}${s.lead ? ' — ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
+  ${fixed.length ? `<h2 class="cv-area">Included in every option</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${r.recurring ? ' (per visit)' : ''}${s.lead ? ' — ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
   ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Assessment visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
   ${tC.logiSum ? `<div class="cv-item"><div class="body"><b>Delivery, disposal and travel included</b><div class="mut">${esc((tC.logi || []).filter(x => x.on && x.sell).map(x => x.label).join(' · '))}</div></div></div>` : ''}
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
@@ -645,7 +644,7 @@ function buildPayload() {
           r.parts.forEach(p => {
             const s = E.S[p.sid];
             const multi = r.parts.length > 1;
-            lines.push({ itemId: p.sid, name: multi ? `${title}${tierLabel ? ' | ' + tierLabel : ''}: ${s.name}` : (it.kind === 'family' ? `${title} | ${tierLabel}` : s.name), description: scopeText(s, p) + (r.visits > 1 ? `\nPrice per visit. ${r.visits} visits planned this season.` : ''), price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
+            lines.push({ itemId: p.sid, name: multi ? `${title}${tierLabel ? ' | ' + tierLabel : ''}: ${s.name}` : (it.kind === 'family' ? `${title} | ${tierLabel}` : s.name), description: scopeText(s, p) + (r.recurring ? '\nPrice per visit.' : ''), price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
             nl.push(`  ${s.name} (${p.sid}) · ${p.mode}${p.cal ? ' · calibrated ×' + num(p.cal, 2) : ''}${p.unitQty ? ' · ' + num(p.unitQty, 2) + ' ' + s.unit : ''}${p.factor && p.factor !== 1 ? ' · factor ×' + num(p.factor, 2) : ''} · ${num(p.ph, 2)} h · labour ${money(p.lab)} · materials ${money(p.mat)}`);
             p.tasks.forEach(x => nl.push(`    task ${x.id} ${num(x.q, 2)} ${x.unit} → ${num(x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`));
             p.mats.forEach(m => nl.push(`    mat ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`));
@@ -838,7 +837,7 @@ function logistics(j, force) {
   // travel per appointment by community (FIELD DEFAULTS travel.*)
   const city = (j.prop.city || '').trim().toLowerCase(), fee = (M.travel || {})[city];
   let oneOffH = 0, visits = 0;
-  j.areas.forEach(a => { const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f }; a.items.forEach(it => { const ts = E.itemTiers(it), t = force && ts.includes(force) ? force : E.chosenTier(it); const r = E.priceItem(it, t, o, PIDX); if (r.recurring) visits = Math.max(visits, r.visits); else oneOffH += r.ph; }); });
+  j.areas.forEach(a => { const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f }; a.items.forEach(it => { const ts = E.itemTiers(it), t = force && ts.includes(force) ? force : E.chosenTier(it); const r = E.priceItem(it, t, o, PIDX); if (r.recurring) visits = 1; else oneOffH += r.ph; }); });
   const appts = Math.ceil(oneOffH / ((+j.settings.crew || 2) * M.day_bh) - 1e-9) + visits;
   if (appts > 0) out.push({ key: 'travel', id: 'TRAVEL', label: `Travel: ${j.prop.city || 'community not set'}`, q: appts, unit: 'appointment', why: fee == null ? 'community not in the travel table: enter the fee' : `${money(fee)} per appointment`, price: fee == null ? 0 : fee, manual: fee == null });
   const ov = j.logi || {};

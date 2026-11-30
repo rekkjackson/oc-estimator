@@ -267,7 +267,7 @@
         parts = sids.map((sid, i) => priceService(sid, item, Object.assign({}, opts, { tier, first: i === 0 })));
       }
       const rec = item.kind !== 'planting' && parts.some(p => (M.recurring || []).includes(p.sid));
-      const v = rec ? Math.max(1, Math.round(+(item.m || {}).visits || 1)) : 1;
+      const v = 1; // charged per visit
       parts.forEach(p => { res.sell += p.sell * v; res.lab += p.lab * v; res.mat += p.mat * v; res.ph += p.ph * v; res.cost += p.cost * v; res.flags.push(...p.flags); });
       res.visits = v; res.recurring = rec;
       res.parts = parts;
