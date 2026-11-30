@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30p';
+const APP_VERSION = '2026.11.30q';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -48,7 +48,7 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSO
 // ---------- state ----------
 let M, PL, E, PIDX;
 let jobs = [], job = null, view = 'jobs', areaId = null, itemId = null, tierTab = null, sheet = null, photoCache = {};
-let saveTimer = null, CUST = null, CAL = null; // cached Homeworks customer list
+let saveTimer = null, CUST = null, CAL = null, LB = { examples: {}, reviews: {} }; // cached Homeworks customer list
 
 function blankJob() {
   return { id: uid(), created: new Date().toISOString(), updated: new Date().toISOString(), title: '', status: 'draft',
@@ -347,6 +347,7 @@ function vItem() {
   ${sAssess ? `<div class="card"><h2>${TN[tierTab] || ''} custom work</h2><div class="seg"><button class="${it.mode !== 'custom' ? 'on' : ''}" data-act="mode" data-v="assess">Assessment (${money(sAssess.fee || 45)})</button>${sAssess.custom_on ? `<button class="${it.mode === 'custom' ? 'on' : ''}" data-act="mode" data-v="custom">Custom fixed price</button>` : ''}</div>
     <div class="mut sm" style="margin-top:6px">${it.mode === 'custom' ? 'Priced from the tasks below at the Specialty rate, plus custom materials.' : 'Shows the client a $45 assessment. Firm price follows the assessment.'}</div></div>` : ''}
   </div><div class="ed-col">
+  ${choicesHtml(a, it, tierTab, 'sel') ? `<div class="card"><h2>Client choices${ts.length > 1 ? ' for ' + TN[tierTab] : ''}</h2><div class="mut sm" style="margin-bottom:6px">Same price within the level. Shown in the proposal and sent to Homeworks.</div>${choicesHtml(a, it, tierTab, 'sel')}</div>` : ''}
   ${r.parts.map(p => partHtml(it, p)).join('')}
   <div class="card"><h2>Extras on this item</h2>
     ${(it.extra || []).map((x, i) => `<div class="it"><div class="n">${esc(extraName(x))}<div class="mut">${esc(x.t === 'custom' ? 'Custom · cost ' + money(x.cost) + ' · markup ' + Math.round((x.markup ?? 0.25) * 100) + '%' : x.t === 'rent' ? 'Rental' : 'Material')}</div></div>${E.itemTiers(it).length > 1 ? `<select data-xt="${i}" style="width:auto;margin:0">${['all', ...E.itemTiers(it)].map(t => `<option value="${t}" ${(x.tier || 'all') === t ? 'selected' : ''}>${t === 'all' ? 'All options' : TN[t] + ' only'}</option>`).join('')}</select>` : ''}<input class="qty" type="number" step="any" min="0" inputmode="decimal" data-xq="${i}" value="${esc(x.q)}"><button class="s d" data-act="delExtra" data-i="${i}" aria-label="Remove">×</button></div>`).join('') || '<div class="mut">Disposal, rentals, extra materials or anything custom.</div>'}
@@ -572,6 +573,21 @@ function observations() {
   return out;
 }
 
+
+// ---------- client choices (finish, colour, pattern) and lookbook ----------
+function choicesHtml(a, it, t, act) {
+  const sids = tierSvcs(it, t).filter(sid => OCC.groups(sid).length); if (!sids.length) return '';
+  return sids.map(sid => OCC.groups(sid).map(g => {
+    const v = OCC.value(it, t, sid, g.id);
+    return `<div class="chg"><div class="mut sm">${esc(g.label)}</div><div class="chips">${g.options.map(o => `<button class="chip opt ${o[0] === v ? 'on' : ''}" data-act="${act}" data-a="${a.id}" data-i="${it.id}" data-t="${t}" data-sid="${sid}" data-g="${g.id}" data-v="${esc(o[0])}">${g.kind !== 'text' ? OCC.swatch(g.kind, o[2]) : ''}${esc(o[1])}</button>`).join('')}</div></div>`;
+  }).join('')).join('');
+}
+function lookbookHtml(sids) {
+  const ex = sids.flatMap(sid => (LB.examples || {})[sid] || []).slice(0, 6), rv = sids.flatMap(sid => (LB.reviews || {})[sid] || []).slice(0, 2);
+  return (ex.length ? `<div class="ex">${ex.map(x => `<figure><img src="${esc(x.img)}" alt="${esc(x.caption || 'Example of our work')}" loading="lazy" onerror="this.parentNode.remove()"><figcaption>${esc(x.caption || '')}</figcaption></figure>`).join('')}</div>` : '')
+    + rv.map(r => `<blockquote class="rev">“${esc(r.quote)}”<cite>${esc([r.name, r.town].filter(Boolean).join(', '))}</cite></blockquote>`).join('');
+}
+
 // ---------- client presentation (proposal) ----------
 function itemKey(it) { return it.kind === 'family' ? 'f:' + it.fam : it.kind === 'planting' ? 'planting' : String(it.svc); }
 function features(it, t, a) {
@@ -618,14 +634,20 @@ function vPresent() {
       const ts = E.itemTiers(it), ch = E.chosenTier(it), sid = tierSvcs(it, ch)[0], s = E.S[sid] || {};
       const r = E.priceItem(it, ch, opts(a), PIDX);
       addonsFor(a, it).forEach(x => { if (!adds.some(y => y.k === x.k)) adds.push(Object.assign({ a: a.id, from: itemTitle(it) }, x)); });
-      if (ts.length === 1) { fixed.push({ it, s, r, a }); return ''; }
+      if (ts.length === 1) {
+        const chx = choicesHtml(a, it, ch, 'cvSel');
+        if (!chx) { fixed.push({ it, s, r, a }); return ''; }
+        return `<div class="cv-item">${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="body"><h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${lookbookHtml([sid])}<div class="choices"><h3>Your choices</h3>${chx}</div></div></div>`;
+      }
       let prev = new Set();
       const cols = ts.map(t => { const f = features(it, t, a); const col = { t, f: f.map(x => ({ x, plus: prev.size && !prev.has(x) })) }; prev = new Set(f); return col; });
       return `<div class="cv-item">${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="body">
         <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>
+        ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}
         <div class="tiers">${cols.map(({ t, f }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}">
           <div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Most chosen</span>' : ''}${t === ch ? ' · selected' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>
           <ul class="feat">${f.slice(0, 9).map(z => `<li class="${z.plus ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul></button>`).join('')}</div>
+        ${choicesHtml(a, it, ch, 'cvSel') ? `<div class="choices"><h3>Your ${TN[ch]} choices</h3>${choicesHtml(a, it, ch, 'cvSel')}</div>` : ''}
         ${(s.scope || []).length && it.kind !== 'planting' ? `<div class="mut" style="margin-top:8px">${esc(s.scope[0])}</div>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
     }).join('');
     return cards ? `<h2 class="cv-area">${esc(a.name)}</h2>${cards}` : '';
@@ -707,7 +729,8 @@ function buildPayload() {
           r.parts.forEach(p => {
             const s = E.S[p.sid];
             const multi = r.parts.length > 1;
-            lines.push({ itemId: p.sid, name: multi ? `${title}${tierLabel ? ' | ' + tierLabel : ''}: ${s.name}` : (it.kind === 'family' ? `${title} | ${tierLabel}` : s.name), description: scopeText(s, p) + (r.recurring ? '\nPrice per visit.' : ''), price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
+            lines.push({ itemId: p.sid, name: multi ? `${title}${tierLabel ? ' | ' + tierLabel : ''}: ${s.name}` : (it.kind === 'family' ? `${title} | ${tierLabel}` : s.name), description: scopeText(s, p) + (OCC.groups(p.sid).length ? '\nYour selections: ' + OCC.summary(it, t, p.sid).join('; ') + '.' : '') + (r.recurring ? '\nPrice per visit.' : ''), price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
+            if (OCC.groups(p.sid).length) nl.push('  selections: ' + OCC.summary(it, t, p.sid).join('; '));
             nl.push(`  ${s.name} (${p.sid}) · ${p.mode}${p.cal ? ' · calibrated ×' + num(p.cal, 2) : ''}${p.unitQty ? ' · ' + num(p.unitQty, 2) + ' ' + s.unit : ''}${p.factor && p.factor !== 1 ? ' · factor ×' + num(p.factor, 2) : ''} · ${num(p.ph, 2)} h · labour ${money(p.lab)} · materials ${money(p.mat)}`);
             p.tasks.forEach(x => nl.push(`    task ${x.id} ${num(x.q, 2)} ${x.unit} → ${num(x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`));
             p.mats.forEach(m => nl.push(`    mat ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`));
@@ -1066,6 +1089,7 @@ document.addEventListener('click', async e => {
     case 'mkUndo': MK.shapes.pop(); MK.draw(); break;
     case 'mkRevert': MK.shapes = []; MK.draw(); break;
     case 'mkSave': await mkSave(); break;
+    case 'sel': case 'cvSel': { const ar = job.areas.find(x => x.id === d.a), x = ar && ar.items.find(i => i.id === d.i); if (!x) break; x.sel = x.sel || {}; x.sel[d.t] = x.sel[d.t] || {}; x.sel[d.t][d.sid] = Object.assign(x.sel[d.t][d.sid] || {}, { [d.g]: d.v }); save(); rerenderKeepScroll(); break; }
     case 'qa': (it.qa = it.qa || {})[d.k] = d.v; OCQ.apply(it, E); save(); rerenderKeepScroll(); break;
     case 'chk': { const c = (it.chk = it.chk || {}); const l = c[d.sid] = c[d.sid] || []; const i = +d.i; const k = l.indexOf(i); k < 0 ? l.push(i) : l.splice(k, 1); save(); rerenderKeepScroll(); break; }
     case 'measure': sheet = { type: 'measure' }; renderSheet(); break;
@@ -1278,6 +1302,7 @@ async function backgroundRefresh() {
   } catch (e) { if (e.code === 'pass') { await DB.del('kv', 'pass').catch(() => { }); toast('Price data passcode changed: unlock again from Settings'); } }
 }
 async function afterData() {
+  try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
   try { jobs = await DB.all('jobs'); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
