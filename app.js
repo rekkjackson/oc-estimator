@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01e';
+const APP_VERSION = '2026.12.01f';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -283,7 +283,7 @@ function vJobs() {
   <div class="card"><h2>Backup</h2><div class="mut">Estimates live on this tablet only. Save a backup now and then (Drive, email or a computer). Restoring adds any estimates that aren't on the tablet already and keeps the ones that are.</div>
     <div class="bar"><button class="o" data-act="backup">Save backup</button><span class="btn o file">Restore backup<input type="file" accept="application/json,.json" id="restoreIn"></span></div>
     <div class="mut sm">${ls.get('oce-lastbackup', null) ? 'Last backup ' + esc(new Date(ls.get('oce-lastbackup')).toLocaleString('en-CA')) : 'No backup saved from this tablet yet.'}</div></div>
-  <div class="mut sm">Saved on this tablet. Works offline. <b>App ${APP_VERSION}</b> · price data ${esc(M.version)}, built ${esc(M.built)} · banners ${M.services.every(x => !x.img || /redactors\/oc_/.test(x.img)) ? 'current' : 'OLD'} · Green Thumb stock ${esc(PL.stock_date)}.</div>`;
+  <div class="mut sm">Saved on this tablet. Works offline. <b>App ${APP_VERSION}</b> · price data ${esc(M.version)} built ${esc(M.built_at || M.built)}${ls.get('oce-datasync', 0) ? ', checked ' + esc(new Date(ls.get('oce-datasync')).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''} · Green Thumb stock ${esc(PL.stock_date)}.</div>`;
 }
 
 function vClient() {
@@ -1244,7 +1244,8 @@ document.addEventListener('click', async e => {
     // settings
     case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew' || d.k === 'zone') v = +v; if (d.k === 'minOn' || d.k === 'useCal') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
     case 'saveDefaults': ls.set('oce-defaults', Object.assign({}, job ? job.settings : {})); toast('Saved as defaults'); break;
-    case 'refreshData': try { await loadData(true); toast('Price data updated: ' + M.version + ', built ' + M.built); } catch (err) { toast(err.code === 'pass' ? 'Passcode changed: unlock again' : 'No connection. Using the saved copy.'); if (err.code === 'pass') { await DB.del('kv', 'pass'); lockScreen('The passcode has changed. Enter the new one.'); return; } } render(); break;
+    case 'refreshData': { const k = await DB.get('kv', 'pass').catch(() => null); if (!k || !k.v) { lockScreen('Enter the company passcode to update price data.'); return; }
+      try { await loadData(true); ls.set('oce-datasync', Date.now()); DATA_ISSUE = null; dataIssueBar(); toast('Price data checked: built ' + (M.built_at || M.built)); } catch (err) { if (err.code === 'pass') { lockScreen('The saved passcode did not open the latest price data. Enter the passcode.'); return; } toast('No connection. Using the saved copy.'); } render(); break; }
   }
 });
 document.addEventListener('change', async e => {
@@ -1369,23 +1370,37 @@ function lockScreen(msg) {
   const go = async () => {
     const v = ($('#passIn').value || '').trim(); if (!v) return;
     $('#unlock').disabled = true; $('#unlock').textContent = 'Unlocking…';
-    try { await loadData(true, v); await afterData(); }
+    try { await loadData(true, v); ls.set('oce-datasync', Date.now()); DATA_ISSUE = null; dataIssueBar(); await afterData(); }
     catch (e) { lockScreen(e.code === 'pass' ? 'That passcode did not work.' : 'Could not download the price data. Check the connection and try again.'); }
   };
   $('#unlock').onclick = go; $('#passIn').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
+// price data refresh. A failed decrypt is never taken as proof the passcode changed (the site can briefly serve an
+// old file after a release), so the saved passcode is kept and the problem is shown until it is fixed.
+let DATA_ISSUE = null;
 async function backgroundRefresh() {
   if (!navigator.onLine) return;
+  const k = await DB.get('kv', 'pass').catch(() => null);
+  if (!k || !k.v) { DATA_ISSUE = 'nopass'; dataIssueBar(); return; }
   try {
-    const k = await DB.get('kv', 'pass'); if (!k) return;
     const [m, p] = await Promise.all([decryptFile('data/master.enc', k.v, true), decryptFile('data/plants.enc', k.v, true)]);
+    DATA_ISSUE = null; dataIssueBar(); ls.set('oce-datasync', Date.now());
     const changed = JSON.stringify(m) !== JSON.stringify(M) || p.stock_date !== PL.stock_date || p.rows.length !== PL.rows.length;
-    if (!changed) return;
+    if (!changed) { if (view === 'jobs' && !sheet) rerenderKeepScroll(); return; }
     M = m; PL = p; E = OCE.Engine(M); buildPlants();
     await DB.put('kv', { id: 'master', v: m }); await DB.put('kv', { id: 'plants', v: p });
+    cacheTemplateImages();
     if (!sheet) rerenderKeepScroll();
-    toast(`Price data updated (master ${M.version}, built ${M.built})`);
-  } catch (e) { if (e.code === 'pass') { await DB.del('kv', 'pass').catch(() => { }); toast('Price data passcode changed: unlock again from Settings'); } }
+    toast(`Price data updated (built ${M.built_at || M.built})`);
+  } catch (e) { if (e.code === 'pass') { DATA_ISSUE = 'pass'; dataIssueBar(); } }
+}
+function dataIssueBar() {
+  const old = $('#dataBar'); if (old) old.remove();
+  if (!DATA_ISSUE) return;
+  const d = document.createElement('div'); d.id = 'dataBar'; d.className = 'updbar';
+  d.innerHTML = `<span>${DATA_ISSUE === 'pass' ? 'Price data could not update with the saved passcode.' : 'Price data is not updating on this tablet.'} Prices and banners may be out of date.</span><button class="s" id="dataFix">Enter passcode</button>`;
+  document.body.appendChild(d);
+  $('#dataFix').onclick = () => { d.remove(); lockScreen('Enter the company passcode to update price data.'); };
 }
 async function afterData() {
   try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
