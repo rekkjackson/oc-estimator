@@ -1,0 +1,156 @@
+/* Direct Homeworks connection for the field app.
+   OAuth 2.1 authorization code with PKCE, no client secret (Homeworks API OAuth guide):
+   register once (self-serve), sign in once, then refresh tokens (access 1 h, refresh 14 days, rotating).
+   The upload follows the same steps as the Claude Send page: match customer, property, draft estimate,
+   lines in order, switch off options not chosen, then check the subtotal against the app. */
+(function (root) {
+  const LS = 'oce-hw';
+  const st = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } };
+  const put = o => localStorage.setItem(LS, JSON.stringify(Object.assign(st(), o)));
+  const ISS = () => (localStorage.getItem('oce-hw-iss') || 'https://api.home.works').replace(/\/$/, '');
+  const GQL = () => localStorage.getItem('oce-hw-gql') || ISS() + '/graphql';
+  const REDIR = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+  const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const rand = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
+
+  class HWError extends Error { constructor(code, message, step) { super(message); this.code = code; this.step = step; } }
+  // a fetch that fails before any answer is almost always the browser refusing a cross-origin request
+  async function call(url, init, step) {
+    let r;
+    try { r = await fetch(url, init); }
+    catch (e) {
+      if (!navigator.onLine) throw new HWError('offline', 'No connection. Send when you have signal.', step);
+      throw new HWError('blocked', `Homeworks did not answer the ${step} step from this app (the browser blocked it or the address is wrong).`, step);
+    }
+    return r;
+  }
+
+  async function register() {
+    const s = st(); if (s.client_id && s.redirect === REDIR() && s.iss === ISS()) return s.client_id;
+    const r = await call(ISS() + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      client_name: 'Outside Concepts Estimator', redirect_uris: [REDIR()], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }) }, 'registration');
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.client_id) throw new HWError('register', 'Homeworks refused the app registration: ' + (j.error_description || j.error || r.status), 'registration');
+    put({ client_id: j.client_id, redirect: REDIR(), iss: ISS() });
+    return j.client_id;
+  }
+
+  // step 1: send the user to Homeworks to sign in
+  async function connect() {
+    const client_id = await register();
+    const verifier = rand(48), state = rand(16);
+    const challenge = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    put({ verifier, state, pending: Date.now() });
+    const q = new URLSearchParams({ response_type: 'code', client_id, redirect_uri: REDIR(), scope: 'openid company', state, code_challenge: challenge, code_challenge_method: 'S256' });
+    location.href = ISS() + '/oauth/authorize?' + q;
+  }
+
+  // step 2: Homeworks sends the user back with ?code=…&state=…
+  async function handleCallback() {
+    const u = new URL(location.href), code = u.searchParams.get('code'), state = u.searchParams.get('state'), err = u.searchParams.get('error');
+    if (!code && !err) return null;
+    const clean = () => history.replaceState(null, '', REDIR() + location.hash);
+    const s = st();
+    if (err) { clean(); put({ verifier: null, state: null }); return { ok: false, message: 'Homeworks sign-in was cancelled: ' + (u.searchParams.get('error_description') || err) }; }
+    if (!s.state || state !== s.state) { clean(); return { ok: false, message: 'Sign-in did not match this tablet. Tap Connect Homeworks again.' }; }
+    const r = await call(ISS() + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: REDIR(), client_id: s.client_id, code_verifier: s.verifier }) }, 'sign-in');
+    const j = await r.json().catch(() => ({}));
+    clean();
+    if (!r.ok || !j.access_token) return { ok: false, message: 'Homeworks did not issue a sign-in: ' + (j.error_description || j.error || r.status) };
+    save(j); put({ verifier: null, state: null });
+    try { const d = await gql('query Me { company { name } currentUser { fullName } }'); put({ company: d.company && d.company.name, user: d.currentUser && d.currentUser.fullName }); }
+    catch (e) { return { ok: true, message: 'Signed in to Homeworks, but its API did not answer at ' + GQL() + ': ' + e.message + ' Check the API address in Settings.' }; }
+    return { ok: true, message: 'Connected to Homeworks' + (st().company ? ' as ' + st().company : '') + '.' };
+  }
+  function save(j) {
+    let claims = {}; try { claims = JSON.parse(atob(j.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { }
+    put({ access: j.access_token, refresh: j.refresh_token || st().refresh, exp: Date.now() + ((j.expires_in || 3600) - 60) * 1000, rexp: j.refresh_token ? Date.now() + 14 * 86400 * 1000 : st().rexp, username: claims.username || st().username });
+  }
+  async function token() {
+    const s = st();
+    if (s.access && s.exp > Date.now()) return s.access;
+    if (!s.refresh) throw new HWError('signin', 'Not connected to Homeworks. Connect it in Settings.', 'token');
+    const r = await call(ISS() + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: s.refresh, client_id: s.client_id }) }, 'refresh');
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token) { put({ access: null, refresh: null }); throw new HWError('signin', 'The Homeworks sign-in has expired. Connect again in Settings.', 'refresh'); }
+    save(j); return j.access_token;
+  }
+  async function gql(query, variables) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const t = await token();
+      const r = await call(GQL(), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t }, body: JSON.stringify(variables ? { query, variables } : { query }) }, 'request');
+      if (r.status === 401 && attempt === 0) { put({ exp: 0 }); continue; }
+      const j = await r.json().catch(() => null);
+      if (!j) throw new HWError('server', `Homeworks answered ${r.status} without data.`, 'request');
+      if (j.errors && j.errors.length) throw new HWError('graphql', j.errors.map(x => x.message).join('; '), 'request');
+      if (!r.ok) throw new HWError('server', `Homeworks answered ${r.status}.`, 'request');
+      return j.data;
+    }
+  }
+  const status = () => { const s = st(); return { connected: !!(s.refresh || (s.access && s.exp > Date.now())), company: s.company, user: s.user || s.username, rexp: s.rexp, client: !!s.client_id }; };
+  const disconnect = () => put({ access: null, refresh: null, exp: 0, rexp: 0, company: null, user: null });
+
+  // ---------- upload (same steps as the Send page) ----------
+  const CF = 'id fullName email phone cell address { street1 city zip } properties { id name address { street1 city zip } }';
+  async function findCustomers(c, q) {
+    const name = (q != null ? q : c.fullName || '').trim(), OR = [];
+    if (name) OR.push({ fullName: { contains: name } });
+    if (q == null && c.email) OR.push({ email: { equals: c.email } });
+    if (q == null && c.homeworksId) OR.push({ id: { equals: c.homeworksId } });
+    const withAddr = OR.slice(); if (q == null && c.address && c.address.street1) { const n = c.address.street1.match(/^\s*(\d+)\s+(\S+)/); if (n) withAddr.push({ address: { street1: { contains: n[1] + ' ' + n[2] } } }); }
+    if (!withAddr.length) return [];
+    try { return (await gql(`query Find($w: CustomerFilter) { customers(take: 12, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR: withAddr } })).customers || []; }
+    catch (e) { if (e.code === 'graphql' && /address/.test(e.message) && OR.length) return (await gql(`query Find($w: CustomerFilter) { customers(take: 12, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR } })).customers || []; throw e; }
+  }
+  function score(c, m) {
+    let s = 0;
+    if (c.homeworksId && m.id === c.homeworksId) s += 10;
+    if (c.email && m.email && m.email.toLowerCase() === c.email.toLowerCase()) s += 3;
+    if (c.fullName && m.fullName && m.fullName.toLowerCase() === c.fullName.toLowerCase()) s += 2;
+    const stt = ((c.address && c.address.street1) || '').toLowerCase().slice(0, 10);
+    if (stt && ((m.address && (m.address.street1 || '').toLowerCase().startsWith(stt)) || (m.properties || []).some(p => (p.address && p.address.street1 || '').toLowerCase().startsWith(stt)))) s += 2;
+    return s;
+  }
+  // jf: the job file object; customerId: number or 'new'; propertyChoice: number | 'new' | 'none'
+  async function upload(jf, customerId, propertyChoice, log) {
+    const e = jf.estimate, c = jf.customer; let est = null, propertyId = typeof propertyChoice === 'number' ? propertyChoice : null;
+    try {
+      if (customerId === 'new') {
+        log('Creating customer…');
+        const r = await gql('mutation C($i: CustomerInput!) { createCustomer(input: $i) { id fullName } }', { i: { fullName: c.fullName, email: c.email || undefined, phone: c.phone || undefined, address: c.address && c.address.street1 ? c.address : undefined } });
+        customerId = r.createCustomer.id; log('Customer created: ' + r.createCustomer.fullName);
+      }
+      if (propertyChoice === 'new') {
+        log('Adding property…');
+        const r = await gql('mutation P($i: PropertyInput!) { createProperty(input: $i) { id name } }', { i: { customerId, name: c.address.street1, address: c.address } });
+        propertyId = r.createProperty.id; log('Property added: ' + r.createProperty.name);
+      }
+      log('Creating estimate…');
+      est = (await gql('mutation E($i: CreateEstimateInput) { createEstimate(input: $i) { id number } }', { i: { customerId, title: e.title, notes: e.notes, terms: e.terms, internalNotes: e.internalNotes, tags: 'Estimator app' } })).createEstimate;
+      log('Draft estimate #' + est.number + ' created');
+      for (let k = 0; k < e.lines.length; k += 8) {
+        const vars = {}, defs = [], body = [];
+        e.lines.slice(k, k + 8).forEach((l, j) => {
+          const i = k + j, input = { name: l.name, description: l.description || '', price: +l.price, quantity: +(l.quantity || 1), taxPercent1: +(l.taxPercent1 ?? 5), budgetedHours: +(l.budgetedHours || 0), sortOrder: i + 1 };
+          if (l.itemId) input.itemId = l.itemId; if (propertyId) input.propertyId = propertyId;
+          vars['i' + i] = input; defs.push(`$i${i}: EstimateLineItemInput`); body.push(`l${i}: createEstimateLineItem(estimateId: ${est.id}, input: $i${i}) { id }`);
+        });
+        await gql(`mutation L(${defs.join(', ')}) { ${body.join(' ')} }`, vars);
+        log(`Lines ${k + 1}–${Math.min(k + 8, e.lines.length)} of ${e.lines.length} added`);
+      }
+      const cur = await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id lineItems { id sortOrder isIncluded } } }`);
+      const items = (cur.estimates[0] || {}).lineItems || [];
+      if (items.length !== e.lines.length) log(`Homeworks shows ${items.length} lines, the file had ${e.lines.length}. Check the estimate.`, true);
+      const offs = e.lines.map((l, i) => ({ l, i })).filter(x => !x.l.include).map(x => items.find(it => it.sortOrder === x.i + 1)).filter(it => it && it.isIncluded);
+      for (let k = 0; k < offs.length; k += 10) await gql(`mutation T { ${offs.slice(k, k + 10).map((it, j) => `t${j}: toggleEstimateLineItem(estimateId: ${est.id}, lineItemId: ${it.id}, include: false) { id }`).join(' ')} }`);
+      if (offs.length) log(offs.length + ' option lines switched off');
+      const fin = (await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id number subtotal tax total } }`)).estimates[0];
+      const want = +(e.totals.list != null ? e.totals.list : e.totals.pre);
+      return { ok: true, id: est.id, number: fin.number, subtotal: +fin.subtotal, tax: +fin.tax, total: +fin.total, match: Math.abs(want - +fin.subtotal) <= 0.05, want };
+    } catch (err) { return { ok: false, partial: est, message: err.message, code: err.code }; }
+  }
+
+  const api = { connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, REDIR, ISS, GQL, HWError };
+  root.OCHW = api;
+})(self);

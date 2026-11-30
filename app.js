@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01k';
+const APP_VERSION = '2026.12.01l';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -302,6 +302,54 @@ function fieldsFor(it) {
 
 // ================= VIEWS =================
 const SEND_URL = 'https://claude.ai/artifact/EMthnd2uxmn8L4ToAMziKx';
+// ---------- direct send to Homeworks ----------
+let HWS = null;
+async function hwOpen() {
+  if (!navigator.onLine) { toast('Sending needs signal. The estimate is saved on the tablet.'); return; }
+  const f = await jobFile(); const jf = JSON.parse(await f.text()); jf.photos = [];
+  HWS = { jf, matches: [], choice: null, prop: null, step: 'find', log: [], busy: false, res: null };
+  sheet = { type: 'hw' }; renderSheet(); await hwFind();
+}
+async function hwFind(q) {
+  HWS.step = 'find'; HWS.err = null; HWS.searching = true; renderSheet();
+  try { HWS.matches = await OCHW.findCustomers(HWS.jf.customer, q || null); const c = HWS.jf.customer;
+    HWS.matches.sort((a, b) => OCHW.score(c, b) - OCHW.score(c, a));
+    HWS.choice = HWS.matches.length && OCHW.score(c, HWS.matches[0]) >= 3 ? HWS.matches[0].id : 'new'; HWS.prop = null; }
+  catch (err) { HWS.err = err.message + (err.code === 'blocked' || err.code === 'signin' ? '' : ''); }
+  HWS.searching = false; renderSheet();
+}
+function hwProps() {
+  const c = HWS.jf.customer, m = HWS.matches.find(x => x.id === HWS.choice), props = m ? (m.properties || []) : [], stt = (c.address.street1 || '').toLowerCase().slice(0, 10);
+  if (HWS.prop == null || (typeof HWS.prop === 'number' && !props.some(p => p.id === HWS.prop))) { const hit = props.find(p => stt && (p.address && p.address.street1 || '').toLowerCase().startsWith(stt)); HWS.prop = hit ? hit.id : (c.address.street1 ? 'new' : 'none'); }
+  return props;
+}
+function hwSheet() {
+  const H = HWS, c = H.jf.customer, e = H.jf.estimate, sent = job.hw;
+  const head = `<div class="sheet-h"><h2>Send to Homeworks</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
+  if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Matches the app to the cent.</div>' : `<div class="flag">The app showed ${money(r.want)} before GST; Homeworks shows ${money(r.subtotal)}. Check the switched-on lines.</div>`}</div><div class="mut">Review it in Homeworks, then send it to the client from there. Photos stay on this tablet and in the job file.</div>`
+    : `<div class="flag big">${esc(r.message)}</div>${r.partial ? `<div class="flag">Draft estimate #${esc(r.partial.number)} was created but is not complete. Open it in Homeworks to finish or delete it before sending again.</div>` : ''}<div class="bar"><button class="o" data-act="hwGo">Try again</button></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
+  if (H.busy) return head + `<div class="mut">Uploading. Keep the app open.</div><div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`;
+  const props = H.err || H.searching ? [] : hwProps();
+  return head + `<div class="mut">${esc(e.title)} · ${money(e.totals.pre)} before GST · ${e.lines.length} lines</div>
+  ${sent ? `<div class="flag">This estimate was already sent as #${esc(sent.number)} on ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}. Sending again makes a second estimate.</div>` : ''}
+  <h3>Customer</h3>${H.searching ? '<div class="mut">Searching Homeworks…</div>' : H.err ? `<div class="flag">${esc(H.err)}</div><div class="bar"><button class="o" data-act="hwFind">Try again</button><button class="o" data-act="go" data-v="settings">Settings</button></div>` : `
+  ${H.matches.map(m => `<button class="opt ${H.choice === m.id ? 'on' : ''}" data-act="hwPick" data-v="${m.id}"><b>${esc(m.fullName)}</b><span class="mut sm">${esc([m.email, m.phone || m.cell, m.address && m.address.street1].filter(Boolean).join(' · '))}</span></button>`).join('')}
+  <button class="opt ${H.choice === 'new' ? 'on' : ''}" data-act="hwPick" data-v="new"><b>Create new customer</b><span class="mut sm">${esc(c.fullName || 'No name')} · ${esc([c.email, c.phone].filter(Boolean).join(' · ') || 'no contact details')}</span></button>
+  <div class="row" style="margin-top:6px"><label>Search another name<input id="hwQ" type="search"></label></div><div class="bar"><button class="s o" data-act="hwFind">Search</button></div>
+  <h3>Property</h3>${props.map(p => `<button class="opt ${H.prop === p.id ? 'on' : ''}" data-act="hwProp" data-v="${p.id}"><b>${esc(p.name || 'Property')}</b><span class="mut sm">${esc([p.address && p.address.street1, p.address && p.address.city].filter(Boolean).join(', '))}</span></button>`).join('')}
+  ${c.address.street1 ? `<button class="opt ${H.prop === 'new' ? 'on' : ''}" data-act="hwProp" data-v="new"><b>Add property</b><span class="mut sm">${esc([c.address.street1, c.address.city].filter(Boolean).join(', '))}</span></button>` : ''}
+  <button class="opt ${H.prop === 'none' ? 'on' : ''}" data-act="hwProp" data-v="none"><b>No property on the lines</b></button>
+  ${!c.fullName && H.choice === 'new' ? '<div class="flag">Add the client name before creating a new customer.</div>' : ''}
+  <div class="bar" style="margin-top:12px"><button data-act="hwGo" ${!c.fullName && H.choice === 'new' ? 'disabled' : ''}>Create draft estimate</button></div>
+  <div class="mut sm">Creates a draft with options not chosen switched off. Internal notes carry quantities, hours and costs.</div>`}`;
+}
+async function hwGo() {
+  if (!HWS || HWS.busy) return; HWS.busy = true; HWS.log = []; HWS.res = null; renderSheet();
+  const res = await OCHW.upload(HWS.jf, HWS.choice, HWS.prop, (m, w) => { HWS.log.push([m, w]); renderSheet(); });
+  HWS.busy = false; HWS.res = res;
+  if (res.ok || res.partial) { job.hw = { id: (res.partial || res).id, number: (res.partial || res).number, at: new Date().toISOString(), complete: res.ok }; if (res.ok) job.status = 'sent'; save(); }
+  renderSheet();
+}
 let JOBQ = '';
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
@@ -960,6 +1008,12 @@ function vSettings() {
     <div class="bar"><span class="btn o file">Load calibration file<input type="file" accept="application/json,.json" id="calIn"></span></div></div>
   <div class="card"><h2>Homeworks customers</h2><div class="mut">${CUST ? `${CUST.list.length} customers, saved ${esc(new Date(CUST.saved).toLocaleString('en-CA'))}.` : 'No customer list on this tablet yet.'} Save the list from the Send page in Claude (button at the top), then load it here. Refresh it now and then for new customers.</div>
     <div class="bar"><span class="btn o file">Load customer list<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
+  ${(() => { const h = self.OCHW ? OCHW.status() : {}; return `<div class="card"><h2>Homeworks connection</h2>
+    ${h.connected ? `<div><span class="tag">Connected</span> ${esc(h.company || '')}${h.user ? ' · ' + esc(h.user) : ''}</div><div class="mut sm">Send to Homeworks uploads straight from this tablet. ${h.rexp ? 'Stays signed in until ' + esc(new Date(h.rexp).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) + ', renewed each time you send.' : ''}</div>
+      <div class="bar"><button class="s o" data-act="hwTest">Check connection</button><button class="s o" data-act="hwOff">Disconnect</button></div>`
+    : `<div class="mut">Sign in to Homeworks once and Send to Homeworks uploads estimates straight from this tablet, without the Claude page. Needs a connection.</div><div class="bar"><button class="s" data-act="hwOn">Connect Homeworks</button></div>`}
+    <div id="hwMsg" class="mut sm"></div>
+    <details style="margin-top:8px"><summary class="mut sm">Advanced</summary><label>API address<input data-hwgql value="${esc(localStorage.getItem('oce-hw-gql') || '')}" placeholder="${esc(self.OCHW ? OCHW.GQL() : '')}"></label><div class="mut sm">Leave empty for the standard address. Change only if Homeworks support gives you a different one.</div></details></div>`; })()}
   <div class="card"><h2>Proposal details</h2><div class="mut sm">Shown on every proposal. Leave a line blank to hide it. Use real details only.</div>
     <label>Company phone<input data-co="phone" value="${esc(CO().phone || '')}" placeholder="250-555-0123" inputmode="tel"></label>
     <label>Credentials<input data-co="cred" value="${esc(CO().cred || '')}" placeholder="e.g. Fully insured · WorkSafeBC registered · Locally owned since 20XX"></label>
@@ -1164,7 +1218,7 @@ function render() {
 function renderSheet() {
   const el = $('#sheet');
   const it = itemOf();
-  el.innerHTML = sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
+  el.innerHTML = sheet.type === 'hw' ? `<div class="in">${hwSheet()}</div>` : sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
   el.hidden = false;
 }
 // redraw without losing the box the user is in, what they typed or where the cursor is
@@ -1319,9 +1373,17 @@ document.addEventListener('click', async e => {
     case 'print': window.print(); break;
     case 'cvAll': job.areas.forEach(ar => ar.items.forEach(x => { if (E.itemTiers(x).includes(d.t)) x.pick = d.t; else if (E.itemTiers(x).length > 1) x.pick = E.itemTiers(x).slice(-1)[0]; })); save(); rerenderKeepScroll(); break;
     // send
+    case 'hwOn': { if (!navigator.onLine) { toast('Connect needs signal'); break; } flushSave(); try { await OCHW.connect(); } catch (err) { const el = $('#hwMsg'); if (el) el.textContent = err.message + (err.code === 'blocked' ? ' Send through the Claude page for now.' : ''); toast(err.message); } break; }
+    case 'hwOff': { OCHW.disconnect(); toast('Disconnected from Homeworks'); render(); break; }
+    case 'hwTest': { const el = $('#hwMsg'); if (el) el.textContent = 'Checking…'; try { const d = await OCHW.gql('query Me { company { name } }'); if (el) el.textContent = 'Working. Connected to ' + d.company.name + '.'; } catch (err) { if (el) el.textContent = err.message; } break; }
+    case 'hwPick': { HWS.choice = d.v === 'new' ? 'new' : +d.v; HWS.prop = null; renderSheet(); break; }
+    case 'hwProp': { HWS.prop = ['new', 'none'].includes(d.v) ? d.v : +d.v; renderSheet(); break; }
+    case 'hwFind': { const q = ($('#hwQ') || {}).value || ''; await hwFind(q.trim()); break; }
+    case 'hwGo': { await hwGo(); break; }
     case 'sendHW': {
       // the Claude page holds the Homeworks login: save the file, then open the page with it
       if (blockCount(TOT(job))) { view = 'send'; render(); toast('Fix the missing entries first'); break; }
+      if (self.OCHW && OCHW.status().connected) { await hwOpen(); break; }
       const w = window.open(SEND_URL, '_blank', 'noopener');
       try { const f = await jobFile(); const u = URL.createObjectURL(f); const el = document.createElement('a'); el.href = u; el.download = f.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); job.status = 'exported'; save(); toast('Job file saved. Load it on the Send page.'); }
       catch (err) { toast('Could not make the file: ' + err.message); }
@@ -1411,6 +1473,7 @@ document.addEventListener('input', e => {
   if (t.dataset.bind) { setPath(job, t.dataset.bind, t.value); save(); if (t.dataset.live === 'cm' && !job.client.hwId) { const el = $('#cm'); if (el) el.innerHTML = custMatchHtml(); }
     if (t.dataset.live === 'sugg') { const el = $('#sugg'); if (el) { const v = $('#sgArea') && $('#sgArea').value; el.innerHTML = suggHtml(suggestions(), job.areas.map(a => `<option value="${esc(a.id)}" ${a.id === v ? 'selected' : ''}>${esc(a.name)}</option>`).join('') + '<option value="__new">New area…</option>'); } } return; }
   if (t.id === 'jobFind') { JOBQ = t.value; rerenderKeepScroll(); return; }
+  if (t.dataset.hwgql != null) { const v = t.value.trim(); if (v) localStorage.setItem('oce-hw-gql', v); else localStorage.removeItem('oce-hw-gql'); return; }
   if (t.dataset.co) { const c = CO(); c[t.dataset.co] = t.value; ls.set('oce-company', c); return; }
   if (t.dataset.bindArea) { A[t.dataset.bindArea] = t.value; save(); return; }
   if (t.dataset.bindItem) { it[t.dataset.bindItem] = t.value; save(); return; }
@@ -1537,11 +1600,14 @@ window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e
     let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (window.__oceUpdating && !reloaded) { reloaded = true; location.reload(); } });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+  // back from the Homeworks sign-in page: finish it before anything else, show the result once the app is open
+  if (/[?&](code|error)=/.test(location.search) && self.OCHW) { try { const r = await OCHW.handleCallback(); if (r) ls.set('oce-hwmsg', r.message); } catch (e) { ls.set('oce-hwmsg', e.message || 'Homeworks sign-in failed'); } }
   let ok = false;
   try { ok = await loadData(false); } catch (e) { ok = false; }
   if (!ok) { lockScreen(); return; }
   await afterData();
   backgroundRefresh();
+  { const m = ls.get('oce-hwmsg', ''); if (m) { ls.set('oce-hwmsg', ''); setTimeout(() => toast(m), 400); } }
 })();
 // test hook for the automated stress tests only (never on in normal use)
 if (location.hash === '#selftest') window.__oc = { get job() { return job; }, set job(j) { job = j; }, get jobs() { return jobs; }, E: () => E, M: () => M, PIDX: () => PIDX, TOT, buildPayload, render, save: () => save(), needFields, blockCount, uid, flush: () => flushSave(), blankJob, newItem, addItem, buildPlan, jobFile, OCQ: () => OCQ, setView: v => { view = v; render(); }, open: (aid, iid) => { areaId = aid; itemId = iid; tierTab = null; view = iid ? "item" : "area"; render(); } };
