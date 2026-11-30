@@ -199,3 +199,7 @@ label.needl{color:#b3361d;font-weight:600}.req{display:inline-block;background:#
 .tag.miss{background:#e0573a;color:#fff}
 #nav button{position:relative}.nbadge{position:absolute;top:4px;right:calc(50% - 22px);background:#e0573a;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:11px;line-height:18px;font-weight:700;padding:0 4px}
 details.notes{margin-top:8px}
+/* long names without spaces never push the page sideways */
+h1,h2,h3,.it .n,.card,.cv-item,.issue,.tag,.flag,td,label{overflow-wrap:anywhere;min-width:0}
+.it .n{flex:1 1 auto}
+label:has(> input[type=checkbox]){min-height:44px}

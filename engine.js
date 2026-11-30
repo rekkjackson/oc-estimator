@@ -201,7 +201,7 @@
           o.tasks.push({ id: tid, name: t.name, unit: t.unit, q: r2(q), h, rate, factor: fx });
         });
         if (!list.length || !anyOn || cfg.manualHours) {
-          const h = +m.hours || 0; hrs = h; val = h * M.rates.Standard;
+          const h = +m.hours || (!list.length && s.min > 0 ? s.min / M.rates.Standard : 0); hrs = h; val = h * M.rates.Standard; if (!+m.hours && h) o.defHours = h;
           if (!(h > 0)) o.flags.push('Enter hours');
         }
         if (m.extraHours) { hrs += +m.extraHours; val += (+m.extraHours) * M.rates.Standard; }
@@ -262,8 +262,33 @@
       if (item.kind === 'planting') return TIERS;
       return ['X'];
     }
+    // field input can be anything: "1,200", "-5", "1e400". Every number the engine reads is cleaned here.
+    const MAXQ = 1e6;
+    function cnum(v) {
+      if (v == null || v === '') return v;
+      const n = typeof v === 'string' ? +v.replace(/[,\s$]/g, '') : +v;
+      return isFinite(n) && n > 0 ? Math.min(n, MAXQ) : 0;
+    }
+    function cleanItem(item) {
+      const c = Object.assign({}, item);
+      c.m = {}; for (const k in (item.m || {})) c.m[k] = cnum(item.m[k]);
+      if (item.cfg) { c.cfg = {}; for (const sid in item.cfg) { const g = item.cfg[sid] || {}, t = {}, sl = {};
+        for (const k in (g.tasks || {})) { const x = g.tasks[k] || {}; t[k] = Object.assign({}, x, x.q != null ? { q: cnum(x.q) } : {}); }
+        for (const k in (g.slots || {})) { const x = g.slots[k] || {}; sl[k] = Object.assign({}, x, x.depth != null ? { depth: cnum(x.depth) } : {}, x.q != null ? { q: cnum(x.q) } : {}); }
+        c.cfg[sid] = Object.assign({}, g, { tasks: t, slots: sl }); } }
+      if (item.extra) c.extra = item.extra.map(x => Object.assign({}, x, { q: cnum(x.q) || 0, cost: cnum(x.cost) || 0, waste: Math.min(100, cnum(x.waste) || 0) }, x.markup != null ? { markup: Math.min(5, cnum(x.markup) || 0) } : {}));
+      if (item.plants) c.plants = item.plants.map(x => Object.assign({}, x, { qty: Math.floor(cnum(x.qty) || 0) }));
+      return c;
+    }
+    // typo guard: values past these are almost certainly a slip of the finger
+    const LIMITS = { area: [100000, 'Area', 'sq ft'], len: [5000, 'Length', 'ft'], height: [12, 'Height', 'ft'], count: [2000, 'Count', ''], zones: [60, 'Zones', ''], hours: [500, 'Person-hours', 'h'], extraHours: [200, 'Extra hours', 'h'], depth: [24, 'Depth', 'in'], exc: [36, 'Dig depth', 'in'], vol: [500, 'Haul volume', 'yd³'], visits: [52, 'Visits', ''] };
+    function tooBig(m) { const out = []; for (const k in LIMITS) if (+m[k] > LIMITS[k][0]) out.push(k); return out; }
     function priceItem(item, tier, opts, P) {
+      item = cleanItem(item);
       const res = { tier, sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, parts: [], flags: [] };
+      const big = item.kind === 'planting' ? [] : tooBig(item.m);
+      big.forEach(k => res.flags.push(`Check measurement: ${LIMITS[k][1]} ${(+item.m[k]).toLocaleString('en-CA')}${LIMITS[k][2] ? ' ' + LIMITS[k][2] : ''} looks too big`));
+      res.big = big;
       let parts = [];
       if (item.kind === 'planting') {
         const p = pricePlanting(item, tier, opts, P); parts = [p];
@@ -287,7 +312,7 @@
     }
 
     // ---- job totals for a tier selection ('chosen' or a forced tier F/S/P) ----
-    const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size/;
+    const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement/;
     function jobTotals(job, P, force, cal) {
       const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal };
       let sub = 0, cost = 0, ph = 0, tm = 0, flags = [], issues = [];
@@ -314,7 +339,7 @@
         crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, matrix, priceService, priceItem, pricePlanting, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, cnum, matrix, priceService, priceItem, pricePlanting, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
   const api = { Engine, TIERS, TIER_NAME };

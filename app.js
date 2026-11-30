@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30s';
+const APP_VERSION = '2026.12.01a';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -57,7 +57,11 @@ function blankJob() {
     settings: Object.assign({ level: 1, crew: 2, minOn: true, hourly: 'flat' }, ls.get('oce-defaults', {})),
     areas: [] };
 }
-function save() { if (!job) return; job.updated = new Date().toISOString(); clearTimeout(saveTimer); saveTimer = setTimeout(() => DB.put('jobs', job).catch(() => toast('Could not save on this device')), 250); updateHeader(); }
+function save() { if (!job) return; job.updated = new Date().toISOString(); clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = null; DB.put('jobs', job).catch(() => toast('Could not save on this device')); }, 250); updateHeader(); }
+// write straight away when the app is hidden, switched away from or closed
+function flushSave() { if (saveTimer && job) { clearTimeout(saveTimer); saveTimer = null; DB.put('jobs', job).catch(() => { }); } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
+window.addEventListener('pagehide', flushSave);
 const area = () => job && job.areas.find(a => a.id === areaId);
 const itemOf = () => { const a = area(); return a && a.items.find(i => i.id === itemId); };
 
@@ -199,7 +203,7 @@ function addItem(a, key) { const it = newItem(key); if (it.kind !== 'planting') 
 function ensureArea(name) { let a = job.areas.find(x => x.name === name); if (!a) { a = { id: uid(), name, f: { condition: 'normal', ground: 'normal', slope: 'flat', wetness: 'dry', access: 'direct' }, photos: [], items: [], notes: '' }; job.areas.push(a); } return a; }
 
 // ---------- measurement fields an item needs ----------
-const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size/;
+const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement/;
 // measurement fields still empty that this option needs
 function needFields(it, t) {
   if (!it || it.kind === 'planting') return [];
@@ -210,6 +214,7 @@ function needFields(it, t) {
     if (s.kind === 'unit') ({ 'sq ft': ['area'], 'linear ft': ['len'], 'count': ['count'], 'zones': ['zones'], 'controllers': ['count'], 'yd³': ['area'] }[s.unit] || ['hours']).filter(empty).forEach(k => out.add(k));
   });
   (r.parts || []).forEach(p => (p.need || []).filter(empty).forEach(k => out.add(k)));
+  (r.big || []).forEach(k => out.add(k));
   if (r.flags.some(f => /Enter hours/.test(f)) && empty('hours')) out.add('hours');
   if (r.flags.some(f => /No labour/.test(f))) fieldsFor(it).filter(k => empty(k) && !['exc', 'depth', 'extraHours'].includes(k)).forEach(k => out.add(k));
   return [...out];
@@ -217,7 +222,8 @@ function needFields(it, t) {
 function blockCount(t) { return new Set((t.issues || []).filter(x => BLOCK.test(x.msg)).map(x => x.iid + '|' + issueText(x))).size; }
 function issueText(x) {
   const a = job.areas.find(y => y.id === x.aid), it = a && a.items.find(y => y.id === x.iid); if (!it) return x.msg;
-  const nf = /Measurement missing|Enter hours|No labour/.test(x.msg) ? needFields(it, x.t) : [];
+  if (/Check measurement/.test(x.msg)) return x.msg.replace('Check measurement: ', '') + '. Check it.';
+  const nf = /Measurement missing|Enter hours|No labour/.test(x.msg) ? needFields(it, x.t).filter(k => !(+(it.m || {})[k] > 0)) : [];
   return nf.length ? 'Enter ' + nf.map(k => FIELD_LABEL[k].replace(/ \(.*\)/, '').toLowerCase()).join(' and ') : x.msg;
 }
 // tappable list: area, item, option, what is missing, Fix
@@ -359,9 +365,10 @@ function vArea() {
     <div class="bar"><button class="s o" data-act="renameArea">Rename</button><button class="s d" data-act="delArea">Delete area</button></div></div>`;
 }
 
+function defHoursOf(it) { const sid = E.itemTiers(it).flatMap(t => tierSvcs(it, t))[0], s = E.S[sid]; return s && s.kind === 'hours' && !(s.tasks || []).length && s.min > 0 ? String(s.min / M.rates.Standard) : ''; }
 function measCard(it, fields, nf) {
   if (!fields.length) return '';
-  return `<div class="card${nf.length ? ' needcard' : ''}" id="measCard"><h2>Measurements</h2><div class="row">${fields.map(k => `<label class="${nf.includes(k) ? 'needl' : ''}">${FIELD_LABEL[k]}${nf.includes(k) ? ' <span class="req">needed</span>' : ''}<input class="${nf.includes(k) ? 'need' : ''}" type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>`;
+  return `<div class="card${nf.length ? ' needcard' : ''}" id="measCard"><h2>Measurements</h2><div class="row">${fields.map(k => `<label class="${nf.includes(k) ? 'needl' : ''}">${FIELD_LABEL[k]}${nf.includes(k) ? ` <span class="req">${+it.m[k] > 0 ? 'too big?' : 'needed'}</span>` : ''}<input class="${nf.includes(k) ? 'need' : ''}" type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : k === 'hours' ? defHoursOf(it) : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>`;
 }
 function vItem() {
   const a = area(), it = itemOf(); if (!it) { view = 'area'; return vArea(); }
@@ -377,7 +384,7 @@ function vItem() {
   <div class="pricebar sticky"><div><div class="mut">${ts.length > 1 ? TN[tierTab] + ' · ' : ''}${esc(tierWhat(it, tierTab) || '')}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${r.recurring ? 'per visit · ' : ''}${num(r.ph, 2)} person-hours · labour ${money(r.lab)} · materials ${money(r.mat)}</div></div>
   ${ts.length > 1 ? `<div class="tabs">${ts.map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
    <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>` : ''}
-  ${nf.length ? `<div class="flag big ed-flag">Missing: ${nf.map(k => esc(FIELD_LABEL[k])).join(', ')}. Fill in the highlighted ${nf.length > 1 ? 'boxes' : 'box'} under Measurements.</div>` : ''}
+  ${nf.length ? (() => { const miss = nf.filter(k => !(+it.m[k] > 0)), big = nf.filter(k => +it.m[k] > 0); return `<div class="flag big ed-flag">${miss.length ? `Missing: ${miss.map(k => esc(FIELD_LABEL[k])).join(', ')}. ` : ''}${big.length ? `Looks too big: ${big.map(k => esc(FIELD_LABEL[k]) + ' ' + esc(it.m[k])).join(', ')}. ` : ''}Fix the highlighted ${nf.length > 1 ? 'boxes' : 'box'} under Measurements.</div>`; })() : ''}
   ${other.length ? `<div class="flag">${other.map(([x, f]) => `<button class="s o" data-act="tier" data-t="${x}">${TN[x]}</button> also needs ${f.map(k => esc(FIELD_LABEL[k])).join(', ')}`).join('<br>')}</div>` : ''}
   ${r.flags.filter(f => !/Measurement missing|Enter hours|No labour/.test(f) || !nf.length).length ? `<div class="flag">${r.flags.filter(f => !/Measurement missing|Enter hours|No labour/.test(f) || !nf.length).map(esc).join('<br>')}</div>` : ''}
   <div class="ed-grid"><div class="ed-col">
@@ -1299,7 +1306,7 @@ function livePrice() {
   const it = itemOf(), A = area(); if (!it || view !== 'item') return;
   const r = E.priceItem(it, tierTab || E.chosenTier(it), opts(A), PIDX);
   const pb = document.querySelector('.pricebar b'); if (pb) pb.textContent = money(r.sell);
-  document.querySelectorAll('input.need').forEach(x => { if (+x.value > 0) { x.classList.remove('need'); const l = x.closest('label'); if (l) { l.classList.remove('needl'); const q = l.querySelector('.req'); if (q) q.remove(); } } });
+  document.querySelectorAll('input.need').forEach(x => { const lim = (E.LIMITS[x.dataset.m] || [Infinity])[0]; if (+x.value > 0 && +x.value <= lim) { x.classList.remove('need'); const l = x.closest('label'); if (l) { l.classList.remove('needl'); const q = l.querySelector('.req'); if (q) q.remove(); } } });
   if (!document.querySelector('input.need')) { const f = document.querySelector('.ed-flag'); if (f) { f.className = 'ok-banner'; f.innerHTML = RET ? `Done. <button class="s" data-act="go" data-v="${RET}">Back to ${RET === 'send' ? 'Review and send' : 'the summary'}</button>` : 'Done.'; } }
   updateHeader();
 }
@@ -1385,4 +1392,6 @@ window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e
   await afterData();
   backgroundRefresh();
 })();
+// test hook for the automated stress tests only (never on in normal use)
+if (location.hash === '#selftest') window.__oc = { get job() { return job; }, set job(j) { job = j; }, get jobs() { return jobs; }, E: () => E, M: () => M, PIDX: () => PIDX, TOT, buildPayload, render, save: () => save(), needFields, blockCount, uid, flush: () => flushSave(), blankJob, newItem, addItem, buildPlan, jobFile, OCQ: () => OCQ, setView: v => { view = v; render(); }, open: (aid, iid) => { areaId = aid; itemId = iid; tierTab = null; view = iid ? "item" : "area"; render(); } };
 })();
