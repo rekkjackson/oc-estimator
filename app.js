@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01a';
+const APP_VERSION = '2026.12.01b';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -57,7 +57,7 @@ function blankJob() {
     settings: Object.assign({ level: 1, crew: 2, minOn: true, hourly: 'flat' }, ls.get('oce-defaults', {})),
     areas: [] };
 }
-function save() { if (!job) return; job.updated = new Date().toISOString(); clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = null; DB.put('jobs', job).catch(() => toast('Could not save on this device')); }, 250); updateHeader(); }
+function save() { if (!job) return; LAST_EDIT = Date.now(); job.updated = new Date().toISOString(); clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = null; DB.put('jobs', job).catch(() => toast('Could not save on this device')); }, 250); updateHeader(); }
 // write straight away when the app is hidden, switched away from or closed
 function flushSave() { if (saveTimer && job) { clearTimeout(saveTimer); saveTimer = null; DB.put('jobs', job).catch(() => { }); } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
@@ -283,7 +283,7 @@ function vJobs() {
   <div class="card"><h2>Backup</h2><div class="mut">Estimates live on this tablet only. Save a backup now and then (Drive, email or a computer). Restoring adds any estimates that aren't on the tablet already and keeps the ones that are.</div>
     <div class="bar"><button class="o" data-act="backup">Save backup</button><span class="btn o file">Restore backup<input type="file" accept="application/json,.json" id="restoreIn"></span></div>
     <div class="mut sm">${ls.get('oce-lastbackup', null) ? 'Last backup ' + esc(new Date(ls.get('oce-lastbackup')).toLocaleString('en-CA')) : 'No backup saved from this tablet yet.'}</div></div>
-  <div class="mut sm">Saved on this tablet. Works offline. Price data ${esc(M.version)}, built ${esc(M.built)}. Green Thumb stock ${esc(PL.stock_date)}.</div>`;
+  <div class="mut sm">Saved on this tablet. Works offline. <b>App ${APP_VERSION}</b> · price data ${esc(M.version)}, built ${esc(M.built)} · banners ${M.services.every(x => !x.img || /redactors\/oc_/.test(x.img)) ? 'current' : 'OLD'} · Green Thumb stock ${esc(PL.stock_date)}.</div>`;
 }
 
 function vClient() {
@@ -350,7 +350,7 @@ function vArea() {
     ${a.items.length ? a.items.map(it => {
       const ts = E.itemTiers(it), ch = E.chosenTier(it);
       const r = E.priceItem(it, ch, o, PIDX);
-      return `<div class="it"><div class="n"><b>${esc(itemTitle(it))}</b><div class="mut">${ts.length > 1 ? ts.map(t => `<span class="tag ${t}">${t === ch ? '● ' : ''}${TN[t]}</span>`).join('') : ''}${r.tm ? '<span class="tag w">T&amp;M</span>' : ''}${r.assess ? '<span class="tag w">assessment</span>' : ''}${(m => m.length ? `<span class="tag miss">Missing ${esc(m.map(k => FIELD_LABEL[k].replace(/ \(.*\)/, '').toLowerCase()).join(', '))}</span>` : '')([...new Set(ts.flatMap(x => needFields(it, x)))])}${r.flags.filter(f => !BLOCK.test(f) && !/assessment/.test(f)).length ? `<span class="tag w">note</span>` : ''}</div></div><div class="p money">${money(r.sell)}</div><button class="s" data-act="openItem" data-id="${it.id}">Edit</button></div>`;
+      return `<div class="it"><div class="n"><b>${esc(itemTitle(it))}</b><div class="mut">${ts.length > 1 ? ts.map(t => `<span class="tag ${t}">${t === ch ? '● ' : ''}${TN[t]}</span>`).join('') : ''}${r.tm ? '<span class="tag w">T&amp;M</span>' : ''}${r.assess ? '<span class="tag w">assessment</span>' : ''}${(m => { const lab = k => FIELD_LABEL[k].replace(/ \(.*\)/, '').toLowerCase(), miss = m.filter(k => !(+(it.m || {})[k] > 0)), big = m.filter(k => +(it.m || {})[k] > 0); return (miss.length ? `<span class="tag miss">Missing ${esc(miss.map(lab).join(', '))}</span>` : '') + (big.length ? `<span class="tag miss">Check ${esc(big.map(lab).join(', '))}</span>` : ''); })([...new Set(ts.flatMap(x => needFields(it, x)))])}${r.flags.filter(f => !BLOCK.test(f) && !/assessment/.test(f)).length ? `<span class="tag w">note</span>` : ''}</div></div><div class="p money">${money(r.sell)}</div><button class="s" data-act="openItem" data-id="${it.id}">Edit</button></div>`;
     }).join('') : '<div class="mut">Nothing yet. Add work below or from the client suggestions.</div>'}
     <div class="bar"><button data-act="addWork">Add work</button><button class="o" data-act="addPlanting">Add planting</button></div>
     ${(() => { const ad = []; a.items.forEach(it => addonsFor(a, it).forEach(x => { if (!ad.some(y => y.k === x.k)) ad.push(x); })); return ad.length ? `<h3>Often added</h3><div class="chips">${ad.slice(0, 8).map(x => `<button class="chip" data-act="cvAdd" data-a="${a.id}" data-k="${esc(x.k)}">+ ${esc(x.name)}${x.price ? ' · ' + money0(x.price) : ''}</button>`).join('')}</div>` : ''; })()}</div>
@@ -1043,12 +1043,15 @@ async function openMap() {
   MAP.find = find;
 }
 
+let LAST_EDIT = 0;
+function safeToReload() { const a = document.activeElement; return !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && Date.now() - LAST_EDIT > 8000 && !sheet; }
+async function applyUpdate(reg) { flushSave(); window.__oceUpdating = true; try { await loadData(true); } catch (e) { } if (reg && reg.waiting) reg.waiting.postMessage('skip'); else location.reload(); }
 function showUpdate() {
   if ($('#upd')) return;
   const d = document.createElement('div'); d.id = 'upd'; d.className = 'updbar';
   d.innerHTML = '<span>A new version of the estimator is ready.</span><button class="s" id="updGo">Update now</button>';
   document.body.appendChild(d);
-  $('#updGo').onclick = async () => { window.__oceUpdating = true; try { await loadData(true); } catch (e) { } const reg = await navigator.serviceWorker.getRegistration(); if (reg && reg.waiting) reg.waiting.postMessage('skip'); else location.reload(); };
+  $('#updGo').onclick = async () => applyUpdate(await navigator.serviceWorker.getRegistration());
 }
 // ================= RENDER =================
 function render() {
@@ -1066,7 +1069,20 @@ function renderSheet() {
   el.innerHTML = sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
   el.hidden = false;
 }
-function rerenderKeepScroll() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+// redraw without losing the box the user is in, what they typed or where the cursor is
+function rerenderKeepScroll() {
+  const y = window.scrollY, a = document.activeElement;
+  let key = null, val = null, sel = null;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'file') {
+    const attrs = a.getAttributeNames().filter(n => n.startsWith('data-') || n === 'id' || n === 'name');
+    if (attrs.length) key = a.tagName.toLowerCase() + attrs.map(n => `[${n}="${CSS.escape(a.getAttribute(n))}"]`).join('');
+    val = a.value; try { sel = [a.selectionStart, a.selectionEnd]; } catch (e) { }
+  }
+  render(); window.scrollTo(0, y);
+  if (key) { const n = document.querySelector(key); if (n && n !== a) { if (n.type !== 'checkbox' && n.type !== 'radio' && n.value !== val) n.value = val; n.focus({ preventScroll: true });
+    // number boxes have no cursor API: re-setting the value puts the cursor back at the end
+    if (sel && sel[0] != null) { try { n.setSelectionRange(sel[0], sel[1]); } catch (e) { } } else if (n.type === 'number') { const v = n.value; n.value = ''; n.value = v; } } }
+}
 async function hydratePhotos() {
   for (const img of document.querySelectorAll('img[data-photo]')) {
     const id = img.dataset.photo;
@@ -1379,9 +1395,13 @@ window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e
 (async function boot() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').then(reg => {
-      const ready = w => { if (!w) return; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(); }); };
-      ready(reg.installing); reg.addEventListener('updatefound', () => ready(reg.installing));
-      setInterval(() => reg.update().catch(() => { }), 30 * 60 * 1000);
+      // a new version: apply straight away unless someone is typing, otherwise offer it
+      const offer = () => { if (!reg.waiting || !navigator.serviceWorker.controller) return; if (safeToReload()) applyUpdate(reg); else showUpdate(); };
+      const ready = w => { if (!w) return; w.addEventListener('statechange', () => { if (w.state === 'installed') offer(); }); };
+      offer(); ready(reg.installing); reg.addEventListener('updatefound', () => ready(reg.installing));
+      setInterval(() => reg.update().catch(() => { }), 10 * 60 * 1000);
+      // Android resumes the app from the background without reloading: check every time it comes back
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().then(offer).catch(() => { }); if (M) backgroundRefresh(); } });
     }).catch(() => { });
     let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (window.__oceUpdating && !reloaded) { reloaded = true; location.reload(); } });
   }
