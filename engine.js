@@ -1,0 +1,306 @@
+/* Outside Concepts estimator: pricing engine. Mirrors master v7.
+   Works in the browser (window.OCE) and in Node (module.exports) for tests. */
+(function (root) {
+  'use strict';
+  const TIERS = ['F', 'S', 'P'];
+  const TIER_NAME = { F: 'Foundation', S: 'Signature', P: 'Premier' };
+  const WALLS = [474976, 474977, 474824];
+  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  const ceilTo = (n, step) => n <= 0 ? 0 : Math.ceil(n / step - 1e-9) * step;
+
+  function Engine(M) {
+    const S = {}, T = {}, MAT = {}, REN = {}, FAM = {};
+    M.services.forEach(s => S[s.id] = s);
+    M.tasks.forEach(t => T[t.id] = t);
+    M.materials.forEach(m => MAT[m.id] = m);
+    (M.rentals || []).forEach(r => REN[r.id] = r);
+    M.families.forEach(f => FAM[f.id] = f);
+
+    // ---- matrix pricing: sell = MAX(min, base + ceil((q-above)/inc) * inc_price) ----
+    function matrix(s, q) {
+      if (!(q > 0)) return { sell: 0, ph: 0 };
+      const n = (s.above > 0 && s.inc > 0 && q > s.above + 1e-9) ? Math.ceil((q - s.above) / s.inc - 1e-9) : 0;
+      return { sell: Math.max(s.min || 0, s.base + n * s.inc_price), ph: s.base_ph + n * s.inc_ph };
+    }
+
+    // ---- site factors ----
+    function taskFactor(tid, f) {
+      let x = 1;
+      for (const k in M.factor_tasks) {
+        if (M.factor_tasks[k].some(p => tid.startsWith(p))) x *= (M.factors[k][(f || {})[k]] || 1);
+      }
+      return x;
+    }
+    function serviceFactor(s, f) {
+      // unit-priced services: product of every factor that touches any of the service's tasks
+      let x = 1;
+      for (const k in M.factor_tasks) {
+        if ((s.tasks || []).some(t => M.factor_tasks[k].some(p => t.startsWith(p)))) x *= (M.factors[k][(f || {})[k]] || 1);
+      }
+      return x;
+    }
+    function bh(t, level) { const b = t.bh[(level || 1) - 1]; return b == null ? t.bh[0] : b; }
+
+    // ---- measurements ----
+    function unitQty(s, m) {
+      const u = s.unit;
+      if (u === 'sq ft') return +m.area || 0;
+      if (u === 'linear ft') return +m.len || 0;
+      if (u === 'count') return +m.count || 0;
+      if (u === 'zones') return +m.zones || 0;
+      if (u === 'controllers') return +m.count || 0;
+      if (u === 'yd³') return volOf(m, +m.depth || 3);
+      return +m.hours || 0;
+    }
+    function volOf(m, depthIn) { return (+m.area || 0) * (depthIn || 0) / 324; }
+
+    // ---- material slot quantity ----
+    function slotQty(s, sl, st, m) {
+      const mat = MAT[st.mid] || MAT[sl.def];
+      const b = sl.slot.split('.')[0];
+      const area = +m.area || 0, len = +m.len || 0, ht = +m.height || 0;
+      const depth = st.depth != null ? +st.depth : (sl.depth || 3);
+      const wall = WALLS.includes(s.id);
+      let q = 0;
+      if (st.q != null && st.q !== '') return { q: +st.q, auto: false, mat };
+      if (!mat) return { q: 0, auto: true, mat };
+      const u = mat.unit;
+      if (u === 'yd³') {
+        if (wall && b === 'aggregate') q = len * 2 * depth / 324;
+        else if (wall && b === 'drainstone') q = len * 1 * ht / 27;
+        else q = area * depth / 324;
+      } else if (u === 'sq ft') q = area;
+      else if (u === 'lin ft') q = (b === 'timber') ? len * Math.ceil(ht / 0.5) : len;
+      else if (b === 'slabUnits') q = area / 4;
+      else if (b === 'wall') q = len * ht / 0.75;
+      else if (b === 'wallCaps') q = len / 1.5;
+      else if (b === 'border') q = len / 0.75;
+      else if (b === 'edgingBlock' || b === 'edgeAssembly') q = len;
+      else if (b === 'jointBags') q = area / 60;
+      return { q, auto: true, mat };
+    }
+    function orderQty(q, unit) {
+      if (unit === 'yd³') return ceilTo(q, 0.25);
+      if (unit === 'sq ft' || unit === 'lin ft' || unit === 'kg' || unit === 'lb' || unit === 'L') return Math.ceil(q - 1e-9);
+      return Math.ceil(q - 1e-9);
+    }
+
+    // ---- task quantity drivers ----
+    function taskQty(tid, s, cfg, m, slotsOut) {
+      const t = T[tid]; if (!t) return 0;
+      const st = (cfg.tasks || {})[tid];
+      if (st && st.q != null && st.q !== '') return +st.q;
+      const area = +m.area || 0, len = +m.len || 0, ht = +m.height || 0;
+      switch (t.unit) {
+        case 'sq ft': return (tid === 'COMPACT-LIFT' && WALLS.includes(s.id)) ? len * 2 : area;
+        case 'lin ft': return len;
+        case 'sq face ft': return len * ht;
+        case 'zone': return tid === 'BLANK-CANVAS' || tid === 'INVASIVE-RESET' ? (+m.zones || 1) : (+m.zones || 0);
+        case 'system': case 'visit': case 'pond': return 1;
+        case 'trip': return Math.max(1, Math.ceil(((+m.vol) || 0) / 10));
+        case 'tech hr': return +m.hours || 1;
+        case 'each': return +m.count || 0;
+        case 'yd³': {
+          if (tid.startsWith('EXC-')) {
+            if (WALLS.includes(s.id)) return len * 2 * (+m.exc || 12) / 324;
+            return area * (+m.exc || 4) / 324;
+          }
+          // linked to a material slot: placed volume
+          let v = 0;
+          slotsOut.forEach(x => { if (x.unit === 'yd³' && x.tasks.includes(tid)) v += x.q; });
+          if (v > 0) return v;
+          if (tid.startsWith('LOAD-')) return +m.vol || 0;
+          return 0;
+        }
+      }
+      return 0;
+    }
+
+    // ---- one service inside an item ----
+    // opts: {level, f (factors), mode: 'fixed'|'assess'|'custom'|'tm', hourly: 'task'|'flat'}
+    function priceService(sid, item, opts) {
+      const s = S[sid];
+      const o = { sid, name: s ? s.name : '(missing ' + sid + ')', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], mode: 'fixed' };
+      if (!s) { o.flags.push('Service not in data'); return o; }
+      const cfg = (item.cfg && item.cfg[sid]) || {};
+      const m = item.m || {};
+      const f = opts.f || {};
+      const level = opts.level || 1;
+      let mode = item.mode && s.kind === 'assess' ? item.mode : (s.kind === 'assess' ? 'assess' : 'fixed');
+      if (item.tm) mode = 'tm';
+      o.mode = mode;
+
+      if (mode === 'assess') {
+        o.sell = o.lab = s.fee || 45; o.ph = s.fee_hrs || 1; o.cost = o.ph * M.plan_cost;
+        o.flags.push('Priced after on-site assessment');
+        return o;
+      }
+
+      // materials (computed first; yd³ tasks read placed volume)
+      (s.slots || []).forEach(sl => {
+        const st = Object.assign({ on: sl.on, mid: sl.def }, (cfg.slots || {})[sl.slot] || {});
+        if (!st.on) return;
+        const { q, auto, mat } = slotQty(s, sl, st, m);
+        if (!mat) return;
+        const waste = st.waste != null ? +st.waste : (mat.unit === 'sq ft' && sl.slot.split('.')[0] === 'pavers' ? 5 : 0);
+        const ord = orderQty(q * (1 + waste / 100), mat.unit);
+        const line = { slot: sl.slot, label: sl.label, id: mat.id, name: mat.name, unit: mat.unit, q: r2(q), ord, auto, tasks: sl.tasks, landed: mat.landed, markup: mat.markup || 0 };
+        if (mat.landed == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price, quote required'); }
+        else { line.cost = ord * mat.landed; line.sell = line.cost * (1 + line.markup); }
+        o.mats.push(line);
+      });
+      (opts.first ? (item.extra || []) : []).filter(x => x.tier == null || x.tier === 'all' || x.tier === opts.tier).forEach(x => {
+        if (x.t === 'mat') {
+          const mat = MAT[x.id]; if (!mat) return;
+          const ord = orderQty((+x.q || 0) * (1 + (+x.waste || 0) / 100), mat.unit);
+          const line = { slot: 'extra', label: 'Added', id: mat.id, name: mat.name, unit: mat.unit, q: +x.q || 0, ord, tasks: [], landed: mat.landed, markup: mat.markup || 0 };
+          if (mat.landed == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price'); } else { line.cost = ord * mat.landed; line.sell = line.cost * (1 + line.markup); }
+          o.mats.push(line);
+        } else if (x.t === 'rent') {
+          const r = REN[x.id]; if (!r) return;
+          const q = +x.q || 0;
+          o.mats.push({ slot: 'rental', label: 'Rental', id: r.id, name: r.name, unit: r.period, q, ord: q, tasks: [], cost: q * (r.direct || 0), sell: q * r.sell });
+        } else if (x.t === 'custom') {
+          const q = +x.q || 0, c = +x.cost || 0, mk = x.markup != null ? +x.markup : 0.25;
+          o.mats.push({ slot: 'custom', label: 'Custom', id: '', name: x.name || 'Custom material', unit: x.unit || 'each', q, ord: q, tasks: [], cost: q * c, sell: q * c * (1 + mk) });
+        }
+      });
+      o.mat = o.mats.reduce((a, x) => a + (x.sell || 0), 0);
+      const matCost = o.mats.reduce((a, x) => a + (x.cost || 0), 0);
+
+      if (s.kind === 'unit') {
+        const q = unitQty(s, m);
+        if (!(q > 0)) o.flags.push('Measurement missing');
+        const mx = matrix(s, q), fx = serviceFactor(s, f);
+        o.unitQty = q; o.factor = fx;
+        o.ph = mx.ph * fx;
+        o.lab = q > 0 ? Math.max(s.min || 0, mx.sell * fx) : 0;
+        if (mode === 'tm') o.lab = o.ph * M.tm_rate;
+      } else {
+        // hour-built: hours, custom builds and T&M
+        const list = s.tasks || [];
+        const onDefault = (mode === 'custom' && s.custom_on) ? s.custom_on : s.on;
+        let hrs = 0, val = 0, anyOn = false;
+        list.forEach(tid => {
+          const t = T[tid]; if (!t) return;
+          const st = (cfg.tasks || {})[tid] || {};
+          const on = st.on != null ? st.on : onDefault.includes(tid);
+          if (!on) return;
+          anyOn = true;
+          const q = taskQty(tid, s, cfg, m, o.mats);
+          const fx = taskFactor(tid, f);
+          const h = bh(t, level) * q * fx;
+          const rate = mode === 'custom' ? M.custom_rate : (opts.hourly === 'flat' ? (M.rates.Standard) : t.rate);
+          hrs += h; val += h * rate;
+          o.tasks.push({ id: tid, name: t.name, unit: t.unit, q: r2(q), h, rate, factor: fx });
+        });
+        if (!list.length || !anyOn || cfg.manualHours) {
+          const h = +m.hours || 0; hrs = h; val = h * M.rates.Standard;
+          if (!(h > 0)) o.flags.push('Enter hours');
+        }
+        if (m.extraHours) { hrs += +m.extraHours; val += (+m.extraHours) * M.rates.Standard; }
+        o.ph = hrs;
+        if (mode === 'tm') o.lab = hrs * M.tm_rate;
+        else if (opts.hourly === 'matrix' && mode !== 'custom') o.lab = hrs > 0 ? matrix(s, hrs).sell : 0;
+        else o.lab = hrs > 0 ? Math.max(mode === 'custom' ? 0 : (s.min || 0), val) : 0;
+        if (hrs <= 0 && anyOn) o.flags.push('No labour: check measurements');
+      }
+      o.sell = o.lab + o.mat;
+      o.cost = o.ph * M.plan_cost + matCost;
+      return o;
+    }
+
+    // ---- planting ----
+    const POT_TASK = { '#1': 'PLANT-1G', '#2': 'PLANT-2G', '#3': 'PLANT-3G', '#5': 'PLANT-5G', '#7': 'PLANT-7G', '#10': 'PLANT-10G', '#15': 'PLANT-15G' };
+    function potNum(p) { const x = parseFloat(String(p).replace(/[^0-9.]/g, '')); return isNaN(x) ? 99 : x; }
+    function plantUnit(row, qty) { const p = row.price; const i = qty >= 100 ? 3 : qty >= 50 ? 2 : qty >= 10 ? 1 : 0; return p[i] != null ? p[i] : p[0]; }
+    function pricePlanting(item, tier, opts, P) {
+      const o = { sid: 474944, name: 'Planting', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], plants: [], parts: [] };
+      const small = [], large = [];
+      (item.plants || []).forEach(pl => {
+        const rowIdx = (pl.pick || {})[tier];
+        const row = rowIdx != null ? P.byIdx(rowIdx) : null;
+        if (!row) { o.flags.push(pl.variety + ': no ' + TIER_NAME[tier] + ' size'); return; }
+        const qty = +pl.qty || 0; if (!qty) return;
+        const unit = plantUnit(row, qty);
+        const cost = unit * qty, sell = cost * (1 + M.plant_markup);
+        const n = potNum(row.pot);
+        const line = { id: 'GTN', name: row.variety, unit: 'each', q: qty, ord: qty, pot: row.pot, size: row.size, cost, sell, stock: row.qty };
+        if (qty > row.qty) o.flags.push(row.variety + ' ' + row.pot + ': only ' + row.qty + ' in stock');
+        if (n > 15) o.flags.push(row.variety + ' ' + row.pot + ': large stock, handling by assessment');
+        o.mats.push(line);
+        (n <= 3 ? small : large).push({ n: qty, pot: row.pot });
+      });
+      const f = opts.f || {};
+      [[474944, small], [474945, large]].forEach(([sid, list]) => {
+        const count = list.reduce((a, x) => a + x.n, 0); if (!count) return;
+        const s = S[sid], mx = matrix(s, count), fx = serviceFactor(s, f);
+        let th = 0; list.forEach(x => { const t = T[POT_TASK[x.pot]]; if (t) th += bh(t, opts.level) * x.n * taskFactor(t.id, f); });
+        const lab = Math.max(s.min || 0, mx.sell * fx);
+        o.parts.push({ sid, name: s.name, count, lab, ph: Math.max(mx.ph * fx, th) });
+        o.lab += lab; o.ph += Math.max(mx.ph * fx, th);
+      });
+      o.mat = o.mats.reduce((a, x) => a + x.sell, 0);
+      o.sell = o.lab + o.mat;
+      o.cost = o.ph * M.plan_cost + o.mats.reduce((a, x) => a + x.cost, 0);
+      if (!o.mats.length) o.flags.push('No plants picked');
+      return o;
+    }
+
+    // ---- item: one tier variant ----
+    function itemTiers(item) {
+      if (item.kind === 'family') return Object.keys(FAM[item.fam].tiers);
+      if (item.kind === 'planting') return TIERS;
+      return ['X'];
+    }
+    function priceItem(item, tier, opts, P) {
+      const res = { tier, sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, parts: [], flags: [] };
+      let parts = [];
+      if (item.kind === 'planting') {
+        const p = pricePlanting(item, tier, opts, P); parts = [p];
+      } else {
+        const sids = item.kind === 'family' ? (FAM[item.fam].tiers[tier] || []) : [item.svc];
+        parts = sids.map((sid, i) => priceService(sid, item, Object.assign({}, opts, { tier, first: i === 0 })));
+      }
+      parts.forEach(p => { res.sell += p.sell; res.lab += p.lab; res.mat += p.mat; res.ph += p.ph; res.cost += p.cost; res.flags.push(...p.flags); });
+      res.parts = parts;
+      res.tm = parts.some(p => p.mode === 'tm');
+      res.assess = parts.length > 0 && parts.every(p => p.mode === 'assess');
+      return res;
+    }
+    function chosenTier(item) {
+      const ts = itemTiers(item);
+      if (ts.length === 1) return ts[0];
+      return ts.includes(item.pick) ? item.pick : (ts.includes('S') ? 'S' : ts[0]);
+    }
+
+    // ---- job totals for a tier selection ('chosen' or a forced tier F/S/P) ----
+    function jobTotals(job, P, force) {
+      const opts0 = { level: job.settings.level, hourly: job.settings.hourly };
+      let sub = 0, cost = 0, ph = 0, tm = 0, flags = [];
+      const areas = job.areas.map(a => {
+        const opts = Object.assign({ f: a.f }, opts0);
+        let at = 0;
+        const items = a.items.map(it => {
+          const ts = itemTiers(it);
+          const t = force ? (ts.includes(force) ? force : (ts.length === 1 ? ts[0] : chosenTier(it))) : chosenTier(it);
+          const r = priceItem(it, t, opts, P);
+          at += r.sell; cost += r.cost; ph += r.ph; if (r.tm) tm += r.sell;
+          r.flags.forEach(x => flags.push(it.title ? it.title + ': ' + x : x));
+          return { it, r };
+        });
+        sub += at;
+        return { a, total: at, items };
+      });
+      const top = (job.settings.minOn !== false && sub > 0 && sub < M.job_min) ? M.job_min - sub : 0;
+      const pre = sub + top, gst = pre * M.gst;
+      return { areas, sub, top, pre, gst, total: pre + gst, cost, margin: pre - cost, mpct: pre ? (pre - cost) / pre : 0, ph,
+        crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags };
+    }
+
+    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, matrix, priceService, priceItem, pricePlanting, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+  }
+
+  const api = { Engine, TIERS, TIER_NAME };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCE = api;
+})(typeof self !== 'undefined' ? self : this);
