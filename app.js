@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30';
+const APP_VERSION = '2026.11.30b';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -48,7 +48,7 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSO
 // ---------- state ----------
 let M, PL, E, PIDX;
 let jobs = [], job = null, view = 'jobs', areaId = null, itemId = null, tierTab = null, sheet = null, photoCache = {};
-let saveTimer = null, CUST = null; // cached Homeworks customer list
+let saveTimer = null, CUST = null, CAL = null; // cached Homeworks customer list
 
 function blankJob() {
   return { id: uid(), created: new Date().toISOString(), updated: new Date().toISOString(), title: '', status: 'draft',
@@ -96,14 +96,16 @@ function tierWhat(it, t) {
   let n = s.name; if (n.includes('|')) n = n.split('|')[1].trim(); else if (fam && n.startsWith(fam)) n = n.slice(fam.length).trim();
   return n;
 }
-const opts = a => ({ level: job.settings.level, hourly: job.settings.hourly, f: a.f });
+const calMap = () => { if (!CAL || !job || job.settings.useCal === false) return null; const o = {}; for (const k in CAL.factors) o[k] = CAL.factors[k].f; return o; };
+const opts = a => ({ level: job.settings.level, hourly: job.settings.hourly, f: a.f, cal: calMap() });
+const TOT = (j, force) => E.jobTotals(j, PIDX, force, j === job ? calMap() : (CAL && j.settings.useCal !== false ? Object.fromEntries(Object.entries(CAL.factors).map(([k, v]) => [k, v.f])) : null));
 
 // ---------- header / nav ----------
 function updateHeader() {
   if (!job || !E) { $('#hTitle').textContent = 'Outside Concepts'; $('#hSub').textContent = 'Estimator'; $('#hTotal').textContent = ''; return; }
   $('#hTitle').textContent = job.client.name || 'New estimate';
   $('#hSub').textContent = job.prop.street || 'No address yet';
-  const t = E.jobTotals(job, PIDX); $('#hTotal').textContent = t.total ? money0(t.total) : '';
+  const t = TOT(job); $('#hTotal').textContent = t.total ? money0(t.total) : '';
 }
 function nav() {
   const tabs = [['jobs', 'Jobs'], ['client', 'Client'], ['site', 'Site'], ['present', 'Present'], ['send', 'Send']];
@@ -216,7 +218,7 @@ function vJobs() {
   return `<h1>Estimates</h1>
   <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button></div>
   <div class="card">${list.length ? list.map(j => {
-    const t = E.jobTotals(j, PIDX);
+    const t = TOT(j);
     return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">exported</span>' : ''}</div></div>
       <div class="p money">${money0(t.total)}</div><button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
@@ -248,7 +250,7 @@ function suggHtml(sg, areaOpts) {
 }
 
 function vSite() {
-  const t = E.jobTotals(job, PIDX);
+  const t = TOT(job);
   return `<h1>Site walk</h1>
   <div class="card"><h2>Areas</h2>
   ${job.areas.length ? t.areas.map(({ a, total }) => `<div class="it"><div class="n"><b>${esc(a.name)}</b><div class="mut">${a.items.length} items · ${a.photos.length} photos${factorTags(a.f)}</div></div><div class="p money">${money(total)}</div><button class="s" data-act="openArea" data-id="${a.id}">Open</button></div>`).join('') : '<div class="mut">No areas yet. Add the first area you walk.</div>'}
@@ -280,11 +282,13 @@ function vArea() {
       const r = E.priceItem(it, ch, o, PIDX);
       return `<div class="it"><div class="n"><b>${esc(itemTitle(it))}</b><div class="mut">${ts.length > 1 ? ts.map(t => `<span class="tag ${t}">${t === ch ? '● ' : ''}${TN[t]}</span>`).join('') : ''}${r.tm ? '<span class="tag w">T&amp;M</span>' : ''}${r.assess ? '<span class="tag w">assessment</span>' : ''}${r.flags.length ? `<span class="tag w">${r.flags.length} to check</span>` : ''}</div></div><div class="p money">${money(r.sell)}</div><button class="s" data-act="openItem" data-id="${it.id}">Edit</button></div>`;
     }).join('') : '<div class="mut">Nothing yet. Add work below or from the client suggestions.</div>'}
-    <div class="bar"><button data-act="addWork">Add work</button><button class="o" data-act="addPlanting">Add planting</button></div></div>
+    <div class="bar"><button data-act="addWork">Add work</button><button class="o" data-act="addPlanting">Add planting</button></div>
+    ${(() => { const ad = []; a.items.forEach(it => addonsFor(a, it).forEach(x => { if (!ad.some(y => y.k === x.k)) ad.push(x); })); return ad.length ? `<h3>Often added</h3><div class="chips">${ad.slice(0, 8).map(x => `<button class="chip" data-act="cvAdd" data-a="${a.id}" data-k="${esc(x.k)}">+ ${esc(x.name)}${x.price ? ' · ' + money0(x.price) : ''}</button>`).join('')}</div>` : ''; })()}</div>
   <div class="card"><h2>Site conditions</h2><div class="mut sm" style="margin-bottom:8px">These scale labour on the tasks they affect.</div>
     <label>Condition</label>${seg('condition')}<label style="margin-top:10px">Ground</label>${seg('ground')}<label style="margin-top:10px">Slope</label>${seg('slope')}<label style="margin-top:10px">Wetness</label>${seg('wetness')}<label style="margin-top:10px">Machine access</label>${seg('access')}</div>
   <div class="card"><h2>Photos</h2>
-    <div class="photos" id="ph">${a.photos.map(id => `<div><img data-photo="${esc(id)}" alt="Site photo"><button class="d" data-act="delPhoto" data-id="${esc(id)}" aria-label="Remove photo">×</button></div>`).join('')}</div>
+    <div class="photos" id="ph">${a.photos.map(id => `<div><img data-photo="${esc(id)}" alt="Site photo" data-act="markup" data-id="${esc(id)}" style="cursor:pointer"><button class="d" data-act="delPhoto" data-id="${esc(id)}" aria-label="Remove photo">×</button>${(a.hidePhotos || []).includes(id) ? '<span class="tag w" style="position:absolute;left:4px;bottom:4px">hidden</span>' : ''}</div>`).join('')}</div>
+    <div class="mut sm">Tap a photo to mark it up or hide it from the client view.</div>
     <div class="bar"><span class="btn file">Take or add photos<input type="file" accept="image/*" capture="environment" multiple id="photoIn"></span></div>
     <div class="mut sm">Uploaded to the client's property in Homeworks when you send.</div></div>
   <div class="card"><label>Area notes (internal)<textarea data-bind-area="notes">${esc(a.notes || '')}</textarea></label>
@@ -305,7 +309,7 @@ function vItem() {
   ${ts.length > 1 ? `<div class="tabs">${ts.map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
    <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>` : ''}
   ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
-  ${fields.length ? `<div class="card"><h2>Measurements</h2><div class="row">${fields.map(k => `<label>${FIELD_LABEL[k]}<input type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : ''}"></label>`).join('')}</div><div class="mut sm">Shared by every option on this item.</div></div>` : ''}
+  ${fields.length ? `<div class="card"><h2>Measurements</h2><div class="row">${fields.map(k => `<label>${FIELD_LABEL[k]}<input type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>` : ''}
   ${sAssess ? `<div class="card"><h2>${TN[tierTab] || ''} custom work</h2><div class="seg"><button class="${it.mode !== 'custom' ? 'on' : ''}" data-act="mode" data-v="assess">Assessment (${money(sAssess.fee || 45)})</button>${sAssess.custom_on ? `<button class="${it.mode === 'custom' ? 'on' : ''}" data-act="mode" data-v="custom">Custom fixed price</button>` : ''}</div>
     <div class="mut sm" style="margin-top:6px">${it.mode === 'custom' ? 'Priced from the tasks below at the Specialty rate, plus custom materials.' : 'Shows the client a $45 assessment. Firm price follows the assessment.'}</div></div>` : ''}
   ${r.parts.map(p => partHtml(it, p)).join('')}
@@ -344,7 +348,7 @@ function partHtml(it, p) {
       <td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-sq="${p.sid}|${esc(sl.slot)}" value="${esc(st.q ?? '')}" placeholder="${row ? esc(num(row.q, 2)) : ''}" ${st.on ? '' : 'disabled'}><div class="mut sm">${row ? 'order ' + esc(num(row.ord, 2)) + ' ' + esc(row.unit) : esc(mt.unit || '')}</div></td>
       <td class="num">${row ? (row.flag ? '<span class="tag w">no price</span>' : money(row.sell)) : ''}</td></tr>`;
   }).join('')}</tbody></table>` : '';
-  return `<div class="card"><h2>${esc(s.name)} <span class="mut money">${money(p.sell)}</span></h2>${tasksHtml}${slotsHtml}</div>`;
+  return `<div class="card"><h2>${esc(s.name)} <span class="mut money">${money(p.sell)}</span></h2>${p.cal ? `<div class="ok sm">Calibrated ×${num(p.cal, 2)} from ${CAL.factors[p.sid] ? CAL.factors[p.sid].n : '?'} real jobs</div>` : ''}${tasksHtml}${slotsHtml}</div>`;
 }
 
 // ---------- planting ----------
@@ -468,34 +472,77 @@ function moveSheet() {
   return `<div class="in"><h2>Move to area</h2>${job.areas.filter(a => a.id !== areaId).map(a => `<div class="it"><div class="n">${esc(a.name)}</div><button class="s" data-act="moveTo" data-id="${a.id}">Move</button></div>`).join('') || '<div class="mut">No other areas yet.</div>'}<div class="bar"><button class="o" data-act="closeSheet">Cancel</button></div></div>`;
 }
 
-// ---------- client presentation ----------
+// ---------- client presentation (proposal) ----------
+function itemKey(it) { return it.kind === 'family' ? 'f:' + it.fam : it.kind === 'planting' ? 'planting' : String(it.svc); }
+function features(it, t, a) {
+  if (it.kind === 'planting') return plantBullets(it, t);
+  const r = E.priceItem(it, t, opts(a), PIDX), out = [];
+  r.parts.forEach(p => {
+    const s = E.S[p.sid];
+    if (p.mode === 'assess') { out.push('Design and pricing after an on-site assessment'); return; }
+    if (s && s.kind === 'unit') out.push(s.name.includes('|') ? s.name.split('|').map(x => x.trim()).join(': ') : s.name);
+    p.tasks.forEach(x => out.push(x.name)); p.mats.forEach(m => out.push(m.name));
+    if (!p.tasks.length && !p.mats.length && s && s.kind !== 'unit') out.push(...(s.scope || []).slice(0, 1));
+  });
+  return [...new Set(out)];
+}
+function guarantees() {
+  const g = new Set();
+  job.areas.forEach(a => a.items.forEach(it => { const t = E.chosenTier(it); tierSvcs(it, t).forEach(sid => { const s = E.S[sid]; (s && s.tasks || []).forEach(tid => { const tk = E.T[tid]; if (tk && tk.warr) g.add(tk.warr); }); }); }));
+  return [...g].slice(0, 6);
+}
+function addonsFor(a, it) {
+  const have = new Set(job.areas.flatMap(x => x.items.map(itemKey)));
+  return (M.addons[itemKey(it)] || []).map(String).filter(k => !have.has(k)).map(k => {
+    if (k === 'planting') return { k, name: 'Planting', price: null };
+    const tmp = newItem(k); tmp.m = Object.assign({}, it.m);
+    const r = E.priceItem(tmp, E.chosenTier(tmp), opts(a), PIDX);
+    const ok = r.sell > 0 && !r.assess && !r.flags.some(f => /Measurement missing|Enter hours|No labour/.test(f));
+    return { k, name: targetName(k).replace(' (3 options)', ''), price: ok ? r.sell : null, assess: r.assess };
+  });
+}
 function vPresent() {
-  const tF = E.jobTotals(job, PIDX, 'F'), tS = E.jobTotals(job, PIDX, 'S'), tP = E.jobTotals(job, PIDX, 'P'), tC = E.jobTotals(job, PIDX);
+  const tF = TOT(job, 'F'), tS = TOT(job, 'S'), tP = TOT(job, 'P'), tC = TOT(job);
   const anyTier = job.areas.some(a => a.items.some(it => E.itemTiers(it).length > 1));
   const picks = new Set(); job.areas.forEach(a => a.items.forEach(it => { if (E.itemTiers(it).length > 1) picks.add(E.chosenTier(it)); }));
   const allOn = picks.size === 1 ? [...picks][0] : null;
-  const fixed = [];
+  const hasAssess = t => job.areas.some(a => a.items.some(it => { const ts = E.itemTiers(it); if (!ts.includes(t) && ts.length > 1) return false; return E.priceItem(it, ts.includes(t) ? t : ts[0], opts(a), PIDX).assess; }));
+  const today = new Date(), until = new Date(today.getTime() + M.valid_days * 864e5);
+  const photos = job.areas.flatMap(a => a.photos.filter(id => !(a.hidePhotos || []).includes(id)).map(id => ({ id, a: a.name }))).slice(0, 8);
+  const fixed = [], adds = [];
   const blocks = job.areas.filter(a => a.items.length).map(a => {
     const cards = a.items.map(it => {
       const ts = E.itemTiers(it), ch = E.chosenTier(it), sid = tierSvcs(it, ch)[0], s = E.S[sid] || {};
       const r = E.priceItem(it, ch, opts(a), PIDX);
-      if (ts.length === 1) { fixed.push({ it, s, r }); return ''; }
-      const bullets = it.kind === 'planting' ? plantBullets(it, ch) : (s.scope || []);
+      addonsFor(a, it).forEach(x => { if (!adds.some(y => y.k === x.k)) adds.push(Object.assign({ a: a.id, from: itemTitle(it) }, x)); });
+      if (ts.length === 1) { fixed.push({ it, s, r, a }); return ''; }
+      let prev = new Set();
+      const cols = ts.map(t => { const f = features(it, t, a); const col = { t, f: f.map(x => ({ x, plus: prev.size && !prev.has(x) })) }; prev = new Set(f); return col; });
       return `<div class="cv-item">${s.img ? `<img src="${esc(s.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<div class="body">
         <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>
-        <div class="tiers">${ts.map(t => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}"><div class="nm">${TN[t]}${t === ch ? ' · selected' : ''}</div><div class="what">${esc(tierWhat(it, t))}</div></button>`).join('')}</div>
-        ${bullets.length ? `<ul>${bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
+        <div class="tiers">${cols.map(({ t, f }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}">
+          <div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Most chosen</span>' : ''}${t === ch ? ' · selected' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}</div>
+          <ul class="feat">${f.slice(0, 9).map(z => `<li class="${z.plus ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul></button>`).join('')}</div>
+        ${(s.scope || []).length && it.kind !== 'planting' ? `<div class="mut" style="margin-top:8px">${esc(s.scope[0])}</div>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
     }).join('');
-    return cards ? `<h2 style="margin:18px 0 10px">${esc(a.name)}</h2>${cards}` : '';
+    return cards ? `<h2 class="cv-area">${esc(a.name)}</h2>${cards}` : '';
   }).join('');
-  return `<div class="cv"><h1>${esc(job.client.name ? 'Options for ' + job.client.name : 'Your landscape options')}</h1>
-  <div class="lead">${esc([job.prop.street, job.prop.city].filter(Boolean).join(', '))}</div>
-  ${anyTier ? `<div class="tiers" style="margin:14px 0">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}</div><div class="pr">${money0(x.total)}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our most popular finish', P: 'Custom and feature level' }[t]}</div></button>`).join('')}</div>
-   <div class="mut">Totals include GST. Tap an option to choose it for everything, or mix and match below.</div>` : ''}
+  const g = guarantees();
+  return `<div class="cv">
+  <div class="cover"><img src="icons/icon-192.png" alt="" width="56" height="56"><div><div class="co">Outside Concepts Landscaping</div><h1>${esc(job.client.name ? 'Landscape options for ' + job.client.name : 'Your landscape options')}</h1>
+    <div class="lead">${esc([job.prop.street, job.prop.city].filter(Boolean).join(', '))} · ${today.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</div></div>
+    <button class="s o noprint" data-act="print">Save as PDF</button></div>
+  ${job.wants.text ? `<div class="cv-item"><div class="body"><div class="mut">What you asked for</div><div class="lead" style="margin:4px 0 0">“${esc(job.wants.text.trim())}”</div></div></div>` : ''}
+  ${photos.length ? `<div class="cv-photos">${photos.map(p => `<figure><img data-photo="${esc(p.id)}" alt="${esc(p.a)}"><figcaption>${esc(p.a)}</figcaption></figure>`).join('')}</div>` : ''}
+  ${anyTier ? `<div class="tiers" style="margin:14px 0">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${money0(x.total)}${hasAssess(t) ? '<span class="sm" style="font-weight:400"> + custom work</span>' : ''}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our most popular finish', P: 'Custom and feature level' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
+   <div class="mut">Totals include GST. Tap an option to choose it for everything, or mix and match below. <b>+</b> marks what each step up adds.</div>` : ''}
   ${blocks}
-  ${fixed.length ? `<h2 style="margin:18px 0 10px">Included in every option</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${s.lead ? ' — ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
+  ${fixed.length ? `<h2 class="cv-area">Included in every option</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${s.lead ? ' — ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
+  ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Assessment visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
-  <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Estimate valid ${M.valid_days} days. Final scope confirmed in writing.${tC.tm ? ` T&amp;M deposit ${money(tC.deposit)}.` : ''}</div></div></div>`;
+  ${g.length ? `<h2 class="cv-area">Our guarantee</h2><div class="cv-item"><div class="body"><ul>${g.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}
+  <div class="cv-item"><div class="body sm mut">Estimate valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}. Your official estimate arrives from Outside Concepts through Homeworks for review and acceptance. Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca</div></div>
+  <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid ${M.valid_days} days.${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div></div>`;
 }
 function plantBullets(it, t) {
   return (it.plants || []).filter(p => +p.qty > 0).map(p => { const r = PIDX.byIdx((p.pick || {})[t]); return p.variety + (r ? ' (' + r.pot + (r.size && r.size !== '-' ? ', ' + r.size : '') + ')' : ''); });
@@ -513,7 +560,7 @@ function scopeText(s, p, extraBullets) {
   return lines.join('\n');
 }
 function buildPayload() {
-  const lines = [], notes = [], tot = E.jobTotals(job, PIDX);
+  const lines = [], notes = [], tot = TOT(job);
   let sort = 0;
   job.areas.forEach(a => {
     const o = opts(a);
@@ -535,7 +582,7 @@ function buildPayload() {
             const s = E.S[p.sid];
             const multi = r.parts.length > 1;
             lines.push({ itemId: p.sid, name: multi ? `${title}${tierLabel ? ' | ' + tierLabel : ''}: ${s.name}` : (it.kind === 'family' ? `${title} | ${tierLabel}` : s.name), description: scopeText(s, p), price: +p.sell.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
-            nl.push(`  ${s.name} (${p.sid}) · ${p.mode}${p.unitQty ? ' · ' + num(p.unitQty, 2) + ' ' + s.unit : ''}${p.factor && p.factor !== 1 ? ' · factor ×' + num(p.factor, 2) : ''} · ${num(p.ph, 2)} h · labour ${money(p.lab)} · materials ${money(p.mat)}`);
+            nl.push(`  ${s.name} (${p.sid}) · ${p.mode}${p.cal ? ' · calibrated ×' + num(p.cal, 2) : ''}${p.unitQty ? ' · ' + num(p.unitQty, 2) + ' ' + s.unit : ''}${p.factor && p.factor !== 1 ? ' · factor ×' + num(p.factor, 2) : ''} · ${num(p.ph, 2)} h · labour ${money(p.lab)} · materials ${money(p.mat)}`);
             p.tasks.forEach(x => nl.push(`    task ${x.id} ${num(x.q, 2)} ${x.unit} → ${num(x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`));
             p.mats.forEach(m => nl.push(`    mat ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`));
           });
@@ -571,7 +618,7 @@ function buildPayload() {
 }
 
 function vSend() {
-  const t = E.jobTotals(job, PIDX), pl = buildPayload();
+  const t = TOT(job), pl = buildPayload();
   const checks = [
     [!!job.client.name, 'Client name'], [!!(job.client.email || job.client.phone), 'Email or phone'], [!!job.prop.street, 'Property address'],
     [job.areas.some(a => a.items.length), 'At least one item'], [t.flags.length === 0, t.flags.length ? `${t.flags.length} items to check` : 'No pricing flags'],
@@ -604,7 +651,7 @@ async function jobFile() {
 }
 
 function vSettings() {
-  const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' });
+  const s = Object.assign({ useCal: true }, job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }));
   const seg = (k, vals) => `<div class="seg">${vals.map(([v, l]) => `<button class="${String(s[k]) === String(v) ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
   return `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="${job ? 'site' : 'jobs'}">← Back</button></div><h1>Settings${job ? ' for this estimate' : ''}</h1>
   <div class="card"><label>Labour level</label>${seg('level', [[1, 'L1 standard'], [2, 'L2'], [3, 'L3']])}
@@ -613,10 +660,133 @@ function vSettings() {
     <div class="mut sm" style="margin-top:4px">Task rate class charges Specialty work (hardscape, drainage, machine) at ${money(M.rates.Specialty)}/h. Flat and matrix charge ${money(M.rates.Standard)}/h.</div>
     <label style="margin-top:12px">Job minimum (${money(M.job_min)} before GST)</label>${seg('minOn', [[true, 'Apply'], [false, 'Off']])}
     <div class="bar"><button class="s o" data-act="saveDefaults">Use these for new estimates</button></div></div>
+  <div class="card"><h2>Calibration from real jobs</h2><div class="mut">${CAL ? `${Object.keys(CAL.factors).length} services calibrated from Homeworks hours, saved ${esc(new Date(CAL.saved).toLocaleString('en-CA'))}. Budgeted hours (and the price of hour-built work) are scaled by each factor.` : 'No calibration yet. Run the calibration report on the Send page in Claude, save the file, and load it here.'}</div>
+    ${CAL ? `<table class="tbl" style="margin-top:8px"><thead><tr><th>Service</th><th class="num">Jobs</th><th class="num">Factor</th></tr></thead><tbody>${Object.entries(CAL.factors).map(([k, v]) => `<tr><td>${esc((E.S[k] || {}).name || k)}</td><td class="num">${v.n}</td><td class="num">×${num(v.f, 2)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${job && CAL ? `<label style="margin-top:12px">Use calibration on this estimate</label>${seg('useCal', [[true, 'On'], [false, 'Off']])}` : ''}
+    <div class="bar"><span class="btn o file">Load calibration file<input type="file" accept="application/json,.json" id="calIn"></span></div></div>
   <div class="card"><h2>Homeworks customers</h2><div class="mut">${CUST ? `${CUST.list.length} customers, saved ${esc(new Date(CUST.saved).toLocaleString('en-CA'))}.` : 'No customer list on this tablet yet.'} Save the list from the Send page in Claude (button at the top), then load it here. Refresh it now and then for new customers.</div>
     <div class="bar"><span class="btn o file">Load customer list<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
   <div class="card"><h2>Price data</h2><div class="mut">Master ${esc(M.version)} built ${esc(M.built)} · ${M.services.length} services · ${M.tasks.length} tasks · ${M.materials.length} materials · ${M.rentals.length} rentals. Green Thumb ${esc(PL.stock_date)}, ${PL.rows.length} rows${PL.flag ? ' · ' + esc(PL.flag) : ''}. App ${APP_VERSION}.</div>
     <div class="bar"><button class="o" data-act="refreshData">Check for updates</button></div><div class="mut sm">Needs a connection. Without one, the saved copy keeps working.</div></div>`;
+}
+
+
+
+// ---------- photo markup ----------
+let MK = null;
+function markupSheet() {
+  const A = area(), hidden = (A.hidePhotos || []).includes(MK.id);
+  return `<div class="in"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Mark up photo</h2><div class="bar" style="margin:0"><button class="s o" data-act="closeSheet">Cancel</button><button class="s" data-act="mkSave">Save</button></div></div>
+  <div class="seg" style="margin:10px 0">${[['pen', 'Draw'], ['arrow', 'Arrow'], ['line', 'Line'], ['text', 'Label']].map(([k, l]) => `<button class="${MK.tool === k ? 'on' : ''}" data-act="mkTool" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="chips">${['#ff3b30', '#ffd60a', '#ffffff', '#1f4d34'].map(c => `<button class="chip ${MK.col === c ? 'on' : ''}" data-act="mkCol" data-v="${c}" style="min-width:44px;background:${c};border-color:${MK.col === c ? '#1b2420' : 'var(--line)'};${MK.col === c ? 'outline:3px solid #1b2420' : ''}" aria-label="Colour"></button>`).join('')}
+    <button class="chip" data-act="mkUndo">Undo</button><button class="chip" data-act="mkRevert">Original</button></div>
+  ${MK.tool === 'text' ? `<label>Label text<input id="mkText" value="${esc(MK.text || '')}" placeholder="e.g. Remove this shrub"></label><div class="mut sm">Type the label, then tap the photo where it goes.</div>` : ''}
+  <canvas id="mkC" style="width:100%;touch-action:none;border-radius:10px;background:#000;display:block;margin-top:8px"></canvas>
+  <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:10px"><input type="checkbox" id="mkHide" ${hidden ? 'checked' : ''}> Hide from the client view</label></div>`;
+}
+function drawShape(g, sh, k) {
+  g.strokeStyle = g.fillStyle = sh.c; g.lineWidth = sh.w * k; g.lineCap = g.lineJoin = 'round';
+  const P = sh.p.map(([x, y]) => [x * k, y * k]);
+  if (sh.t === 'pen') { g.beginPath(); P.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
+  else if (sh.t === 'line' || sh.t === 'arrow') {
+    if (P.length < 2) return; const [a, b] = [P[0], P[P.length - 1]];
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    if (sh.t === 'arrow') { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), h = sh.w * k * 4; g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(b[0] - h * Math.cos(ang - 0.45), b[1] - h * Math.sin(ang - 0.45)); g.lineTo(b[0] - h * Math.cos(ang + 0.45), b[1] - h * Math.sin(ang + 0.45)); g.closePath(); g.fill(); }
+  } else if (sh.t === 'text') {
+    const fs = sh.w * k * 6; g.font = `700 ${fs}px system-ui,sans-serif`; const w = g.measureText(sh.s).width;
+    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(P[0][0] - fs * 0.3, P[0][1] - fs * 1.05, w + fs * 0.6, fs * 1.4); g.fillStyle = sh.c; g.fillText(sh.s, P[0][0], P[0][1]);
+  }
+}
+async function openMarkup(id) {
+  const rec = await DB.get('photos', id); if (!rec) return;
+  const img = new Image(); img.src = rec.orig || rec.dataUrl; await img.decode().catch(() => { });
+  MK = { id, rec, img, tool: 'arrow', col: '#ff3b30', shapes: (rec.marks || []).slice(), cur: null, text: '' };
+  sheet = { type: 'markup' }; renderSheet(); mkBind();
+}
+function mkBind() {
+  const c = $('#mkC'); if (!c) return;
+  const W = c.clientWidth, k0 = W / MK.img.width; c.width = W * devicePixelRatio; c.height = MK.img.height * k0 * devicePixelRatio; c.style.height = (MK.img.height * k0) + 'px';
+  const draw = () => { const g = c.getContext('2d'), k = c.width / MK.img.width; g.drawImage(MK.img, 0, 0, c.width, c.height); MK.shapes.concat(MK.cur ? [MK.cur] : []).forEach(sh => drawShape(g, sh, k)); };
+  MK.draw = draw; draw();
+  const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * MK.img.width, (e.clientY - r.top) / r.height * MK.img.height]; };
+  const w = Math.max(3, MK.img.width / 250);
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); const p = pt(e);
+    if (MK.tool === 'text') { const s2 = ($('#mkText') && $('#mkText').value || '').trim(); if (!s2) { toast('Type the label first'); return; } MK.text = s2; MK.shapes.push({ t: 'text', c: MK.col, w, p: [p], s: s2 }); draw(); return; }
+    MK.cur = { t: MK.tool, c: MK.col, w, p: [p] }; };
+  c.onpointermove = e => { if (!MK.cur) return; const p = pt(e); if (MK.cur.t === 'pen') MK.cur.p.push(p); else MK.cur.p[1] = p; draw(); };
+  c.onpointerup = () => { if (MK.cur && MK.cur.p.length > 1) MK.shapes.push(MK.cur); MK.cur = null; draw(); };
+}
+async function mkSave() {
+  const c = document.createElement('canvas'); c.width = MK.img.width; c.height = MK.img.height; const g = c.getContext('2d');
+  g.drawImage(MK.img, 0, 0); MK.shapes.forEach(sh => drawShape(g, sh, 1));
+  const rec = MK.rec; rec.orig = rec.orig || rec.dataUrl; rec.marks = MK.shapes; rec.dataUrl = MK.shapes.length ? c.toDataURL('image/jpeg', 0.85) : rec.orig;
+  await DB.put('photos', rec); photoCache[rec.id] = rec.dataUrl;
+  const A = area(), hide = $('#mkHide') && $('#mkHide').checked; A.hidePhotos = (A.hidePhotos || []).filter(x => x !== rec.id); if (hide) A.hidePhotos.push(rec.id); save();
+  MK = null; sheet = null; render(); toast('Photo saved');
+}
+
+// ---------- measuring: shape calculator and satellite map ----------
+const SHAPES = { rect: ['Rectangle', ['Length (ft)', 'Width (ft)']], circle: ['Circle', ['Diameter (ft)']], tri: ['Triangle', ['Base (ft)', 'Height (ft)']], area: ['Known area', ['Area (sq ft)']] };
+function shapeCalc(sh) {
+  const [a, b] = (sh.v || []).map(x => +x || 0);
+  let A = 0, P = 0;
+  if (sh.t === 'rect') { A = a * b; P = 2 * (a + b); } else if (sh.t === 'circle') { A = Math.PI * a * a / 4; P = Math.PI * a; } else if (sh.t === 'tri') { A = a * b / 2; P = a + b + Math.hypot(a, b); } else { A = a; }
+  const k = sh.sub ? -1 : 1; return { A: A * k, P: sh.sub ? 0 : P };
+}
+function measureSheet(it) {
+  const list = it.shapes = it.shapes || [];
+  const tot = list.reduce((o, x) => { const c = shapeCalc(x); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 });
+  return `<div class="in"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Measure shapes</h2><button class="s o" data-act="closeSheet">Done</button></div>
+  <div class="chips" style="margin-top:10px">${Object.entries(SHAPES).map(([k, [l]]) => `<button class="chip" data-act="shAdd" data-t="${k}">+ ${l}</button>`).join('')}</div>
+  ${list.map((x, i) => `<div class="card" style="margin:8px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${SHAPES[x.t][0]} ${i + 1}</b><div class="bar" style="margin:0"><button class="s ${x.sub ? '' : 'o'}" data-act="shSub" data-i="${i}">${x.sub ? 'Cut-out' : 'Adds'}</button><button class="s d" data-act="shDel" data-i="${i}" aria-label="Remove">×</button></div></div>
+    <div class="row">${SHAPES[x.t][1].map((l, j) => `<label>${l}<input type="number" step="any" min="0" inputmode="decimal" data-sh="${i}|${j}" value="${esc((x.v || [])[j] ?? '')}"></label>`).join('')}</div><div class="mut sm">${num(shapeCalc(x).A, 1)} sq ft</div></div>`).join('') || '<div class="mut">Add rectangles, circles and triangles. Mark beds, trees or buildings inside as cut-outs.</div>'}
+  <div class="pricebar" style="margin-top:12px"><div><div class="mut">Total</div><b id="shTot">${num(tot.A, 1)} sq ft</b></div><div class="mut" id="shPer">Outside edge ≈ ${num(tot.P, 1)} ft</div></div>
+  <div class="bar"><button data-act="shUse" data-k="area">Use area</button><button class="o" data-act="shUse" data-k="len">Use edge length</button></div></div>`;
+}
+let MAP = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(c);
+    const s = document.createElement('script'); s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; s.onload = res; s.onerror = () => rej(new Error('offline')); document.head.appendChild(s);
+  });
+}
+function geoArea(pts) { // spherical polygon area, m²
+  const R = 6378137, rad = Math.PI / 180; let s = 0;
+  for (let i = 0; i < pts.length; i++) { const p1 = pts[i], p2 = pts[(i + 1) % pts.length]; s += (p2.lng - p1.lng) * rad * (2 + Math.sin(p1.lat * rad) + Math.sin(p2.lat * rad)); }
+  return Math.abs(s * R * R / 2);
+}
+function geoLen(pts, closed) { let d = 0; for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) d += pts[i].distanceTo ? pts[i].distanceTo(pts[(i + 1) % pts.length]) : 0; return d; }
+function mapSheet() {
+  return `<div class="in"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Measure on map</h2><button class="s o" data-act="mapClose">Done</button></div>
+  <div class="row" style="margin-top:8px"><label>Find address<input id="mapQ" value="${esc([job.prop.street, job.prop.city, 'BC'].filter(Boolean).join(', '))}"></label><div style="align-self:end;margin-bottom:10px"><button class="o w" data-act="mapFind">Find</button></div></div>
+  <div id="map" style="height:min(60vh,520px);border-radius:12px;background:#dfe5dc"></div>
+  <div class="pricebar" style="margin-top:10px"><div><div class="mut">Tap the corners of the area</div><b id="mapA">0 sq ft</b></div><div class="mut" id="mapP">Edge 0 ft · 0 points</div></div>
+  <div class="bar"><button class="s o" data-act="mapUndo">Undo point</button><button class="s o" data-act="mapClear">Clear</button><button class="s" data-act="mapUse" data-k="area">Use area</button><button class="s o" data-act="mapUse" data-k="len">Use edge</button><button class="s o" data-act="mapUse" data-k="line">Use as line length</button></div>
+  <div class="mut sm">Needs a connection. Satellite imagery © Esri, Maxar, Earthstar Geographics. Check key dimensions on site.</div></div>`;
+}
+async function openMap() {
+  sheet = { type: 'map' }; renderSheet();
+  try { await loadLeaflet(); } catch (e) { $('#map').innerHTML = '<div class="flag" style="margin:12px">The map needs a connection. Use Measure shapes offline.</div>'; return; }
+  const m = L.map('map', { zoomControl: true, maxZoom: 21 });
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics' }).addTo(m);
+  m.setView([49.27, -124.18], 17);
+  const pts = [], layer = L.polygon([], { color: '#c9732c', weight: 3, fillOpacity: 0.25 }).addTo(m), line = L.polyline([], { color: '#ffe08a', weight: 3, dashArray: '6 6' }).addTo(m), marks = L.layerGroup().addTo(m);
+  const upd = () => {
+    layer.setLatLngs(pts.length > 2 ? pts : []); line.setLatLngs(pts.length <= 2 ? pts : []);
+    marks.clearLayers(); pts.forEach(p => L.circleMarker(p, { radius: 6, color: '#fff', fillColor: '#1f4d34', fillOpacity: 1, weight: 2 }).addTo(marks));
+    const A = pts.length > 2 ? geoArea(pts) * 10.7639 : 0, P = geoLen(pts, pts.length > 2) * 3.28084, Lo = geoLen(pts, false) * 3.28084;
+    MAP.A = A; MAP.P = P; MAP.Lo = Lo;
+    $('#mapA').textContent = num(A, 0) + ' sq ft'; $('#mapP').textContent = `Edge ${num(P, 0)} ft · ${pts.length} points`;
+  };
+  m.on('click', e => { pts.push(e.latlng); upd(); });
+  MAP = { m, pts, upd, A: 0, P: 0, Lo: 0 };
+  find();
+  async function find() {
+    const q = ($('#mapQ').value || '').trim(); if (!q) return;
+    try { const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ca&q=' + encodeURIComponent(q)).then(r => r.json()); if (r[0]) m.setView([+r[0].lat, +r[0].lon], 19); else toast('Address not found. Pan to it.'); } catch (e) { }
+  }
+  MAP.find = find;
 }
 
 // ================= RENDER =================
@@ -631,7 +801,7 @@ function render() {
 function renderSheet() {
   const el = $('#sheet');
   const it = itemOf();
-  el.innerHTML = sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
+  el.innerHTML = sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
   el.hidden = false;
 }
 function rerenderKeepScroll() { const y = window.scrollY; render(); window.scrollTo(0, y); }
@@ -654,8 +824,8 @@ function setPath(obj, path, v) { const k = path.split('.'); let o = obj; while (
 
 // ================= EVENTS =================
 document.addEventListener('click', async e => {
-  if (e.target.id === 'sheet') { sheet = null; render(); return; }
-  const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return;
+  if (e.target.id === 'sheet') { if (MAP) { try { MAP.m.remove(); } catch (er) { } MAP = null; } sheet = null; render(); return; }
+  const b = e.target.closest('[data-act]'); if (!b || (b.tagName === 'INPUT' && b.dataset.act !== 'markup')) return;
   const a = b.dataset.act, d = b.dataset;
   const A = area(), it = itemOf();
   switch (a) {
@@ -685,6 +855,23 @@ document.addEventListener('click', async e => {
     case 'addPlanting': { const ni = addItem(A, 'planting'); itemId = ni.id; view = 'item'; tierTab = 'S'; render(); break; }
     case 'addKey': { const ni = addItem(A, d.k); sheet = null; itemId = ni.id; tierTab = null; view = 'item'; window.scrollTo(0, 0); render(); break; }
     case 'closeSheet': sheet = null; $('#sheet').hidden = true; render(); break;
+    case 'markup': openMarkup(d.id); break;
+    case 'mkTool': MK.tool = d.v; renderSheet(); mkBind(); break;
+    case 'mkCol': MK.col = d.v; renderSheet(); mkBind(); break;
+    case 'mkUndo': MK.shapes.pop(); MK.draw(); break;
+    case 'mkRevert': MK.shapes = []; MK.draw(); break;
+    case 'mkSave': await mkSave(); break;
+    case 'measure': sheet = { type: 'measure' }; renderSheet(); break;
+    case 'shAdd': (it.shapes = it.shapes || []).push({ t: d.t, v: [] }); save(); renderSheet(); break;
+    case 'shDel': it.shapes.splice(+d.i, 1); save(); renderSheet(); break;
+    case 'shSub': it.shapes[+d.i].sub = !it.shapes[+d.i].sub; save(); renderSheet(); break;
+    case 'shUse': { const tot = (it.shapes || []).reduce((o, x) => { const c = shapeCalc(x); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); it.m[d.k] = +(d.k === 'area' ? tot.A : tot.P).toFixed(1); save(); sheet = null; render(); toast((d.k === 'area' ? 'Area ' : 'Edge ') + it.m[d.k] + (d.k === 'area' ? ' sq ft' : ' ft')); break; }
+    case 'mapMeasure': openMap(); break;
+    case 'mapFind': if (MAP) MAP.find(); break;
+    case 'mapUndo': if (MAP) { MAP.pts.pop(); MAP.upd(); } break;
+    case 'mapClear': if (MAP) { MAP.pts.length = 0; MAP.upd(); } break;
+    case 'mapUse': if (MAP) { const v = d.k === 'area' ? MAP.A : d.k === 'len' ? MAP.P : MAP.Lo; const key = d.k === 'area' ? 'area' : 'len'; if (!(v > 0)) { toast('Tap at least ' + (d.k === 'area' ? 3 : 2) + ' points'); return; } it.m[key] = Math.round(v); it.mapPts = MAP.pts.map(p => [+p.lat.toFixed(7), +p.lng.toFixed(7)]); save(); toast((key === 'area' ? 'Area ' : 'Length ') + it.m[key] + (key === 'area' ? ' sq ft' : ' ft')); } break;
+    case 'mapClose': if (MAP) { try { MAP.m.remove(); } catch (e) { } MAP = null; } sheet = null; $('#sheet').hidden = true; render(); break;
     case 'openItem': itemId = d.id; tierTab = null; view = 'item'; window.scrollTo(0, 0); render(); break;
     case 'tier': tierTab = d.t; rerenderKeepScroll(); break;
     case 'pickTier': it.pick = d.t; save(); rerenderKeepScroll(); break;
@@ -712,6 +899,8 @@ document.addEventListener('click', async e => {
     case 'delPlant': it.plants.splice(+d.i, 1); save(); rerenderKeepScroll(); break;
     // present
     case 'cvPick': { const ar = job.areas.find(x => x.id === d.a), x = ar.items.find(i => i.id === d.i); x.pick = d.t; save(); rerenderKeepScroll(); break; }
+    case 'cvAdd': { const ar = job.areas.find(x => x.id === d.a); const ni = addItem(ar, d.k); if (d.k !== 'planting') ni.m = Object.assign({}, (ar.items.find(i => (M.addons[itemKey(i)] || []).map(String).includes(d.k)) || {}).m || {}); save(); toast('Added ' + itemTitle(ni) + (d.k === 'planting' ? '. Pick plants on the Site tab.' : '')); rerenderKeepScroll(); break; }
+    case 'print': window.print(); break;
     case 'cvAll': job.areas.forEach(ar => ar.items.forEach(x => { if (E.itemTiers(x).includes(d.t)) x.pick = d.t; else if (E.itemTiers(x).length > 1) x.pick = E.itemTiers(x).slice(-1)[0]; })); save(); rerenderKeepScroll(); break;
     // send
     case 'share': case 'download': {
@@ -725,13 +914,18 @@ document.addEventListener('click', async e => {
     }
     case 'copyNotes': try { await navigator.clipboard.writeText(buildPayload().internalNotes); toast('Internal notes copied'); } catch (err) { toast('Copy blocked'); } break;
     // settings
-    case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew') v = +v; if (d.k === 'minOn') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
+    case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew') v = +v; if (d.k === 'minOn' || d.k === 'useCal') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
     case 'saveDefaults': ls.set('oce-defaults', Object.assign({}, job ? job.settings : {})); toast('Saved as defaults'); break;
     case 'refreshData': try { await loadData(true); toast('Price data updated: ' + M.version + ', built ' + M.built); } catch (err) { toast(err.code === 'pass' ? 'Passcode changed: unlock again' : 'No connection. Using the saved copy.'); if (err.code === 'pass') { await DB.del('kv', 'pass'); lockScreen('The passcode has changed. Enter the new one.'); return; } } render(); break;
   }
 });
 document.addEventListener('change', async e => {
   const t = e.target, it = itemOf(), A = area();
+  if (t.id === 'calIn' && t.files && t.files[0]) {
+    try { const j = JSON.parse(await t.files[0].text()); if (j.format !== 'oc-calibration' || !j.factors) throw 0; CAL = { saved: j.saved, factors: j.factors }; await DB.put('kv', { id: 'calib', v: CAL }); toast(`Calibration loaded for ${Object.keys(j.factors).length} services`); }
+    catch (err) { toast('That file is not a calibration file from the Send page'); }
+    rerenderKeepScroll(); return;
+  }
   if (t.id === 'custIn' && t.files && t.files[0]) {
     try {
       const j = JSON.parse(await t.files[0].text());
@@ -772,6 +966,8 @@ document.addEventListener('input', e => {
   if (t.dataset.sdepth) { const [sid, sl] = t.dataset.sdepth.split('|'); const c = cfgOf(sid); c.slots[sl] = Object.assign(c.slots[sl] || {}, { depth: numv(t.value) }); save(); livePrice(); return; }
   if (t.dataset.xq) { it.extra[+t.dataset.xq].q = t.value; save(); livePrice(); return; }
   if (t.dataset.plq != null) { it.plants[+t.dataset.plq].qty = parseInt(t.value) || 0; save(); livePrice(); return; }
+  if (t.id === 'mkText' && MK) { MK.text = t.value; return; }
+  if (t.dataset.sh) { const [i, j] = t.dataset.sh.split('|').map(Number); const x = it.shapes[i]; x.v = x.v || []; x.v[j] = t.value; save(); const tot = it.shapes.reduce((o, y) => { const c = shapeCalc(y); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); $('#shTot').textContent = num(tot.A, 1) + ' sq ft'; $('#shPer').textContent = 'Outside edge ≈ ' + num(tot.P, 1) + ' ft'; return; }
   if (t.id === 'addSearch') { sheet.q = t.value; const el = document.createElement('div'); el.innerHTML = addSheet(); $('#addList').innerHTML = el.querySelector('#addList').innerHTML; return; }
   if (t.id === 'exSearch') { sheet.q = t.value; const el = document.createElement('div'); el.innerHTML = extraSheet(); $('#exList').innerHTML = el.querySelector('#exList').innerHTML; return; }
   if (t.id === 'pkSearch') { sheet.f.search = t.value; clearTimeout(t._h); t._h = setTimeout(() => { const el = document.createElement('div'); el.innerHTML = pickerSheet(itemOf()); $('#pkList').innerHTML = el.querySelector('#pkList').innerHTML; }, 200); return; }
@@ -826,6 +1022,7 @@ function lockScreen(msg) {
 }
 async function afterData() {
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
+  try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
   try { jobs = await DB.all('jobs'); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
   const cur = ls.get('oce-current', null); job = jobs.find(j => j.id === cur) || null;
   view = job ? 'site' : 'jobs';

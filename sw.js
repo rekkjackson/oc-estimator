@@ -1,5 +1,5 @@
 /* Offline cache. Bump VERSION on every release. */
-const VERSION = 'oce-2026.11.30-1';
+const VERSION = 'oce-2026.11.30-2';
 const CORE = ['./', 'index.html', 'app.css', 'engine.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'data/master.enc', 'data/plants.enc'];
 self.addEventListener('install', e => {
   e.waitUntil((async () => {

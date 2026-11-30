@@ -173,8 +173,10 @@
         if (!(q > 0)) o.flags.push('Measurement missing');
         const mx = matrix(s, q), fx = serviceFactor(s, f);
         o.unitQty = q; o.factor = fx;
-        o.ph = mx.ph * fx;
+        const cf = (opts.cal && opts.cal[sid]) || 1;
+        o.ph = mx.ph * fx * cf; if (cf !== 1) o.cal = cf;
         o.lab = q > 0 ? Math.max(s.min || 0, mx.sell * fx) : 0;
+        if (cf > 1.1) o.flags.push(`Real jobs run ${Math.round((cf - 1) * 100)}% over budgeted hours; consider raising this price`);
         if (mode === 'tm') o.lab = o.ph * M.tm_rate;
       } else {
         // hour-built: hours, custom builds and T&M
@@ -199,6 +201,8 @@
           if (!(h > 0)) o.flags.push('Enter hours');
         }
         if (m.extraHours) { hrs += +m.extraHours; val += (+m.extraHours) * M.rates.Standard; }
+        const cf = (opts.cal && opts.cal[sid]) || 1;
+        if (cf !== 1) { hrs *= cf; val *= cf; o.cal = cf; }
         o.ph = hrs;
         if (mode === 'tm') o.lab = hrs * M.tm_rate;
         else if (opts.hourly === 'matrix' && mode !== 'custom') o.lab = hrs > 0 ? matrix(s, hrs).sell : 0;
@@ -275,8 +279,8 @@
     }
 
     // ---- job totals for a tier selection ('chosen' or a forced tier F/S/P) ----
-    function jobTotals(job, P, force) {
-      const opts0 = { level: job.settings.level, hourly: job.settings.hourly };
+    function jobTotals(job, P, force, cal) {
+      const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal };
       let sub = 0, cost = 0, ph = 0, tm = 0, flags = [];
       const areas = job.areas.map(a => {
         const opts = Object.assign({ f: a.f }, opts0);
