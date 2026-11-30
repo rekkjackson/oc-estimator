@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30o';
+const APP_VERSION = '2026.11.30p';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -122,7 +122,7 @@ function confidence(j) {
 
 // ---------- header / nav ----------
 function updateHeader() {
-  if (!job || !E) { $('#hTitle').textContent = 'Outside Concepts'; $('#hSub').textContent = 'Estimator'; $('#hTotal').textContent = ''; return; }
+  if (!job || !E) { $('#hTitle').textContent = 'Estimator'; $('#hSub').textContent = ''; $('#hTotal').textContent = ''; return; }
   $('#hTitle').textContent = job.client.name || 'New estimate';
   $('#hSub').textContent = job.prop.street || 'No address yet';
   const t = TOT(job); $('#hTotal').textContent = t.total ? money0(t.total) : '';
@@ -341,10 +341,12 @@ function vItem() {
   ${ts.length > 1 ? `<div class="tabs">${ts.map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
    <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>` : ''}
   ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
+  <div class="ed-grid"><div class="ed-col">
   ${questionsCard(it)}
   ${fields.length ? `<div class="card"><h2>Measurements</h2><div class="row">${fields.map(k => `<label>${FIELD_LABEL[k]}<input type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>` : ''}
   ${sAssess ? `<div class="card"><h2>${TN[tierTab] || ''} custom work</h2><div class="seg"><button class="${it.mode !== 'custom' ? 'on' : ''}" data-act="mode" data-v="assess">Assessment (${money(sAssess.fee || 45)})</button>${sAssess.custom_on ? `<button class="${it.mode === 'custom' ? 'on' : ''}" data-act="mode" data-v="custom">Custom fixed price</button>` : ''}</div>
     <div class="mut sm" style="margin-top:6px">${it.mode === 'custom' ? 'Priced from the tasks below at the Specialty rate, plus custom materials.' : 'Shows the client a $45 assessment. Firm price follows the assessment.'}</div></div>` : ''}
+  </div><div class="ed-col">
   ${r.parts.map(p => partHtml(it, p)).join('')}
   <div class="card"><h2>Extras on this item</h2>
     ${(it.extra || []).map((x, i) => `<div class="it"><div class="n">${esc(extraName(x))}<div class="mut">${esc(x.t === 'custom' ? 'Custom · cost ' + money(x.cost) + ' · markup ' + Math.round((x.markup ?? 0.25) * 100) + '%' : x.t === 'rent' ? 'Rental' : 'Material')}</div></div>${E.itemTiers(it).length > 1 ? `<select data-xt="${i}" style="width:auto;margin:0">${['all', ...E.itemTiers(it)].map(t => `<option value="${t}" ${(x.tier || 'all') === t ? 'selected' : ''}>${t === 'all' ? 'All options' : TN[t] + ' only'}</option>`).join('')}</select>` : ''}<input class="qty" type="number" step="any" min="0" inputmode="decimal" data-xq="${i}" value="${esc(x.q)}"><button class="s d" data-act="delExtra" data-i="${i}" aria-label="Remove">×</button></div>`).join('') || '<div class="mut">Disposal, rentals, extra materials or anything custom.</div>'}
@@ -352,17 +354,19 @@ function vItem() {
   <div class="card"><h2>Pricing method</h2>
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials (labour at ${money(M.tm_rate)}/h, 50% deposit)</label>
     <label style="margin-top:10px">Item notes (internal)<textarea data-bind-item="note">${esc(it.note || '')}</textarea></label>
-    <div class="bar"><button class="s o" data-act="moveItem">Move to another area</button><button class="s d" data-act="delItem">Remove item</button></div></div>`;
+    <div class="bar"><button class="s o" data-act="moveItem">Move to another area</button><button class="s d" data-act="delItem">Remove item</button></div></div></div></div>`;
 }
 function questionsCard(it) {
   const gs = OCQ.groupsFor(it, E); if (!gs.length) return '';
   const qa = it.qa || {};
-  return `<div class="card"><h2>Site questions</h2><div class="mut sm" style="margin-bottom:6px">Each answer adjusts labour, materials or measurements for every option.</div>${gs.map(({ g, qs }) => qs.map(q => {
+  const nums = [], rest = [];
+  gs.forEach(({ g, qs }) => qs.forEach(q => {
     const k = g + '.' + q.id, v = qa[k] != null ? qa[k] : q.def;
-    if (q.type === 'num') return `<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.def)}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`;
-    if (q.type === 'text') return `<label>${esc(q.label)}<textarea data-qa="${k}">${esc(qa[k] || '')}</textarea></label>`;
-    return `<label>${esc(q.label)}</label><div class="seg" style="margin-bottom:10px">${q.opts.map(o => `<button class="${String(v) === o[0] ? 'on' : ''}" data-act="qa" data-k="${k}" data-v="${esc(o[0])}">${esc(o[1])}</button>`).join('')}</div>`;
-  }).join('')).join('')}</div>`;
+    if (q.type === 'num') nums.push(`<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.def)}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`);
+    else if (q.type === 'text') rest.push(`<label>${esc(q.label)}<textarea data-qa="${k}">${esc(qa[k] || '')}</textarea></label>`);
+    else rest.push(`<label>${esc(q.label)}</label><div class="seg" style="margin-bottom:12px">${q.opts.map(o => `<button class="${String(v) === o[0] ? 'on' : ''}" data-act="qa" data-k="${k}" data-v="${esc(o[0])}">${esc(o[1])}</button>`).join('')}</div>`);
+  }));
+  return `<div class="card"><h2>Site questions</h2><div class="mut sm" style="margin-bottom:8px">Each answer adjusts labour, materials or measurements for every option.</div>${nums.length ? `<div class="row">${nums.join('')}</div>` : ''}${rest.join('')}</div>`;
 }
 function extraName(x) { if (x.t === 'mat') return (E.MAT[x.id] || {}).name || x.id; if (x.t === 'rent') return (E.REN[x.id] || {}).name || x.id; return x.name || 'Custom material'; }
 function partHtml(it, p) {
@@ -548,6 +552,26 @@ function moveSheet() {
   return `<div class="in"><h2>Move to area</h2>${job.areas.filter(a => a.id !== areaId).map(a => `<div class="it"><div class="n">${esc(a.name)}</div><button class="s" data-act="moveTo" data-id="${a.id}">Move</button></div>`).join('') || '<div class="mut">No other areas yet.</div>'}<div class="bar"><button class="o" data-act="closeSheet">Cancel</button></div></div>`;
 }
 
+
+// ---------- plain language for clients (brand manual: avoid jargon) ----------
+const PLAIN = { 'PATIO-EXC': 'Excavation to the right depth', 'FABRIC-INSTALL': 'Separation fabric under the base', 'PATIO-BASE': 'Compacted gravel base', 'PATIO-SCREED': 'Levelled bedding layer', 'PATIO-PAVER': 'Pavers laid in your chosen pattern', 'SLAB-LAY24': 'Slabs set level and true', 'PATIO-STONE': 'Natural stone fitted by hand', 'PAVER-RESTRAINT': 'Edge restraint to hold everything tight', 'PATIO-SAND': 'Joint sand and final compaction', 'PAVER-LIFT': 'Existing pavers lifted', 'PAVER-CLEAN': 'Pavers cleaned for reuse',
+  'MULCH-INSTALL': 'Fresh mulch spread and finished', 'EDGE-CUT': 'Crisp bed edges recut', 'EDGE-COMP': 'Flexible edging installed', 'EDGE-PLASTIC': 'Edging installed', 'EDGE-BRICK': 'Brick or paver border installed', 'EDGE-METAL': 'Metal edging installed', 'SOIL-INSTALL': 'Quality soil placed and shaped',
+  'SOD-REMOVE': 'Old lawn removed', 'SOD-PREP': 'Ground graded and prepared', 'SOD-LAY': 'New sod laid and rolled', 'GRADE-FINE': 'Fine grading', 'EXC-HAND': 'Excavation', 'EXC-MINI': 'Machine excavation', 'BACKFILL-HAND': 'Backfill and compaction', 'COMPACT-LIFT': 'Compacted in layers', 'GRAVEL-PLACE': 'Gravel placed and levelled',
+  'WALL-TIE': 'Timber wall built and anchored', 'WALL-BLOCK': 'Block wall built course by course', 'WALL-PREM': 'Detailed wall build', 'DRAIN-PIPE': 'Drain pipe to carry water away',
+  'AERATE-PASS': 'Core aeration', 'OVERSEED': 'Overseeding', 'TOPDRESS-025': 'Topdressing', 'TOPDRESS-MACH': 'Topdressing', 'DETHATCH-FULL': 'Dethatching', 'FERT-SPREAD': 'Fertilizer applied',
+  'CLEAN-LIGHT': 'Leaves and debris cleared', 'CLEAN-STD': 'Leaves and debris cleared', 'CLEAN-HEAVY': 'Heavy debris cleared', 'BED-FOUND': 'Beds weeded and tidied', 'BED-SIGN': 'Beds weeded, tidied and detailed', 'BED-PREM': 'Fine gardening and detailing', 'MAINT-ROTATE': 'Focused care on one area each visit',
+  'HEDGE-LIGHT': 'Hedge trimmed and shaped', 'HEDGE-STD': 'Hedge trimmed and shaped', 'HEDGE-REDUCE': 'Overgrown growth reduced', 'SHRUB-S': 'Shrubs shaped', 'SHRUB-M': 'Shrubs shaped', 'SHRUB-L': 'Large shrubs shaped', 'SHRUB-FEAT': 'Feature shrubs shaped', 'TREE-SMALL': 'Tree pruned for health and shape',
+  'IRR-SETUP': 'System check and controller set-up', 'IRR-ZONE-START': 'Each zone started and tested', 'IRR-ZONE-SHUT': 'Each zone drained for winter', 'IRR-DIAG': 'Diagnosis and repair', 'IRR-CONTROLLER': 'Controller installed', 'DRIP-LINE': 'Drip line laid', 'DRIP-EMITTER': 'Emitters placed at each plant', 'DRIP-HEADWORK': 'Filter and pressure regulator', 'IRR-FLUSH': 'Lines flushed and tested',
+  'PW-CONC': 'Pressure washing', 'PW-PAVER': 'Pressure washing', 'PW-DETAIL': 'Detail cleaning', 'GUTTER-1': 'Gutters cleared', 'GUTTER-2': 'Gutters and downspouts cleared', 'LIGHT-ROOF': 'Roofline lights hung', 'LIGHT-TREE': 'Trees and shrubs wrapped',
+  'LOAD-GREEN': 'Green waste loaded and removed', 'DUMP-RUN': 'Disposal run', 'BLANK-CANVAS': 'Area cleared to a blank canvas', 'INVASIVE-RESET': 'Invasive plants removed', 'WATER-BAG': 'Watering bag set', 'TREE-STAKES': 'Tree staked' };
+function plainTask(id, name) { if (PLAIN[id]) return PLAIN[id]; if (/^PLANT-/.test(id)) return 'Planting with care and initial watering'; return name; }
+const FACTOR_WORDS = { condition: { light: 'light growth and debris', heavy: 'heavy overgrowth' }, ground: { roots: 'root-filled soil', rock: 'rocky ground' }, slope: { moderate: 'a moderate slope', steep: 'a steep slope' }, wetness: { mixed: 'some wet areas', wet: 'wet ground' }, access: { restricted: 'limited machine access' } };
+function observations() {
+  const out = [];
+  job.areas.forEach(a => { const f = Object.entries(a.f).map(([k, v]) => (FACTOR_WORDS[k] || {})[v]).filter(Boolean); if (f.length) out.push(`${a.name}: ${f.join(', ')}.`); if (a.notes) out.push(`${a.name}: ${a.notes}`); });
+  return out;
+}
+
 // ---------- client presentation (proposal) ----------
 function itemKey(it) { return it.kind === 'family' ? 'f:' + it.fam : it.kind === 'planting' ? 'planting' : String(it.svc); }
 function features(it, t, a) {
@@ -557,9 +581,10 @@ function features(it, t, a) {
     const s = E.S[p.sid];
     if (p.mode === 'assess') { out.push('Design and pricing after an on-site assessment'); return; }
     if (s && s.kind === 'unit' && r.parts.length > 1) out.push(s.name.includes('|') ? s.name.split('|').map(x => x.trim()).join(': ') : s.name);
-    p.tasks.forEach(x => out.push(x.name)); p.mats.forEach(m => out.push(m.name));
+    p.tasks.forEach(x => out.push(plainTask(x.id, x.name))); p.mats.forEach(m => out.push(m.name));
     if (!p.tasks.length && !p.mats.length && s && s.kind !== 'unit') out.push(...(s.scope || []).slice(0, 1));
   });
+  if (!out.length) r.parts.forEach(p => { const s = E.S[p.sid]; if (s) out.push(...((s.scope || []).slice(0, 1).length ? s.scope.slice(0, 1) : [s.lead]).filter(Boolean)); });
   return [...new Set(out)];
 }
 function guarantees() {
@@ -606,22 +631,44 @@ function vPresent() {
     return cards ? `<h2 class="cv-area">${esc(a.name)}</h2>${cards}` : '';
   }).join('');
   const g = guarantees();
+  const obs = observations(), days = Math.max(1, Math.ceil(tC.crewDays || 0));
   return `<div class="cv">
-  <div class="cover"><img src="icons/icon-192.png" alt="" width="56" height="56"><div><div class="co">Outside Concepts Landscaping</div><h1>${esc(job.client.name ? 'Landscape options for ' + job.client.name : 'Your landscape options')}</h1>
-    <div class="lead">${esc([job.prop.street, job.prop.city].filter(Boolean).join(', '))} · ${today.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</div></div>
+  <div class="cover"><div><img class="wm" src="icons/logo-white.png" alt="Outside Concepts Landscaping"><h1>${esc(job.client.name ? 'Landscape proposal for ' + job.client.name : 'Your landscape proposal')}</h1>
+    <div class="lead">${esc([job.prop.street, job.prop.city].filter(Boolean).join(', '))}${job.prop.street ? ' · ' : ''}${today.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</div></div>
     <button class="s o noprint" data-act="print">Save as PDF</button></div>
-  ${job.wants.text ? `<div class="cv-item"><div class="body"><div class="mut">What you asked for</div><div class="lead" style="margin:4px 0 0">“${esc(job.wants.text.trim())}”</div></div></div>` : ''}
-  ${photos.length ? `<div class="cv-photos">${photos.map(p => `<figure><img data-photo="${esc(p.id)}" alt="${esc(p.a)}"><figcaption>${esc(p.a)}</figcaption></figure>`).join('')}</div>` : ''}
-  ${anyTier ? `<div class="tiers" style="margin:14px 0">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our most popular finish', P: 'Custom and feature level' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
-   <div class="mut">Totals include GST. Tap an option to choose it for everything, or mix and match below. <b>+</b> marks what each step up adds.</div>` : ''}
-  ${blocks}
-  ${fixed.length ? `<h2 class="cv-area">Included in every option</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${r.recurring ? ' (per visit)' : ''}${s.lead ? ' — ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
-  ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Assessment visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
-  ${tC.logiSum ? `<div class="cv-item"><div class="body"><b>Delivery, disposal and travel included</b><div class="mut">${esc((tC.logi || []).filter(x => x.on && x.sell).map(x => x.label).join(' · '))}</div></div></div>` : ''}
+
+  ${photos.length || obs.length ? `<h2 class="cv-area">Your property</h2>${photos.length ? `<div class="cv-photos">${photos.map(p => `<figure><img data-photo="${esc(p.id)}" alt="${esc(p.a)}"><figcaption>${esc(p.a)}</figcaption></figure>`).join('')}</div>` : ''}${obs.length ? `<div class="cv-item"><div class="body"><div class="mut">What we noted on site</div><ul>${obs.map(o => `<li>${esc(o)}</li>`).join('')}</ul></div></div>` : ''}` : ''}
+
+  ${job.wants.text || (job.wants.tiles || []).length ? `<h2 class="cv-area">What you asked for</h2><div class="cv-item"><div class="body">${job.wants.text ? `<div class="lead" style="margin:0">“${esc(job.wants.text.trim())}”</div>` : ''}${(job.wants.tiles || []).length ? `<div class="chips" style="margin-top:8px">${job.wants.tiles.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}</div></div>` : ''}
+
+  ${blocks ? `<h2 class="cv-area" style="font-size:28px">Our recommendation</h2>${anyTier ? `<div class="mut" style="margin:-4px 0 10px">Each part of the work comes in three levels. <b>+</b> marks what each step up adds. Tap a level to choose it.</div>` : ''}${blocks}` : ''}
+  ${fixed.length ? `<h2 class="cv-area">Also included</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${r.recurring ? ' (per visit)' : ''}${s.lead ? ': ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
-  ${g.length ? `<h2 class="cv-area">Our guarantee</h2><div class="cv-item"><div class="body"><ul>${g.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}
-  <div class="cv-item"><div class="body sm mut">Estimate valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}. Your official estimate arrives from Outside Concepts through Homeworks for review and acceptance. Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca</div></div>
-  <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid ${M.valid_days} days.${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div></div>`;
+
+  <h2 class="cv-area">Why Outside Concepts</h2>
+  <div class="why">
+    <div class="cv-item"><div class="body"><h3>You won't have to wonder</h3>If weather, site conditions or a plant's health changes the plan, we tell you first.</div></div>
+    <div class="cv-item"><div class="body"><h3>Every visit is an inspection</h3>We watch for broken irrigation, settling paving, drainage problems and hazards, and let you know.</div></div>
+    <div class="cv-item"><div class="body"><h3>Done the same way every time</h3>Clear scope, tidy crews and a clean site at the end of each day.</div></div>
+  </div>
+  ${g.length ? `<div class="cv-item"><div class="body"><h3 style="margin-top:0">Our guarantee</h3><ul>${g.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}
+
+  <h2 class="cv-area">What happens after you say yes</h2>
+  <div class="cv-item"><div class="body"><ol class="steps">
+    <li><b>Official estimate.</b> It arrives by email from Homeworks for you to review and accept.</li>
+    <li><b>Scheduling.</b> We confirm a start date we can keep, and tell you right away if weather moves it.</li>
+    <li><b>On site.</b> About ${days} working day${days > 1 ? 's' : ''} for the work shown${tC.tm ? `. Time-and-materials work needs a ${Math.round(M.tm_deposit * 100)}% deposit before it starts` : ''}.</li>
+    <li><b>Walkthrough.</b> We review the finished work with you and leave the site clean.</li>
+    <li><b>Follow-up.</b> We check in afterwards and stand behind the guarantee above.</li>
+  </ol></div></div>
+
+  ${anyTier ? `<h2 class="cv-area" style="font-size:28px">Your investment</h2><div class="tiers" style="margin:0 0 10px">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our most popular finish', P: 'Custom and feature level' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
+   <div class="mut">Totals include GST, delivery and disposal. Choose one level for everything, or mix and match above.</div>` : ''}
+  ${tC.logiSum ? `<div class="mut" style="margin-top:6px">Includes ${esc((tC.logi || []).filter(x => x.on && x.sell).map(x => x.label.toLowerCase()).join(', '))}.</div>` : ''}
+  <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}.${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div>
+
+  ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Assessment visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
+  <div class="cv-foot"><img src="icons/logo-full.png" alt="Outside Concepts Landscaping"><div class="sm mut">Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca</div></div></div>`;
 }
 function plantBullets(it, t) {
   return (it.plants || []).filter(p => +p.qty > 0).map(p => { const r = PIDX.byIdx((p.pick || {})[t]); return p.variety + (r ? ' (' + r.pot + (r.size && r.size !== '-' ? ', ' + r.size : '') + ')' : ''); });
@@ -632,7 +679,7 @@ function scopeText(s, p, extraBullets) {
   const lines = [];
   if (s.lead) lines.push(s.lead);
   (extraBullets || s.scope || []).forEach(b => lines.push('• ' + b));
-  if (p && p.tasks && p.tasks.length) lines.push('Includes: ' + [...new Set(p.tasks.map(t => t.name))].join('; ') + '.');
+  if (p && p.tasks && p.tasks.length) lines.push('Includes: ' + [...new Set(p.tasks.map(t => plainTask(t.id, t.name)))].join('; ') + '.');
   if (p && p.mats && p.mats.length) lines.push('Materials: ' + [...new Set(p.mats.map(m => m.name))].join('; ') + '.');
   if (p && p.mode === 'assess') lines.push('Price confirmed after an on-site assessment.');
   if (p && p.mode === 'tm') lines.push('Time and materials. This line is an estimate.');
