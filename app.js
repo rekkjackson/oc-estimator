@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30h';
+const APP_VERSION = '2026.11.30i';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -100,6 +100,10 @@ const calMap = () => { if (!CAL || !job || job.settings.useCal === false) return
 const opts = a => ({ level: job.settings.level, hourly: job.settings.hourly, f: a.f, cal: calMap() });
 const TOT = (j, force) => {
   const t = E.jobTotals(j, PIDX, force, j === job ? calMap() : (CAL && j.settings.useCal !== false ? Object.fromEntries(Object.entries(CAL.factors).map(([k, v]) => [k, v.f])) : null));
+  if (j.areas && E) {
+    const lg = logistics(j, force); t.logi = lg; t.logiSum = lg.reduce((x, y) => x + y.sell, 0);
+    if (t.logiSum) { t.sub += t.logiSum; t.cost += lg.reduce((x, y) => x + y.cost, 0); t.top = (j.settings.minOn !== false && t.sub > 0 && t.sub < M.job_min) ? M.job_min - t.sub : 0; t.pre = t.sub + t.top; t.gst = t.pre * M.gst; t.total = t.pre + t.gst; }
+  }
   t.list = t.pre;
   return t;
 };
@@ -272,7 +276,15 @@ function vSite() {
   ${job.areas.length ? t.areas.map(({ a, total }) => `<div class="it"><div class="n"><b>${esc(a.name)}</b><div class="mut">${a.items.length} items · ${a.photos.length} photos${factorTags(a.f)}</div></div><div class="p money">${money(total)}</div><button class="s" data-act="openArea" data-id="${a.id}">Open</button></div>`).join('') : '<div class="mut">No areas yet. Add the first area you walk.</div>'}
   <h3>Add area</h3><div class="chips">${AREA_PRESETS.map(n => `<button class="chip" data-act="addArea" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>
   <div class="row"><label>Or name it<input id="newArea" placeholder="e.g. Pool side"></label><div style="align-self:end;margin-bottom:10px"><button class="o w" data-act="addAreaNamed">Add area</button></div></div></div>
+  ${logiCard(t)}
   ${totalsCard(t)}`;
+}
+function logiCard(t) {
+  const lg = t.logi || [];
+  return `<div class="card"><h2>Delivery and disposal</h2><div class="mut sm">Worked out from the options picked. Rates from the master, passed through at cost.</div>
+  <label style="margin-top:8px">Supplier delivery zone</label><div class="seg">${[1, 2, 3].map(z => `<button class="${+(job.settings.zone || 1) === z ? 'on' : ''}" data-act="set" data-k="zone" data-v="${z}">Zone ${z}${z === 3 ? ' (hourly)' : ''}</button>`).join('')}</div>
+  <table class="tbl" style="margin-top:8px"><tbody>${lg.map(x => `<tr><td><input type="checkbox" data-lgon="${x.key}" ${x.on ? 'checked' : ''}></td><td>${esc(x.label)}<div class="mut sm">${esc(x.why)} · ${money(x.unitPrice)}/${esc(x.unit)}</div></td><td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-lgq="${x.key}" value="${x.auto ? '' : esc(x.q)}" placeholder="${esc(num(x.q, 2))}"></td><td class="num">${x.on ? money(x.sell) : ''}</td></tr>`).join('')}</tbody></table>
+  <div class="kv b"><span>Delivery and disposal</span><span class="money">${money(t.logiSum || 0)}</span></div></div>`;
 }
 function factorTags(f) { const out = []; for (const k in f) if (M.factors[k][f[k]] !== 1) out.push(`<span class="tag w">${esc(f[k])}</span>`); return out.length ? ' · ' + out.join('') : ''; }
 function totalsCard(t) {
@@ -307,7 +319,7 @@ function vArea() {
     <div class="photos" id="ph">${a.photos.map(id => `<div><img data-photo="${esc(id)}" alt="Site photo" data-act="markup" data-id="${esc(id)}" style="cursor:pointer"><button class="d" data-act="delPhoto" data-id="${esc(id)}" aria-label="Remove photo">×</button>${(a.hidePhotos || []).includes(id) ? '<span class="tag w" style="position:absolute;left:4px;bottom:4px">hidden</span>' : ''}</div>`).join('')}</div>
     <div class="mut sm">Tap a photo to mark it up or hide it from the client view.</div>
     <div class="bar"><span class="btn file">Take or add photos<input type="file" accept="image/*" capture="environment" multiple id="photoIn"></span></div>
-    <div class="mut sm">Uploaded to the client's property in Homeworks when you send.</div></div>
+    <div class="mut sm">Saved on this tablet and in the job file. Add them to the property in the Homeworks app.</div></div>
   <div class="card"><label>Area notes (internal)<textarea data-bind-area="notes">${esc(a.notes || '')}</textarea></label>
     <div class="bar"><button class="s o" data-act="renameArea">Rename</button><button class="s d" data-act="delArea">Delete area</button></div></div>`;
 }
@@ -365,7 +377,9 @@ function partHtml(it, p) {
       <td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-sq="${p.sid}|${esc(sl.slot)}" value="${esc(st.q ?? '')}" placeholder="${row ? esc(num(row.q, 2)) : ''}" ${st.on ? '' : 'disabled'}><div class="mut sm">${row ? 'order ' + esc(num(row.ord, 2)) + ' ' + esc(row.unit) : esc(mt.unit || '')}</div></td>
       <td class="num">${row ? (row.flag ? '<span class="tag w">no price</span>' : money(row.sell)) : ''}</td></tr>`;
   }).join('')}</tbody></table>` : '';
-  return `<div class="card"><h2>${esc(s.name)} <span class="mut money">${money(p.sell)}</span></h2>${p.cal ? `<div class="ok sm">Calibrated ×${num(p.cal, 2)} from ${CAL.factors[p.sid] ? CAL.factors[p.sid].n : '?'} real jobs</div>` : ''}${tasksHtml}${slotsHtml}</div>`;
+  const rec = s.record || [], chk = (it.chk = it.chk || {})[p.sid] || [];
+  const recHtml = rec.length ? `<h3>Record on site</h3><div class="chips">${rec.map((x, i) => `<button class="chip ${chk.includes(i) ? 'on' : ''}" data-act="chk" data-sid="${p.sid}" data-i="${i}">${chk.includes(i) ? '✓ ' : ''}${esc(x)}</button>`).join('')}</div>` : '';
+  return `<div class="card"><h2>${esc(s.name)} <span class="mut money">${money(p.sell)}</span></h2>${recHtml}${p.cal ? `<div class="ok sm">Calibrated ×${num(p.cal, 2)} from ${CAL.factors[p.sid] ? CAL.factors[p.sid].n : '?'} real jobs</div>` : ''}${tasksHtml}${slotsHtml}</div>`;
 }
 
 // ---------- planting ----------
@@ -587,6 +601,7 @@ function vPresent() {
   ${blocks}
   ${fixed.length ? `<h2 class="cv-area">Included in every option</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${s.lead ? ' — ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
   ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Assessment visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
+  ${tC.logiSum ? `<div class="cv-item"><div class="body"><b>Delivery and disposal included</b><div class="mut">${esc((tC.logi || []).filter(x => x.on && x.sell).map(x => x.label).join(' · '))}</div></div></div>` : ''}
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
   ${g.length ? `<h2 class="cv-area">Our guarantee</h2><div class="cv-item"><div class="body"><ul>${g.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}
   <div class="cv-item"><div class="body sm mut">Estimate valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}. Your official estimate arrives from Outside Concepts through Homeworks for review and acceptance. Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca</div></div>
@@ -639,12 +654,19 @@ function buildPayload() {
         if (mm) nl.push('  measurements: ' + mm);
         nl.push(`  total ${money(r.sell)} · ${num(r.ph, 2)} h${r.flags.length ? ' · CHECK: ' + r.flags.join('; ') : ''}`);
         if (it.note) nl.push('  note: ' + it.note);
+        const ck = Object.entries(it.chk || {}).flatMap(([sid, l]) => { const s2 = E.S[sid]; return s2 ? l.map(i => s2.record[i]).filter(Boolean) : []; });
+        if (ck.length && (t === ch || t === 'X')) nl.push('  recorded on site: ' + ck.join('; '));
         notes.push(nl.join('\n'));
       });
     });
     const fx = Object.entries(a.f).filter(([k, v]) => M.factors[k][v] !== 1).map(([k, v]) => `${k} ${v} ×${M.factors[k][v]}`).join(', ');
     if (fx || a.notes) notes.push(`[${a.name}] site: ${fx || 'standard'}${a.notes ? ' · ' + a.notes : ''}`);
   });
+  const lgOn = (tot.logi || []).filter(x => x.on && x.sell > 0);
+  if (lgOn.length) {
+    lines.push({ itemId: null, name: 'Delivery and disposal', description: 'Material delivery, fuel surcharges and dump fees for the selected options: ' + lgOn.map(x => x.label).join('; ') + '.', price: +tot.logiSum.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
+    notes.push('[Delivery and disposal] (for the selected options; recheck if the client switches options)\n' + lgOn.map(x => `  ${x.id} ${x.label}: ${num(x.q, 2)} ${x.unit} × ${money(x.unitPrice)} = ${money(x.sell)} · ${x.why}`).join('\n'));
+  }
   if (tot.top > 0) lines.push({ itemId: null, name: 'Job minimum', description: 'Minimum charge for a visit.', price: +tot.top.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   const cf = confidence(job);
   const head = [`Outside Concepts estimator ${APP_VERSION} · data ${M.version} · L${job.settings.level} · crew ${job.settings.crew} · hourly pricing: ${job.settings.hourly}`,
@@ -774,6 +796,41 @@ async function mkSave() {
   await DB.put('photos', rec); photoCache[rec.id] = rec.dataUrl;
   const A = area(), hide = $('#mkHide') && $('#mkHide').checked; A.hidePhotos = (A.hidePhotos || []).filter(x => x !== rec.id); if (hide) A.hidePhotos.push(rec.id); save();
   MK = null; sheet = null; render(); toast('Photo saved');
+}
+
+
+// ---------- delivery and disposal (job level, from the chosen options) ----------
+const ORGANIC = ['mulch', 'soil'], AGG = ['aggregate', 'stone', 'bedding', 'drainstone'], HARD = ['pavers', 'slabUnits', 'wall', 'edgingBlock', 'border', 'wallCaps'];
+function mPrice(id) { const m = E.MAT[id]; return m && m.landed != null ? m.landed * (1 + (m.markup || 0)) : 0; }
+function logistics(j, force) {
+  const zone = +(j.settings.zone || 1), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0;
+  j.areas.forEach(a => {
+    const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null };
+    a.items.forEach(it => {
+      const ts = E.itemTiers(it), t = force && ts.includes(force) ? force : E.chosenTier(it);
+      E.priceItem(it, t, o, PIDX).parts.forEach(p => {
+        (p.mats || []).forEach(m => { const b = (m.slot || '').split('.')[0]; if (m.unit === 'yd³') { if (ORGANIC.includes(b)) vol.org += m.ord || 0; else if (AGG.includes(b)) vol.agg += m.ord || 0; } if (HARD.includes(b) && (m.ord || 0) > 0) hard = true; if (m.id === 'GTN') plants += m.q || 0; });
+        (p.tasks || []).forEach(x => { if (x.id.startsWith('EXC-')) soilOut += x.q; if (x.id === 'SOD-REMOVE') soilOut += x.q * 2.5 / 324; if (x.id === 'PATIO-EXC') soilOut += x.q * ((+it.m.exc) || 7) / 324; if (x.id === 'PAVER-LIFT') debris += x.q * 3 / 324; });
+        if (p.sid === 474947) green += (+it.m.count || 0) * 0.5;
+      });
+    });
+  });
+  const out = [];
+  const truck = (key, label, V) => {
+    if (V < 1.5) return; const n = Math.ceil(V / 12), per = V / n, big = per > 6;
+    const id = zone === 1 ? (big ? 'BDEL-049' : 'BDEL-048') : zone === 2 ? (big ? 'BDEL-052' : 'BDEL-051') : (big ? 'BDEL-055' : 'BDEL-054');
+    const fuel = big ? 'FUEL-058' : 'FUEL-057', q = zone === 3 ? n * 1.5 : n;
+    out.push({ key, id, label: `${label} delivery`, q, unit: zone === 3 ? 'h' : 'trip', why: `${num(V, 2)} yd³ ordered` });
+    out.push({ key: key + 'f', id: fuel, label: `${label} fuel surcharge`, q, unit: zone === 3 ? 'h' : 'trip', why: 'per delivery' });
+  };
+  truck('org', 'Soil and mulch', vol.org); truck('agg', 'Gravel and sand', vol.agg);
+  if (hard) out.push({ key: 'pal', id: 'DEL-011', label: 'Pallet / hardscape delivery', q: 1, unit: 'delivery', why: 'pavers, slabs or block ordered' });
+  if (plants >= 15) out.push({ key: 'nur', id: 'DEL-010', label: 'Nursery delivery', q: 1, unit: 'delivery', why: `${plants} plants` });
+  if (soilOut >= 0.5) out.push({ key: 'soil', id: 'DSP-002', label: 'Dump fee: soil, fill and sod', q: Math.ceil(soilOut * 1.25 * 2) / 2, unit: 'yd³', why: `${num(soilOut, 1)} yd³ dug out, +25% swell` });
+  if (debris >= 0.25) out.push({ key: 'conc', id: 'DSP-003', label: 'Dump fee: concrete and paver debris', q: Math.ceil(debris * 2) / 2, unit: 'yd³', why: 'lifted paving' });
+  out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? 'shrub removal' : 'enter loads if hauling', manual: !green });
+  const ov = j.logi || {};
+  return out.map(x => { const o2 = ov[x.key] || {}; const q = o2.q != null && o2.q !== '' ? +o2.q : x.q; const on = o2.on != null ? o2.on : (!x.manual && q > 0); const unit = mPrice(x.id); return Object.assign(x, { q, on, auto: o2.q == null || o2.q === '', sell: on ? q * unit : 0, unitPrice: unit, cost: on ? q * ((E.MAT[x.id] || {}).landed || 0) : 0 }); });
 }
 
 // ---------- measuring: shape calculator and satellite map ----------
@@ -913,6 +970,7 @@ document.addEventListener('click', async e => {
     case 'mkUndo': MK.shapes.pop(); MK.draw(); break;
     case 'mkRevert': MK.shapes = []; MK.draw(); break;
     case 'mkSave': await mkSave(); break;
+    case 'chk': { const c = (it.chk = it.chk || {}); const l = c[d.sid] = c[d.sid] || []; const i = +d.i; const k = l.indexOf(i); k < 0 ? l.push(i) : l.splice(k, 1); save(); rerenderKeepScroll(); break; }
     case 'measure': sheet = { type: 'measure' }; renderSheet(); break;
     case 'shAdd': (it.shapes = it.shapes || []).push({ t: d.t, v: [] }); save(); renderSheet(); break;
     case 'shDel': it.shapes.splice(+d.i, 1); save(); renderSheet(); break;
@@ -974,7 +1032,7 @@ document.addEventListener('click', async e => {
     }
     case 'copyNotes': try { await navigator.clipboard.writeText(buildPayload().internalNotes); toast('Internal notes copied'); } catch (err) { toast('Copy blocked'); } break;
     // settings
-    case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew') v = +v; if (d.k === 'minOn' || d.k === 'useCal') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
+    case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew' || d.k === 'zone') v = +v; if (d.k === 'minOn' || d.k === 'useCal') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
     case 'saveDefaults': ls.set('oce-defaults', Object.assign({}, job ? job.settings : {})); toast('Saved as defaults'); break;
     case 'refreshData': try { await loadData(true); toast('Price data updated: ' + M.version + ', built ' + M.built); } catch (err) { toast(err.code === 'pass' ? 'Passcode changed: unlock again' : 'No connection. Using the saved copy.'); if (err.code === 'pass') { await DB.del('kv', 'pass'); lockScreen('The passcode has changed. Enter the new one.'); return; } } render(); break;
   }
@@ -1000,6 +1058,8 @@ document.addEventListener('change', async e => {
     for (const f of t.files) { try { const dataUrl = await resizeImage(f); const id = uid(); await DB.put('photos', { id, dataUrl, job: job.id, area: A.id }); A.photos.push(id); photoCache[id] = dataUrl; n++; } catch (err) { } }
     save(); toast(`${n} photo${n === 1 ? '' : 's'} added`); rerenderKeepScroll(); return;
   }
+  if (t.dataset.lgon) { job.logi = job.logi || {}; job.logi[t.dataset.lgon] = Object.assign(job.logi[t.dataset.lgon] || {}, { on: t.checked }); save(); rerenderKeepScroll(); return; }
+  if (t.dataset.lgq) { job.logi = job.logi || {}; job.logi[t.dataset.lgq] = Object.assign(job.logi[t.dataset.lgq] || {}, { q: t.value === '' ? null : t.value }); if (t.value !== '' && +t.value > 0) job.logi[t.dataset.lgq].on = true; save(); rerenderKeepScroll(); return; }
   if (t.dataset.task) { const [sid, tid] = t.dataset.task.split('|'); const c = it.cfg[sid] = it.cfg[sid] || { tasks: {}, slots: {} }; c.tasks = c.tasks || {}; c.tasks[tid] = Object.assign(c.tasks[tid] || {}, { on: t.checked }); save(); rerenderKeepScroll(); return; }
   if (t.dataset.slot) { const [sid, sl] = t.dataset.slot.split('|'); const c = it.cfg[sid] = it.cfg[sid] || { tasks: {}, slots: {} }; c.slots = c.slots || {}; c.slots[sl] = Object.assign(c.slots[sl] || {}, { on: t.checked }); save(); rerenderKeepScroll(); return; }
   if (t.dataset.smid) { const [sid, sl] = t.dataset.smid.split('|'); const c = it.cfg[sid] = it.cfg[sid] || { tasks: {}, slots: {} }; c.slots = c.slots || {}; c.slots[sl] = Object.assign(c.slots[sl] || {}, { mid: t.value }); save(); rerenderKeepScroll(); return; }
