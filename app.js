@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01l';
+const APP_VERSION = '2026.12.01m';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -122,7 +122,14 @@ const TOT = (j, force) => {
 // exactly which labour rates and material prices are holding it down, so each one can be checked or confirmed.
 const UNSURE = /ALLOWANCE|BALLPARK|PROXY|BOOK RATE|PUBLIC LIST|REFERENCE|QUOTE REQUIRED/i;
 function matSource(st) { st = st || ''; return /QUOTE REQUIRED/i.test(st) ? 'No price source: quote needed' : /BALLPARK|PROXY|REFERENCE/i.test(st) ? 'Web estimate' : /PUBLIC LIST|PUBLISHED/i.test(st) ? 'Published list price' : /BOOK RATE/i.test(st) ? 'Book rate' : 'Company allowance'; }
+// cached per job version: the report is used by several parts of one screen
+let CONF_MEMO = { k: null, v: null };
 function confidence(j) {
+  const k = j.id + '|' + j.updated + '|' + (localStorage.getItem('oce-pricebook') || '') + '|' + (j === job ? JSON.stringify(calMap() || {}) : '');
+  if (CONF_MEMO.k === k) return CONF_MEMO.v;
+  const v = confidence0(j); CONF_MEMO = { k, v }; return v;
+}
+function confidence0(j) {
   const optsJ = a => ({ level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null, mp: mpFor(j) });
   const ok = (j.tok || {}), mpJ = mpFor(j);
   let w = 0, h = 0, prov = 0, wFix = 0;
