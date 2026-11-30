@@ -183,3 +183,19 @@ blockquote.rev{margin:10px 0;padding:10px 14px;border-left:4px solid var(--brand
 @media print{.choices .chip:not(.on){display:none}}
 
 ul.feat.key{padding-left:0;list-style:none;margin:0 0 4px}ul.feat.key li{padding-left:22px;position:relative;font-weight:500}ul.feat.key li::before{content:'';position:absolute;left:2px;top:.45em;width:11px;height:6px;border-left:2px solid var(--brand);border-bottom:2px solid var(--brand);transform:rotate(-45deg)}
+
+.issues{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.issue{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;width:100%;background:#fff6f3;border:1.5px solid #e0573a;border-radius:10px;padding:10px 12px;color:var(--ink);font:inherit;cursor:pointer;min-height:56px}
+.issue .why{color:#b3361d;font-weight:600}
+.issue .go{flex:none;background:#e0573a;color:#fff;border-radius:8px;padding:8px 14px;font-weight:600}
+.issue.info{background:#f6f7f5;border-color:#c9cec8}.issue.info .why{color:var(--ink);font-weight:400}.issue.info .go{background:#fff;color:var(--ink);border:1px solid #c9cec8}
+.flag.big{font-size:16px;font-weight:600}
+.needcard{border:2px solid #e0573a}
+input.need{border:2px solid #e0573a!important;background:#fff6f3;animation:needpulse 1.6s ease-in-out 2}
+label.needl{color:#b3361d;font-weight:600}.req{display:inline-block;background:#e0573a;color:#fff;border-radius:4px;font-size:11px;padding:1px 6px;margin-left:4px;vertical-align:middle}
+@keyframes needpulse{50%{box-shadow:0 0 0 4px rgba(224,87,58,.25)}}
+@media (prefers-reduced-motion:reduce){input.need{animation:none}}
+.ok-banner{background:#e8f5e6;border:1.5px solid var(--brand);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:600;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tag.miss{background:#e0573a;color:#fff}
+#nav button{position:relative}.nbadge{position:absolute;top:4px;right:calc(50% - 22px);background:#e0573a;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:11px;line-height:18px;font-weight:700;padding:0 4px}
+details.notes{margin-top:8px}

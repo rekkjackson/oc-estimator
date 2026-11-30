@@ -120,7 +120,7 @@
     // opts: {level, f (factors), mode: 'fixed'|'assess'|'custom'|'tm', hourly: 'task'|'flat'}
     function priceService(sid, item, opts) {
       const s = S[sid];
-      const o = { sid, name: s ? s.name : '(missing ' + sid + ')', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], mode: 'fixed' };
+      const o = { sid, name: s ? s.name : '(missing ' + sid + ')', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], need: [], mode: 'fixed' };
       if (!s) { o.flags.push('Service not in data'); return o; }
       const cfg = (item.cfg && item.cfg[sid]) || {};
       const m = item.m || {};
@@ -190,6 +190,10 @@
           if (!on) return;
           anyOn = true;
           const q = taskQty(tid, s, cfg, m, o.mats);
+          if (!(q > 0) && !(st.q != null && st.q !== '')) {
+            const nk = t.unit === 'sq ft' ? ((tid === 'COMPACT-LIFT' && WALLS.includes(s.id)) ? ['len'] : ['area']) : t.unit === 'lin ft' ? ['len'] : t.unit === 'sq face ft' ? ['len', 'height'] : (t.unit === 'yd³' && tid.startsWith('EXC-')) ? [WALLS.includes(s.id) ? 'len' : 'area'] : [];
+            nk.filter(k => !(+m[k] > 0)).forEach(k => { if (!o.need.includes(k)) o.need.push(k); });
+          }
           const fx = taskFactor(tid, f) * (((item.tf || {})[sid] || {})[tid] || 1) * ((item.qf || {})[sid] || 1);
           const h = bh(t, level) * q * fx;
           const rate = mode === 'custom' ? M.custom_rate : (opts.hourly === 'flat' ? (M.rates.Standard) : t.rate);
@@ -208,6 +212,7 @@
         else if (opts.hourly === 'matrix' && mode !== 'custom') o.lab = hrs > 0 ? matrix(s, hrs).sell : 0;
         else o.lab = hrs > 0 ? Math.max(mode === 'custom' ? 0 : (s.min || 0), val) : 0;
         if (hrs <= 0 && anyOn) o.flags.push('No labour: check measurements');
+        else if (o.need.length && !cfg.manualHours) o.flags.push('Measurement missing');
       }
       o.sell = o.lab + o.mat;
       o.cost = o.ph * M.plan_cost + matCost;
@@ -282,9 +287,10 @@
     }
 
     // ---- job totals for a tier selection ('chosen' or a forced tier F/S/P) ----
+    const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size/;
     function jobTotals(job, P, force, cal) {
       const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal };
-      let sub = 0, cost = 0, ph = 0, tm = 0, flags = [];
+      let sub = 0, cost = 0, ph = 0, tm = 0, flags = [], issues = [];
       const areas = job.areas.map(a => {
         const opts = Object.assign({ f: a.f }, opts0);
         let at = 0;
@@ -294,6 +300,9 @@
           const r = priceItem(it, t, opts, P);
           at += r.sell; cost += r.cost; ph += r.ph; if (r.tm) tm += r.sell;
           r.flags.forEach(x => flags.push(it.title ? it.title + ': ' + x : x));
+          r.flags.forEach(x => issues.push({ aid: a.id, iid: it.id, t, msg: x }));
+          // blocking problems on the other options show in the proposal too
+          ts.filter(x => x !== t).forEach(x => { const q = priceItem(it, x, opts, P); q.flags.filter(f => BLOCK.test(f)).forEach(f => { if (!issues.some(i => i.iid === it.id && i.msg === f)) issues.push({ aid: a.id, iid: it.id, t: x, msg: f }); }); });
           return { it, r };
         });
         sub += at;
@@ -302,7 +311,7 @@
       const top = (job.settings.minOn !== false && sub > 0 && sub < M.job_min) ? M.job_min - sub : 0;
       const pre = sub + top, gst = pre * M.gst;
       return { areas, sub, top, pre, gst, total: pre + gst, cost, margin: pre - cost, mpct: pre ? (pre - cost) / pre : 0, ph,
-        crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags };
+        crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
     return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, matrix, priceService, priceItem, pricePlanting, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
