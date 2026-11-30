@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.11.30l';
+const APP_VERSION = '2026.11.30n';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -93,7 +93,7 @@ function tierWhat(it, t) {
   if (it.kind === 'family' && it.fam === 'lawnreno') return sids.map(s => E.S[s].name.replace('Lawn ', '').replace(' & Thickening', '')).join(', ');
   const s = E.S[sids[0]]; if (!s) return '';
   if (s.kind === 'assess') return it.mode === 'custom' ? 'Custom design and materials' : 'Custom build, priced after assessment';
-  let n = s.name; if (n.includes('|')) n = n.split('|')[1].trim(); else if (fam && n.startsWith(fam)) n = n.slice(fam.length).trim();
+  let n = s.name; if (n.includes('|')) { const [a0, b0] = n.split('|').map(x => x.trim()); n = ['Foundation', 'Signature', 'Premier'].includes(b0) ? (a0 === fam ? b0 + ' level' : a0) : b0; } else if (fam && n.startsWith(fam)) n = n.slice(fam.length).trim();
   return n;
 }
 const calMap = () => { if (!CAL || !job || job.settings.useCal === false) return null; const o = {}; for (const k in CAL.factors) o[k] = CAL.factors[k].f; return o; };
@@ -236,7 +236,7 @@ function fieldsFor(it) {
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   return `<h1>Estimates</h1>
-  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button></div>
+  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button></div>
   <div class="card">${list.length ? list.map(j => {
     const t = TOT(j);
     return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">exported</span>' : ''}</div></div>
@@ -545,7 +545,7 @@ function features(it, t, a) {
   r.parts.forEach(p => {
     const s = E.S[p.sid];
     if (p.mode === 'assess') { out.push('Design and pricing after an on-site assessment'); return; }
-    if (s && s.kind === 'unit') out.push(s.name.includes('|') ? s.name.split('|').map(x => x.trim()).join(': ') : s.name);
+    if (s && s.kind === 'unit' && r.parts.length > 1) out.push(s.name.includes('|') ? s.name.split('|').map(x => x.trim()).join(': ') : s.name);
     p.tasks.forEach(x => out.push(x.name)); p.mats.forEach(m => out.push(m.name));
     if (!p.tasks.length && !p.mats.length && s && s.kind !== 'unit') out.push(...(s.scope || []).slice(0, 1));
   });
@@ -571,6 +571,8 @@ function vPresent() {
   const anyTier = job.areas.some(a => a.items.some(it => E.itemTiers(it).length > 1));
   const picks = new Set(); job.areas.forEach(a => a.items.forEach(it => { if (E.itemTiers(it).length > 1) picks.add(E.chosenTier(it)); }));
   const allOn = picks.size === 1 ? [...picks][0] : null;
+  // an option whose item is "priced after assessment" can't read cheaper than the option below it: count that item at the highest priced option instead, and show "from"
+  const fromAdj = t => { let add = 0; job.areas.forEach(a => a.items.forEach(it => { const ts = E.itemTiers(it); if (!ts.includes(t)) return; const r = E.priceItem(it, t, opts(a), PIDX); if (!r.assess) return; const best = Math.max(0, ...ts.filter(x => x !== t).map(x => { const q = E.priceItem(it, x, opts(a), PIDX); return q.assess ? 0 : q.sell; })); add += Math.max(0, best - r.sell); })); return add * (1 + M.gst); };
   const hasAssess = t => job.areas.some(a => a.items.some(it => { const ts = E.itemTiers(it); if (!ts.includes(t) && ts.length > 1) return false; return E.priceItem(it, ts.includes(t) ? t : ts[0], opts(a), PIDX).assess; }));
   const today = new Date(), until = new Date(today.getTime() + M.valid_days * 864e5);
   const photos = job.areas.flatMap(a => a.photos.filter(id => !(a.hidePhotos || []).includes(id)).map(id => ({ id, a: a.name }))).slice(0, 8);
@@ -599,7 +601,7 @@ function vPresent() {
     <button class="s o noprint" data-act="print">Save as PDF</button></div>
   ${job.wants.text ? `<div class="cv-item"><div class="body"><div class="mut">What you asked for</div><div class="lead" style="margin:4px 0 0">“${esc(job.wants.text.trim())}”</div></div></div>` : ''}
   ${photos.length ? `<div class="cv-photos">${photos.map(p => `<figure><img data-photo="${esc(p.id)}" alt="${esc(p.a)}"><figcaption>${esc(p.a)}</figcaption></figure>`).join('')}</div>` : ''}
-  ${anyTier ? `<div class="tiers" style="margin:14px 0">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${money0(x.total)}${hasAssess(t) ? '<span class="sm" style="font-weight:400"> + custom work</span>' : ''}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our most popular finish', P: 'Custom and feature level' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
+  ${anyTier ? `<div class="tiers" style="margin:14px 0">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our most popular finish', P: 'Custom and feature level' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
    <div class="mut">Totals include GST. Tap an option to choose it for everything, or mix and match below. <b>+</b> marks what each step up adds.</div>` : ''}
   ${blocks}
   ${fixed.length ? `<h2 class="cv-area">Included in every option</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${r.recurring ? ' (per visit)' : ''}${s.lead ? ' — ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
@@ -962,6 +964,19 @@ document.addEventListener('click', async e => {
   switch (a) {
     case 'go': view = d.v; sheet = null; window.scrollTo(0, 0); render(); break;
     case 'newJob': job = blankJob(); jobs.push(job); await DB.put('jobs', job); ls.set('oce-current', job.id); view = 'client'; render(); break;
+    case 'demoJob': {
+      const j = blankJob(); j.client = { name: 'Demo Client', email: '', phone: '', cell: '' }; j.prop = { street: '123 Demo Road', city: 'Parksville', zip: '', notes: 'Demo estimate for testing.' };
+      j.wants = { text: 'Patchy lawn, want a patio out back, tidy up the beds and some colour by the front door. Deer come through.', tiles: ['Outdoor living', 'Better lawn', 'Colour'] };
+      const ar = (n) => ({ id: uid(), name: n, f: { condition: 'normal', ground: 'normal', slope: 'flat', wetness: 'dry', access: 'direct' }, photos: [], items: [], notes: '' });
+      const back = ar('Back yard'), front = ar('Front yard');
+      back.items.push({ id: uid(), kind: 'family', fam: 'patio', pick: 'S', mode: 'custom', m: { area: 200, len: 60 }, cfg: {}, extra: [{ t: 'custom', tier: 'P', name: 'Natural flagstone (demo price)', q: 210, unit: 'sq ft', cost: 12, markup: 0.25 }] });
+      back.items.push({ id: uid(), kind: 'family', fam: 'lawnreno', pick: 'S', m: { area: 2500 }, cfg: {} });
+      back.items.push({ id: uid(), kind: 'family', fam: 'edging', pick: 'S', m: { len: 80 }, cfg: {} });
+      front.items.push({ id: uid(), kind: 'family', fam: 'beds', pick: 'S', m: { area: 400, len: 90, hours: 6, depth: 3 }, cfg: {} });
+      const pl = { id: uid(), kind: 'planting', name: 'Front door planting', plants: [], q: { sun: 'P', deer: 'heavy', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: 'deer', bed: 120 }, pick: 'S', m: {} };
+      const r = buildPlan(pl, 4242); pl.plants = r.plants || []; pl.planSeed = 4242; front.items.push(pl);
+      j.areas = [back, front]; job = j; jobs.push(j); await DB.put('jobs', j); ls.set('oce-current', j.id); view = 'present'; window.scrollTo(0, 0); render(); toast('Demo estimate loaded: this is the client view'); break;
+    }
     case 'openJob': job = jobs.find(j => j.id === d.id); ls.set('oce-current', job.id); view = 'site'; render(); break;
     case 'dupJob': { const src = jobs.find(j => j.id === d.id); const c = JSON.parse(JSON.stringify(src)); c.id = uid(); c.created = c.updated = new Date().toISOString(); c.status = 'draft'; c.client.name = (c.client.name || 'Client') + ' (copy)'; c.areas.forEach(x => x.photos = []); jobs.push(c); await DB.put('jobs', c); toast('Copied without photos'); render(); break; }
     case 'delJob': if (!window.confirm('Delete this estimate from the tablet?')) return; for (const x of job.areas) for (const id of x.photos) await DB.del('photos', id).catch(() => { }); await DB.del('jobs', job.id); jobs = jobs.filter(j => j.id !== job.id); job = null; view = 'jobs'; render(); break;
