@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01r';
+const APP_VERSION = '2026.12.01s';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -910,25 +910,25 @@ function cardHtml(s) {
     + (s.lead ? `<p><strong>${esc(s.lead)}</strong></p>` : '')
     + ((s.scope || []).length ? `<h3>Service scope</h3><ul>${s.scope.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '');
 }
-const MEAS_TXT = { area: v => `${num(v, 0)} sq ft`, len: v => `${num(v, 0)} linear ft`, height: v => `${num(v, 1)} ft high`, depth: v => `${num(v, 1)} in deep`, exc: v => `excavated ${num(v, 1)} in`, zones: v => `${num(v, 0)} zone${+v === 1 ? '' : 's'}`, count: v => `quantity ${num(v, 0)}`, vol: v => `${num(v, 1)} yd³ to remove`, hours: v => `${num(v, 1)} person-hours allowed` };
+// client-facing: only the size that defines what is priced; depths, quantities and hours stay internal
+const MEAS_TXT = { area: v => `${num(v, 0)} sq ft`, len: v => `${num(v, 0)} linear ft`, zones: v => `${num(v, 0)} zone${+v === 1 ? '' : 's'}` };
 function measureText(it) { return Object.entries(it.m || {}).filter(([k, v]) => MEAS_TXT[k] && v !== '' && v != null && +v > 0).map(([k, v]) => MEAS_TXT[k](+v)).join(', '); }
 const li = x => `<li>${x}</li>`;
 // "Your estimate": what this line covers on this property, filled from the site walk
-function estRows(a, it, t, p, r) {
-  const rows = [];
+function estRows(a, it, t, parts, r) {
+  const rows = [], P = parts || [];
   if (a && a.name) rows.push(`<strong>Area:</strong> ${esc(a.name)}`);
   const mt = measureText(it); if (mt) rows.push(`<strong>Measured:</strong> ${esc(mt)}`);
   if (it.kind === 'planting') { const pb = plantBullets(it, t); if (pb.length) rows.push(`<strong>Plants:</strong> ${esc(pb.join('; '))}`); }
-  if (p) {
-    if (OCC.groups(p.sid).length || OCC.FIXED[p.sid]) { const sel = OCC.summary(it, t, p.sid); if (sel.length) rows.push(`<strong>Your selections:</strong> ${esc(sel.join('; '))}`); }
-    if (p.mode === 'assess') rows.push('Price confirmed after an on-site assessment ($45 assessment visit).');
-    else {
-      const inc = [...new Set(p.tasks.map(x => plainTask(x.id, x.name)))]; if (inc.length) rows.push(`<strong>Includes:</strong> ${esc(inc.join('; '))}`);
-      const mats = p.mats.filter(m => CLIENT_MAT.has(String(m.slot || '').split('.')[0]) || m.slot === 'extra' || m.slot === 'custom').map(m => m.name + (m.ord ? ` (${num(m.ord, m.ord % 1 ? 1 : 0)} ${m.unit})` : ''));
-      if (mats.length) rows.push(`<strong>Materials:</strong> ${esc([...new Set(mats)].join('; '))}`);
-    }
-    if (p.mode === 'tm') rows.push('Time and materials: this line is an estimate. We confirm with you before going over it.');
-  }
+  if (P.length > 1) rows.push(`<strong>Services:</strong> ${esc([...new Set(P.map(p => { const s = E.S[p.sid]; return s ? s.name.split('|')[0].trim() : ''; }).filter(Boolean))].join('; '))}`);
+  const sel = [...new Set(P.flatMap(p => OCC.groups(p.sid).length || OCC.FIXED[p.sid] ? OCC.summary(it, t, p.sid) : []))];
+  if (sel.length) rows.push(`<strong>Your selections:</strong> ${esc(sel.join('; '))}`);
+  const live = P.filter(p => p.mode !== 'assess');
+  const inc = [...new Set(live.flatMap(p => p.tasks.map(x => plainTask(x.id, x.name))))]; if (inc.length) rows.push(`<strong>Includes:</strong> ${esc(inc.join('; '))}`);
+  const mats = [...new Set(live.flatMap(p => p.mats.filter(m => CLIENT_MAT.has(String(m.slot || '').split('.')[0]) || m.slot === 'extra' || m.slot === 'custom').map(m => m.name)))];
+  if (mats.length) rows.push(`<strong>Materials:</strong> ${esc(mats.join('; '))}`);
+  if (P.some(p => p.mode === 'assess')) rows.push(P.length > 1 ? 'Part of this service is priced after an on-site assessment ($45 assessment visit).' : 'Price confirmed after an on-site assessment ($45 assessment visit).');
+  if (P.some(p => p.mode === 'tm')) rows.push('Time and materials: this line is an estimate. We confirm with you before going over it.');
   if (r && r.recurring) rows.push(`<strong>Visits:</strong> price is per visit${r.visits > 1 ? `, ${r.visits} visits` : ''}.`);
   return rows;
 }
@@ -947,6 +947,8 @@ function partNote(p) {
     k: p.tasks.map(x => `Task ${x.id}: ${num(x.q, 2)} ${x.unit} → ${num(x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`)
       .concat(p.mats.map(m => `Material ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`)) };
 }
+const NEXT_UP = { F: 'S', S: 'P' };
+let CBN = null; const CARD_BY_NAME = () => (CBN && CBN.src === E.S) ? CBN.map : (CBN = { src: E.S, map: Object.fromEntries(Object.entries(E.S).map(([sid, s]) => [String(s.name || '').toLowerCase(), +sid])) }).map;
 // estimate title built from the work on it; used until the user types their own
 function autoTitle(j) { return [...new Set(j.areas.flatMap(a => a.items.map(itemTitle)))].slice(0, 3).join(' | '); }
 function buildPayload() {
@@ -959,19 +961,25 @@ function buildPayload() {
     a.items.forEach(it => {
       const ts = E.itemTiers(it), ch = E.chosenTier(it), title = itemTitle(it);
       const offs = []; let cur = null;
+      const chSell = ch && ch !== 'X' ? E.priceItem(it, ch, o, PIDX).sell : 0;
       ts.forEach(t => {
         const r = E.priceItem(it, t, o, PIDX);
         const tierLabel = t === 'X' ? '' : TN[t];
-        if (it.kind === 'planting') {
+        // to Homeworks: the chosen level plus the next level up as an optional line; internal notes still list every level
+        const sendIt = t === ch || t === 'X' || (t === NEXT_UP[ch] && r.sell > chSell + 0.5);
+        if (!sendIt) { /* internal notes only */ }
+        else if (it.kind === 'planting') {
           const sid = 474944, S0 = E.S[sid];
           const est = estHtml(estRows(a, it, t, null, r));
           lines.push({ itemId: sid, name: `${title} | ${tierLabel}`, description: cardHtml(S0) + est, est, price: +r.sell.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: +r.ph.toFixed(2), include: t === ch, area: a.name, tier: t, sortOrder: sort++ });
+        } else if (r.parts.length > 1) {
+          // a multi-part service goes as one line: its own card if Homeworks has one for this level, otherwise its first part's card
+          const nm = `${title}${tierLabel ? ' | ' + tierLabel : ''}`, own = CARD_BY_NAME()[nm.toLowerCase()];
+          const sid = own || r.parts[0].sid, est = estHtml(estRows(a, it, t, r.parts, r));
+          lines.push({ itemId: sid, name: nm, card: !!own, description: cardHtml(E.S[sid]) + est, est, price: +r.parts.reduce((x, p) => x + p.sell, 0).toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +r.parts.reduce((x, p) => x + p.ph, 0).toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: r.parts.some(p => p.mode === 'assess'), sortOrder: sort++ });
         } else {
-          r.parts.forEach(p => {
-            const s = E.S[p.sid], multi = r.parts.length > 1;
-            const est = estHtml(estRows(a, it, t, p, r));
-            lines.push({ itemId: p.sid, name: multi ? `${title}${tierLabel ? ' | ' + tierLabel : ''}: ${s.name}` : (it.kind === 'family' ? `${title} | ${tierLabel}` : s.name), card: !multi, description: cardHtml(s) + est, est, price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
-          });
+          const p = r.parts[0], s = E.S[p.sid], est = estHtml(estRows(a, it, t, [p], r));
+          lines.push({ itemId: p.sid, name: it.kind === 'family' ? `${title} | ${tierLabel}` : s.name, card: true, description: cardHtml(s) + est, est, price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
         }
         if (t !== ch && t !== 'X') { offs.push(`${tierLabel} ${money(r.sell)} · ${num(r.ph, 1)} h`); return; }
         const b = { t: `${title}${tierLabel ? ' | ' + tierLabel : ''}`, sub: `selected · ${money(r.sell)} · ${num(r.ph, 2)} h${r.recurring ? ' · per visit' + (r.visits > 1 ? ', ' + r.visits + ' visits' : '') : ''}`, li: [] };
@@ -1011,7 +1019,7 @@ function buildPayload() {
   if (job.notes) sum.push('Job notes: ' + job.notes);
   const all = [{ h: 1, t: 'Estimator summary', li: sum }].concat(blocks, [{ t: 'Built with', sub: `Outside Concepts estimator ${APP_VERSION} · data ${M.version} · L${job.settings.level} · hourly pricing: ${job.settings.hourly}` }]);
   const anyTm = tot.tm > 0, anyAssess = lines.some(l => l.assess);
-  const terms = [`Estimate valid ${M.valid_days} days. Optional lines are the other Foundation, Signature and Premier options; switch one on to change your choice.`];
+  const terms = [`Estimate valid ${M.valid_days} days. Optional lines show the next level up for a service. To upgrade, switch the optional line on and the line above it off.`];
   if (anyAssess) terms.push('Lines marked for assessment carry a $45 assessment fee; the firm price follows the assessment.');
   if (anyTm) terms.push('Time and materials lines are estimates, not fixed prices. We will confirm with you before going over the estimate. A 50% deposit is required before time and materials work starts.');
   const obs = observations();
@@ -1112,7 +1120,8 @@ function vSettings() {
       <label>Relay address <span class="mut sm">(needed: Homeworks does not accept requests from web apps)</span><input data-hwrelay value="${esc(localStorage.getItem('oce-hw-relay') || '')}" placeholder="https://oc-relay.yourname.workers.dev" inputmode="url" autocapitalize="off" spellcheck="false"></label>
       <div class="bar"><button class="s" data-act="hwOn">Connect Homeworks</button></div>`}
     <div id="hwMsg" class="mut sm"></div>
-    <details style="margin-top:8px"><summary class="mut sm">Advanced</summary><label>API address<input data-hwgql value="${esc(localStorage.getItem('oce-hw-gql') || '')}" placeholder="${esc(self.OCHW ? OCHW.GQL() : '')}"></label><div class="mut sm">Leave empty for the standard address. Change only if Homeworks support gives you a different one.</div></details></div>`; })()}
+    <details style="margin-top:8px"><summary class="mut sm">Advanced</summary><label>API address<input data-hwgql value="${esc(localStorage.getItem('oce-hw-gql') || '')}" placeholder="${esc(self.OCHW ? OCHW.GQL() : '')}"></label><div class="mut sm">Leave empty for the standard address. Change only if Homeworks support gives you a different one.</div>
+      <div class="mut sm" style="margin-top:10px"><b>Screen fit</b>: ${(() => { const f = ls.get('oce-fit'); return f && f.items ? `last problem ${esc(new Date(f.at).toLocaleString('en-CA'))} on ${esc(f.view)} (screen ${f.w} px, zoom ${f.scale}, app ${esc(f.app)}): ${esc(f.items.join('; ') || 'page moved sideways')}` : 'no problems recorded on this tablet.'; })()}</div></details></div>`; })()}
   <div class="card"><h2>Proposal details</h2><div class="mut sm">Shown on every proposal. Leave a line blank to hide it. Use real details only.</div>
     <label>Company phone<input data-co="phone" value="${esc(CO().phone || '')}" placeholder="250-555-0123" inputmode="tel"></label>
     <label>Credentials<input data-co="cred" value="${esc(CO().cred || '')}" placeholder="e.g. Fully insured · WorkSafeBC registered · Locally owned since 20XX"></label>
@@ -1305,13 +1314,29 @@ function showUpdate() {
   $('#updGo').onclick = async () => applyUpdate(await navigator.serviceWorker.getRegistration());
 }
 // ================= RENDER =================
+// screen-fit check: records anything wider than the screen on this device, so a sideways shift can be traced
+let FIT_T = null;
+function fitCheckSoon() { clearTimeout(FIT_T); FIT_T = setTimeout(fitCheck, 1500); }
+function fitCheck() {
+  try {
+    const W = document.documentElement.clientWidth, vv = window.visualViewport, out = [];
+    const clipped = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowX)) return true; return false; };
+    for (const el of document.querySelectorAll('#main *, #sheet *, #toast, .updbar, header#top *')) {
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+      if ((r.right > W + 1 || r.left < -1) && !clipped(el)) out.push(`${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''} (${Math.round(r.left)} to ${Math.round(r.right)} px)`);
+      if (out.length >= 6) break;
+    }
+    const shifted = window.scrollX || (vv && Math.round(vv.offsetLeft) > 0 && vv.scale <= 1.01);
+    if (out.length || shifted) ls.set('oce-fit', { at: new Date().toISOString(), view, w: W, sw: document.documentElement.scrollWidth, scale: vv ? +vv.scale.toFixed(2) : 1, items: out, app: APP_VERSION });
+  } catch (e) { }
+}
 function render() {
   if (!M) return;
   if (!job && view !== 'jobs' && view !== 'settings') view = 'jobs';
   const V = { jobs: vJobs, client: vClient, site: vSite, area: vArea, item: vItem, present: vPresent, send: vSend, settings: vSettings, conf: vConf }[view] || vJobs;
   try { $('#main').innerHTML = V(); }
   catch (err) { console.error(err); $('#main').innerHTML = `<div class="card"><h2>Something went wrong on this screen</h2><div class="flag">${esc(err && err.message || err)}</div><div class="mut">Your estimate is saved. Go back and try again; if it repeats, send me a screenshot.</div><div class="bar"><button data-act="go" data-v="site">Back to site</button><button class="o" data-act="go" data-v="jobs">Estimates</button></div></div>`; }
-  nav(); updateHeader(); hydratePhotos();
+  nav(); updateHeader(); hydratePhotos(); fitCheckSoon();
   if (sheet) renderSheet(); else $('#sheet').hidden = true;
 }
 function renderSheet() {
