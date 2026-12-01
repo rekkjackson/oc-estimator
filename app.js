@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01n';
+const APP_VERSION = '2026.12.01o';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -902,6 +902,8 @@ function scopeText(s, p, extraBullets) {
   if (p && p.mode === 'tm') lines.push('Time and materials. This line is an estimate.');
   return lines.join('\n');
 }
+// estimate title built from the work on it; used until the user types their own
+function autoTitle(j) { return [...new Set(j.areas.flatMap(a => a.items.map(itemTitle)))].slice(0, 3).join(' | '); }
 function buildPayload() {
   const lines = [], notes = [], tot = TOT(job);
   let sort = 0;
@@ -925,7 +927,7 @@ function buildPayload() {
             const s = E.S[p.sid];
             const multi = r.parts.length > 1;
             lines.push({ itemId: p.sid, name: multi ? `${title}${tierLabel ? ' | ' + tierLabel : ''}: ${s.name}` : (it.kind === 'family' ? `${title} | ${tierLabel}` : s.name), description: scopeText(s, p) + (OCC.groups(p.sid).length ? '\nYour selections: ' + OCC.summary(it, t, p.sid).join('; ') + '.' : '') + (r.recurring ? '\nPrice per visit.' : ''), price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
-            if (OCC.groups(p.sid).length) nl.push('  selections: ' + OCC.summary(it, t, p.sid).join('; '));
+            if (OCC.groups(p.sid).length || OCC.FIXED[p.sid]) nl.push('  selections: ' + OCC.summary(it, t, p.sid).join('; '));
             nl.push(`  ${s.name} (${p.sid}) · ${p.mode}${p.cal ? ' · calibrated ×' + num(p.cal, 2) : ''}${p.unitQty ? ' · ' + num(p.unitQty, 2) + ' ' + s.unit : ''}${p.factor && p.factor !== 1 ? ' · factor ×' + num(p.factor, 2) : ''} · ${num(p.ph, 2)} h · labour ${money(p.lab)} · materials ${money(p.mat)}`);
             p.tasks.forEach(x => nl.push(`    task ${x.id} ${num(x.q, 2)} ${x.unit} → ${num(x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`));
             p.mats.forEach(m => nl.push(`    mat ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`));
@@ -963,7 +965,7 @@ function buildPayload() {
   const terms = [`Estimate valid ${M.valid_days} days. Optional lines are the other Foundation, Signature and Premier options; switch one on to change your choice.`];
   if (anyAssess) terms.push('Lines marked for assessment carry a $45 assessment fee; the firm price follows the assessment.');
   if (anyTm) terms.push('Time and materials lines are estimates, not fixed prices. We will confirm with you before going over the estimate. A 50% deposit is required before time and materials work starts.');
-  const titleAuto = [...new Set(job.areas.flatMap(a => a.items.map(itemTitle)))].slice(0, 3).join(' | ');
+  const titleAuto = autoTitle(job);
   return {
     title: job.title || titleAuto || 'Landscape estimate',
     notes: (job.wants.text ? 'Your request: ' + job.wants.text.trim() + '\n\n' : '') + (observations().length ? 'What we noticed on site:\n' + observations().map(o => '- ' + o).join('\n') + '\n\n' : '') + 'Prepared on site by Outside Concepts Landscaping.',
@@ -985,7 +987,8 @@ function vSend() {
     ${issuesHtml(t)}${(t.issues || []).some(x => !BLOCK.test(x.msg)) ? `<details class="notes"><summary class="mut sm">Notes (${(t.issues || []).filter(x => !BLOCK.test(x.msg)).length})</summary>${issuesHtml({ issues: t.issues.filter(x => !BLOCK.test(x.msg)) }, true)}</details>` : ''}</div>
   ${totalsCard(t)}</div>
   <div class="card"><h2>Send to Homeworks</h2>
-    <label>Estimate title<input data-bind="title" value="${esc(job.title)}" placeholder="${esc(pl.title)}"></label>
+    <label>Estimate title<input data-title value="${esc(job.title || autoTitle(job))}" placeholder="Landscape estimate"></label>
+    <div class="mut sm" id="titleNote">${job.title ? `Your own title. <button class="lnk" data-act="titleAuto">Use the suggested title</button> (${esc(autoTitle(job) || 'none yet')})` : 'Filled in from the work on this estimate and kept up to date. Type to change it.'}</div>
     <div class="mut">${pl.lines.length} lines (${pl.lines.filter(l => l.include).length} switched on) and ${nPhotos} photos. <b>Send to Homeworks</b> saves the job file and opens the Send page in Claude: tap <b>Load job file</b>, pick the newest file, then <b>Upload</b>.</div>
     <div class="bar"><button data-act="sendHW">Send to Homeworks</button><button class="o" data-act="share">Share job file</button><button class="o" data-act="download">Save job file</button></div>
     <div class="bar"><button class="s o" data-act="copyNotes">Copy internal notes</button></div></div>
@@ -1418,6 +1421,7 @@ document.addEventListener('click', async e => {
     case 'print': window.print(); break;
     case 'cvAll': job.areas.forEach(ar => ar.items.forEach(x => { if (E.itemTiers(x).includes(d.t)) x.pick = d.t; else if (E.itemTiers(x).length > 1) x.pick = E.itemTiers(x).slice(-1)[0]; })); save(); rerenderKeepScroll(); break;
     // send
+    case 'titleAuto': { job.title = ''; save(); rerenderKeepScroll(); break; }
     case 'drOpen': { if (!navigator.onLine) { toast('Needs signal'); break; } DR = null; sheet = { type: 'drafts' }; await drLoad(); break; }
     case 'drScope': { DR.scope = d.v; renderSheet(); break; }
     case 'drSel': { const shown = DR.list.filter(e => DR.scope === 'all' || e.app); DR.sel = new Set(d.v === 'none' ? [] : shown.filter(e => d.v === 'all' || e.age >= DR.days).map(e => e.id)); renderSheet(); break; }
@@ -1532,6 +1536,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('input', e => {
   const t = e.target, it = itemOf(), A = area();
   const numv = v => v === '' ? null : parseFloat(v);
+  if (t.dataset.title != null) { const v = t.value.trim(); job.title = !v || v === autoTitle(job) ? '' : t.value; save(); return; }
   if (t.dataset.bind) { setPath(job, t.dataset.bind, t.value); save(); if (t.dataset.live === 'cm' && !job.client.hwId) { const el = $('#cm'); if (el) el.innerHTML = custMatchHtml(); }
     if (t.dataset.live === 'sugg') { const el = $('#sugg'); if (el) { const v = $('#sgArea') && $('#sgArea').value; el.innerHTML = suggHtml(suggestions(), job.areas.map(a => `<option value="${esc(a.id)}" ${a.id === v ? 'selected' : ''}>${esc(a.name)}</option>`).join('') + '<option value="__new">New area…</option>'); } } return; }
   if (t.id === 'jobFind') { JOBQ = t.value; rerenderKeepScroll(); return; }

@@ -48,7 +48,7 @@
     474967: 'slabs', 474965: 'rock', 474972: 'slabs',
     474968: 'pavers', 474966: 'pavers', 474973: 'pavers', 474974: 'pavers',
     474804: 'stone',
-    474977: 'block', 474824: 'wallstone',
+    474824: 'wallstone',
     474950: 'border',
     474938: 'mulch', 474939: 'mulch', 474940: 'mulch', 474941: 'mulch', 474943: 'mulch',
     474952: 'rock', 474962: 'rock', 474963: 'rock', 474964: 'rock',
@@ -72,7 +72,9 @@
   }
   // chosen value for a tier, falling back to the first option
   function value(item, t, sid, gid) { const g = groups(sid).find(x => x.id === gid); const v = (((item.sel || {})[t] || {})[sid] || {})[gid]; return v || (g && g.options[0][0]); }
-  function summary(item, t, sid) { return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
-  const api = { SETS, BY, groups, swatch, value, summary };
+  // services built from one standard product: no options to pick, the product is still named
+  const FIXED = { 474977: 'Wall block: Allan Block AB Collection, Grey' };
+  function summary(item, t, sid) { if (FIXED[sid]) return [FIXED[sid]]; return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
+  const api = { SETS, BY, FIXED, groups, swatch, value, summary };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCC = api;
 })(typeof self !== 'undefined' ? self : this);
