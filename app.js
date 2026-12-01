@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01v';
+const APP_VERSION = '2026.12.01w';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -459,7 +459,7 @@ function vSite() {
 function logiCard(t) {
   const lg = t.logi || [];
   return `<div class="card"><h2>Delivery, disposal and travel</h2><div class="mut sm">Worked out from the options picked. Delivery and dump fees at cost, dump runs at the labour rate, travel from the master's community table.</div>
-  <label style="margin-top:8px">Supplier delivery zone</label><div class="seg">${[1, 2, 3].map(z => `<button class="${+(job.settings.zone || 1) === z ? 'on' : ''}" data-act="set" data-k="zone" data-v="${z}">Zone ${z}${z === 3 ? ' (hourly)' : ''}</button>`).join('')}</div>
+  <label style="margin-top:8px">Supplier delivery zone</label><div class="seg">${[1, 2, 3].map(z => `<button class="${zoneFor(job) === z ? 'on' : ''}" data-act="set" data-k="zone" data-v="${z}">Zone ${z}${z === 3 ? ' (hourly)' : ''}</button>`).join('')}</div>
   <table class="tbl" style="margin-top:8px"><tbody>${lg.map(x => `<tr><td><input type="checkbox" data-lgon="${x.key}" ${x.on ? 'checked' : ''}></td><td>${esc(x.label)}<div class="mut sm">${esc(x.why)} · ${money(x.unitPrice)}/${esc(x.unit)}</div></td><td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-lgq="${x.key}" value="${x.auto ? '' : esc(x.q)}" placeholder="${esc(num(x.q, 2))}"></td><td class="num">${x.on ? money(x.sell) : ''}</td></tr>`).join('')}</tbody></table>
   <div class="kv b"><span>Delivery, disposal and travel</span><span class="money">${money(t.logiSum || 0)}</span></div></div>`;
 }
@@ -922,6 +922,9 @@ function cardHtml(s) {
     + ((s.scope || []).length ? `<h3>Service scope</h3><ul>${s.scope.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '');
 }
 // client-facing: only the size that defines what is priced; depths, quantities and hours stay internal
+// Sharecost delivery zones by driving distance: Zone 1 to North Nanoose Bay, Zone 2 to Whiskey Creek (sharecost.ca/delivery/zones)
+const ZONE_BY_TOWN = { nanaimo: 1, lantzville: 1, 'nanoose bay': 1, nanoose: 1, fairwinds: 1, parksville: 2, 'qualicum beach': 2, qualicum: 2, errington: 2, coombs: 2, 'french creek': 2, 'bowser': 3, 'deep bay': 3 };
+function zoneFor(j) { if (!j) return 1; if (j.settings.zone) return +j.settings.zone; const c = (j.prop.city || '').trim().toLowerCase(); return ZONE_BY_TOWN[c] || 1; }
 const MEAS_TXT = { area: v => `${num(v, 0)} sq ft`, len: v => `${num(v, 0)} linear ft`, zones: v => `${num(v, 0)} zone${+v === 1 ? '' : 's'}` };
 function measureText(it) { return Object.entries(it.m || {}).filter(([k, v]) => MEAS_TXT[k] && v !== '' && v != null && +v > 0).map(([k, v]) => MEAS_TXT[k](+v)).join(', '); }
 const li = x => `<li>${x}</li>`;
@@ -1206,7 +1209,7 @@ async function mkSave() {
 const ORGANIC = ['mulch', 'soil'], AGG = ['aggregate', 'stone', 'bedding', 'drainstone'], HARD = ['pavers', 'slabUnits', 'wall', 'edgingBlock', 'border', 'wallCaps'];
 function mPrice(id) { const m = E.MAT[id]; return m && m.landed != null ? m.landed * (1 + (m.markup || 0)) : 0; }
 function logistics(j, force) {
-  const zone = +(j.settings.zone || 1), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0;
+  const zone = zoneFor(j), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0;
   j.areas.forEach(a => {
     const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null };
     a.items.forEach(it => {
