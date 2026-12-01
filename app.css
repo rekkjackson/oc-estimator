@@ -247,3 +247,5 @@ button.opt.on{border-color:var(--brand);background:#eef7ec;box-shadow:inset 4px 
 /* product photo under a client choice */
 .optimg{margin:8px 0 2px;max-width:360px}.optimg img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#fff}.optimg figcaption{font-size:13px;margin-top:4px}
 @media print{.optimg{max-width:220px;break-inside:avoid}}
+
+.card.gate{border:2px solid var(--warn,#c98a00);background:#fffaf0}
