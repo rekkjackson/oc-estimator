@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01o';
+const APP_VERSION = '2026.12.01p';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -1057,9 +1057,11 @@ function vSettings() {
   <div class="card"><h2>Homeworks customers</h2><div class="mut">${CUST ? `${CUST.list.length} customers, saved ${esc(new Date(CUST.saved).toLocaleString('en-CA'))}.` : 'No customer list on this tablet yet.'} Save the list from the Send page in Claude (button at the top), then load it here. Refresh it now and then for new customers.</div>
     <div class="bar"><span class="btn o file">Load customer list<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
   ${(() => { const h = self.OCHW ? OCHW.status() : {}; return `<div class="card"><h2>Homeworks connection</h2>
-    ${h.connected ? `<div><span class="tag">Connected</span> ${esc(h.company || '')}${h.user ? ' · ' + esc(h.user) : ''}</div><div class="mut sm">Send to Homeworks uploads straight from this tablet. ${h.rexp ? 'Stays signed in until ' + esc(new Date(h.rexp).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) + ', renewed each time you send.' : ''}</div>
+    ${h.connected ? `<div><span class="tag">Connected</span> ${esc(h.company || '')}${h.user ? ' · ' + esc(h.user) : ''}</div><div class="mut sm">Send to Homeworks uploads straight from this tablet${self.OCHW && OCHW.RELAY() ? ' through your relay' : ''}. ${h.rexp ? 'Stays signed in until ' + esc(new Date(h.rexp).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) + ', renewed each time you send.' : ''}</div>
       <div class="bar"><button class="s" data-act="drOpen">Clean up Homeworks drafts</button><button class="s o" data-act="hwTest">Check connection</button><button class="s o" data-act="hwOff">Disconnect</button></div>`
-    : `<div class="mut">Sign in to Homeworks once and Send to Homeworks uploads estimates straight from this tablet, without the Claude page. Needs a connection.</div><div class="bar"><button class="s" data-act="hwOn">Connect Homeworks</button></div>`}
+    : `<div class="mut">Sign in to Homeworks once and Send to Homeworks uploads estimates straight from this tablet, without the Claude page. Needs a connection.</div>
+      <label>Relay address <span class="mut sm">(needed: Homeworks does not accept requests from web apps)</span><input data-hwrelay value="${esc(localStorage.getItem('oce-hw-relay') || '')}" placeholder="https://oc-relay.yourname.workers.dev" inputmode="url" autocapitalize="off" spellcheck="false"></label>
+      <div class="bar"><button class="s" data-act="hwOn">Connect Homeworks</button></div>`}
     <div id="hwMsg" class="mut sm"></div>
     <details style="margin-top:8px"><summary class="mut sm">Advanced</summary><label>API address<input data-hwgql value="${esc(localStorage.getItem('oce-hw-gql') || '')}" placeholder="${esc(self.OCHW ? OCHW.GQL() : '')}"></label><div class="mut sm">Leave empty for the standard address. Change only if Homeworks support gives you a different one.</div></details></div>`; })()}
   <div class="card"><h2>Proposal details</h2><div class="mut sm">Shown on every proposal. Leave a line blank to hide it. Use real details only.</div>
@@ -1542,6 +1544,7 @@ document.addEventListener('input', e => {
   if (t.id === 'jobFind') { JOBQ = t.value; rerenderKeepScroll(); return; }
   if (t.dataset.dr) { const id = +t.dataset.dr; if (t.checked) DR.sel.add(id); else DR.sel.delete(id); renderSheet(); return; }
   if (t.dataset.jc) { if (t.checked) JC.sel.add(t.dataset.jc); else JC.sel.delete(t.dataset.jc); renderSheet(); return; }
+  if (t.dataset.hwrelay != null) { const v = t.value.trim(); if (v) localStorage.setItem('oce-hw-relay', v); else localStorage.removeItem('oce-hw-relay'); return; }
   if (t.dataset.hwgql != null) { const v = t.value.trim(); if (v) localStorage.setItem('oce-hw-gql', v); else localStorage.removeItem('oce-hw-gql'); return; }
   if (t.dataset.co) { const c = CO(); c[t.dataset.co] = t.value; ls.set('oce-company', c); return; }
   if (t.dataset.bindArea) { A[t.dataset.bindArea] = t.value; save(); return; }

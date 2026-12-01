@@ -8,7 +8,11 @@
   const st = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } };
   const put = o => localStorage.setItem(LS, JSON.stringify(Object.assign(st(), o)));
   const ISS = () => (localStorage.getItem('oce-hw-iss') || 'https://api.home.works').replace(/\/$/, '');
-  const GQL = () => localStorage.getItem('oce-hw-gql') || ISS() + '/graphql';
+  // Homeworks does not accept requests from web pages, so API calls can go through a relay that adds that permission.
+  // The sign-in page itself is always Homeworks' own (a normal page visit, no relay).
+  const RELAY = () => (localStorage.getItem('oce-hw-relay') || '').trim().replace(/\/$/, '');
+  const API = () => RELAY() || ISS();
+  const GQL = () => localStorage.getItem('oce-hw-gql') || API() + '/graphql';
   const REDIR = () => location.origin + location.pathname.replace(/[^/]*$/, '');
   const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const rand = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
@@ -20,14 +24,14 @@
     try { r = await fetch(url, init); }
     catch (e) {
       if (!navigator.onLine) throw new HWError('offline', 'No connection. Send when you have signal.', step);
-      throw new HWError('blocked', `Homeworks did not answer the ${step} step from this app (the browser blocked it or the address is wrong).`, step);
+      throw new HWError('blocked', RELAY() ? `The relay did not answer the ${step} step. Check the relay address in Settings.` : `Homeworks did not answer the ${step} step from this app: it does not accept requests from web pages. Set up the relay (Settings, Homeworks connection).`, step);
     }
     return r;
   }
 
   async function register() {
     const s = st(); if (s.client_id && s.redirect === REDIR() && s.iss === ISS()) return s.client_id;
-    const r = await call(ISS() + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+    const r = await call(API() + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       client_name: 'Outside Concepts Estimator', redirect_uris: [REDIR()], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }) }, 'registration');
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.client_id) throw new HWError('register', 'Homeworks refused the app registration: ' + (j.error_description || j.error || r.status), 'registration');
@@ -53,7 +57,7 @@
     const s = st();
     if (err) { clean(); put({ verifier: null, state: null }); return { ok: false, message: 'Homeworks sign-in was cancelled: ' + (u.searchParams.get('error_description') || err) }; }
     if (!s.state || state !== s.state) { clean(); return { ok: false, message: 'Sign-in did not match this tablet. Tap Connect Homeworks again.' }; }
-    const r = await call(ISS() + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    const r = await call(API() + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: REDIR(), client_id: s.client_id, code_verifier: s.verifier }) }, 'sign-in');
     const j = await r.json().catch(() => ({}));
     clean();
@@ -71,7 +75,7 @@
     const s = st();
     if (s.access && s.exp > Date.now()) return s.access;
     if (!s.refresh) throw new HWError('signin', 'Not connected to Homeworks. Connect it in Settings.', 'token');
-    const r = await call(ISS() + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: s.refresh, client_id: s.client_id }) }, 'refresh');
+    const r = await call(API() + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: s.refresh, client_id: s.client_id }) }, 'refresh');
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) { put({ access: null, refresh: null }); throw new HWError('signin', 'The Homeworks sign-in has expired. Connect again in Settings.', 'refresh'); }
     save(j); return j.access_token;
@@ -173,6 +177,6 @@
     return ids.length;
   }
 
-  const api = { connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
+  const api = { RELAY, API, connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);
