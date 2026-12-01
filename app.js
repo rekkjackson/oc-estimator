@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02i';
+const APP_VERSION = '2026.12.02j';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -152,8 +152,9 @@ function confidence0(j) {
         w += hrs * c; h += hrs; wd += hrs * LR * c; hd += hrs * LR;
         if (c0 < CONF_CHECKED && hrs > 0) { if (!checked) prov += hrs; labour.push({ key, name, hrs, c: c0, checked, q, unit, aid: a.id, iid: it.id, t, item: itemTitle(it), area: a.name }); }
       };
-      if (p.tasks && p.tasks.length) p.tasks.forEach(x => add(x.id, plainTask(x.id, x.name), x.h, (E.T[x.id] || {}).conf || 0.7, x.q, x.unit));
-      else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, s.conf != null ? s.conf : cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, qk ? +((it.m || {})[qk]) || 0 : 0, s.unit === 'linear ft' ? 'lin ft' : s.unit); }
+      const lift = c => Math.max(c, p.mode === 'tm' ? CONF_CHECKED : 0, s.conf || 0); // hourly billing: the client pays actual hours
+      if (p.tasks && p.tasks.length) p.tasks.forEach(x => add(x.id, plainTask(x.id, x.name), x.h, lift((E.T[x.id] || {}).conf || 0.7), x.q, x.unit));
+      else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, p.mode === 'tm' ? CONF_CHECKED : s.conf != null ? s.conf : cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, qk ? +((it.m || {})[qk]) || 0 : 0, s.unit === 'linear ft' ? 'lin ft' : s.unit); }
       (p.mats || []).forEach(m => { const mt = E.MAT[m.id]; if (!mt) return;
         if ((m.cost || 0) > 0 && !/INCLUDED/i.test(mt.status || '')) { const mc = matConf(mt, mpJ[m.id] != null); wd += m.cost * mc; hd += m.cost; }
         if (!(UNSURE.test(mt.status || '') || mt.landed == null)) return;
@@ -538,7 +539,7 @@ function vItem() {
     ${(it.extra || []).map((x, i) => `<div class="it"><div class="n">${esc(extraName(x))}<div class="mut">${esc(x.t === 'custom' ? 'Custom · cost ' + money(x.cost) + ' · markup ' + Math.round((x.markup ?? 0.25) * 100) + '%' : x.t === 'rent' ? 'Rental' : 'Material')}</div></div>${E.itemTiers(it).length > 1 ? `<select data-xt="${i}" style="width:auto;margin:0">${['all', ...E.itemTiers(it)].map(t => `<option value="${t}" ${(x.tier || 'all') === t ? 'selected' : ''}>${t === 'all' ? 'All options' : TN[t] + ' only'}</option>`).join('')}</select>` : ''}<input class="qty" type="number" step="any" min="0" inputmode="decimal" data-xq="${i}" value="${esc(x.q)}"><button class="s d" data-act="delExtra" data-i="${i}" aria-label="Remove">×</button></div>`).join('') || '<div class="mut">Disposal, rentals, extra materials or anything custom.</div>'}
     <div class="bar"><button class="s o" data-act="addExtra">Add material or rental</button><button class="s o" data-act="addCustom">Add custom material</button></div></div>
   <div class="card"><h2>Pricing method</h2>
-    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials (labour at ${money(M.tm_rate)}/h, 50% deposit)</label>
+    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${(it.tm != null ? it.tm : tierSvcs(it, tierTab).some(id => (E.S[id] || {}).tm)) ? 'checked' : ''}> Time and materials (billed hourly at ${money((tierSvcs(it, tierTab).map(id => (E.S[id] || {}).tm_rate).find(Boolean)) || M.tm_rate)}/h, ${Math.round(M.tm_deposit * 100)}% deposit)</label>
     <label style="margin-top:10px">Item notes (internal)<textarea data-bind-item="note">${esc(it.note || '')}</textarea></label>
     <div class="bar"><button class="s o" data-act="moveItem">Move to another area</button><button class="s d" data-act="delItem">Remove item</button></div></div></div></div>`;
 }

@@ -129,7 +129,8 @@
       const f = opts.f || {};
       const level = opts.level || 1;
       let mode = item.mode && s.kind === 'assess' ? item.mode : (s.kind === 'assess' ? 'assess' : 'fixed');
-      if (item.tm) mode = 'tm';
+      if (item.tm != null ? item.tm : s.tm) mode = 'tm'; // some services default to hourly billing (s.tm)
+      const TMR = s.tm_rate || M.tm_rate;
       o.mode = mode;
 
       if (mode === 'assess') {
@@ -185,7 +186,7 @@
         o.ph = mx.ph * fx * cf; if (cf !== 1) o.cal = cf;
         o.lab = q > 0 ? Math.max(s.min || 0, mx.sell * fx) : 0;
         if (cf > 1.1) o.flags.push(`Real jobs run ${Math.round((cf - 1) * 100)}% over budgeted hours; consider raising this price`);
-        if (mode === 'tm') o.lab = o.ph * M.tm_rate;
+        if (mode === 'tm') o.lab = q > 0 ? Math.max(s.min || 0, o.ph * TMR) : 0;
       } else {
         // hour-built: hours, custom builds and T&M
         const list = s.tasks || [];
@@ -216,7 +217,7 @@
         const cf = (opts.cal && opts.cal[sid]) || 1;
         if (cf !== 1) { hrs *= cf; val *= cf; o.cal = cf; }
         o.ph = hrs;
-        if (mode === 'tm') o.lab = hrs * M.tm_rate;
+        if (mode === 'tm') o.lab = hrs > 0 ? Math.max(s.min || 0, hrs * TMR) : 0;
         else if (opts.hourly === 'matrix' && mode !== 'custom') o.lab = hrs > 0 ? matrix(s, hrs).sell : 0;
         else o.lab = hrs > 0 ? Math.max(mode === 'custom' ? 0 : (s.min || 0), val) : 0;
         if (hrs <= 0 && anyOn) o.flags.push('No labour: check measurements');
