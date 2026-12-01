@@ -5,7 +5,8 @@
      Allan Block AB Collection) and on Sharecost's lists. Colours are the ones made for BC; confirm stock at the yard. */
   const PAVER_PATTERNS = [['running', 'Running bond', 'running'], ['herring', 'Herringbone', 'herring'], ['basket', 'Basketweave', 'basket']];
   const SLAB_PATTERNS = [['grid', 'Grid', 'grid'], ['offset', 'Offset', 'offset'], ['diagonal', 'Diagonal', 'diagonal']];
-  const TONES_PAVER = [['charcoal', 'Charcoal', '#3d3f41'], ['natural', 'Natural', '#b49e82']];
+  // Belgard 2026 Canada West colours for Classic Standard and Old Country Stone (also Harvest, Cheswick on order)
+  const TONES_PAVER = [['charcoal', 'Charcoal', '#3d3f41'], ['natural', 'Natural', '#b49e82'], ['shadedgrey', 'Shaded Grey', '#8d8b85']];
   const TONES_SLAB = [['grey', 'Natural grey', '#a3a39d'], ['charcoal', 'Charcoal', '#4a4c4e']];
   const SETS = {
     slabs: [
@@ -54,6 +55,17 @@
     474952: 'rock', 474962: 'rock', 474963: 'rock', 474964: 'rock',
   };
   function groups(sid) { return SETS[BY[sid]] || []; }
+  // product photos, only where the maker labels exactly what the photo shows. key: set.group.value
+  const BEL = 'https://www.belgard.com/wp-content/uploads/sites/2/';
+  const IMG = {
+    'pavers.style.standard': [BEL + 'c891c4f7c2b414585a39e4bbcf9db9a471fe12ab.jpg', 'Belgard Classic Standard', 'Belgard'],
+    'pavers.style.rough': [BEL + '1584045d4690e3073fd70d2d44fd1754b736d8f7.jpg', 'Belgard Old Country Stone', 'Belgard'],
+    'border.style.paver': [BEL + 'c891c4f7c2b414585a39e4bbcf9db9a471fe12ab.jpg', 'Belgard Classic Standard', 'Belgard'],
+    'border.style.tumbled': [BEL + '1584045d4690e3073fd70d2d44fd1754b736d8f7.jpg', 'Belgard Old Country Stone', 'Belgard'],
+  };
+  const FIXED_IMG = { 474977: ['https://old.allanblock.com/images/ProducersColors/expocrete_grey_walls.jpg', 'Allan Block AB Collection in Grey', 'Allan Block'] };
+  function img(sid, gid, v) { return IMG[`${BY[sid]}.${gid}.${v}`] || null; }
+  const IMG_URLS = [...new Set(Object.values(IMG).concat(Object.values(FIXED_IMG)).map(x => x[0]))];
   // small drawings so patterns read without photos
   function swatch(kind, key) {
     if (kind === 'colour') return `<span class="sw" style="background:${key}"></span>`;
@@ -75,6 +87,6 @@
   // services built from one standard product: no options to pick, the product is still named
   const FIXED = { 474977: 'Wall block: Allan Block AB Collection, Grey' };
   function summary(item, t, sid) { if (FIXED[sid]) return [FIXED[sid]]; return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
-  const api = { SETS, BY, FIXED, groups, swatch, value, summary };
+  const api = { SETS, BY, FIXED, FIXED_IMG, IMG_URLS, groups, swatch, value, summary, img };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCC = api;
 })(typeof self !== 'undefined' ? self : this);

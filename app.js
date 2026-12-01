@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01s';
+const APP_VERSION = '2026.12.01t';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -750,10 +750,11 @@ function observations() {
 
 // ---------- client choices (finish, colour, pattern) and lookbook ----------
 function choicesHtml(a, it, t, act) {
-  const sids = tierSvcs(it, t).filter(sid => OCC.groups(sid).length); if (!sids.length) return '';
-  return sids.map(sid => OCC.groups(sid).map(g => {
+  const fig = (x) => x ? `<figure class="optimg"><img src="${esc(x[0])}" alt="${esc(x[1])}" loading="lazy" decoding="async" onerror="this.parentNode.remove()"><figcaption>${esc(x[1])} <span class="mut">· photo: ${esc(x[2])}</span></figcaption></figure>` : '';
+  const sids = tierSvcs(it, t).filter(sid => OCC.groups(sid).length || OCC.FIXED_IMG[sid]); if (!sids.length) return '';
+  return sids.map(sid => OCC.FIXED_IMG[sid] && !OCC.groups(sid).length ? `<div class="chg"><div class="mut sm">${esc(OCC.FIXED[sid] || '')}</div>${fig(OCC.FIXED_IMG[sid])}</div>` : OCC.groups(sid).map(g => {
     const v = OCC.value(it, t, sid, g.id);
-    return `<div class="chg"><div class="mut sm">${esc(g.label)}</div><div class="chips">${g.options.map(o => `<button class="chip opt ${o[0] === v ? 'on' : ''}" data-act="${act}" data-a="${a.id}" data-i="${it.id}" data-t="${t}" data-sid="${sid}" data-g="${g.id}" data-v="${esc(o[0])}">${g.kind !== 'text' ? OCC.swatch(g.kind, o[2]) : ''}${esc(o[1])}</button>`).join('')}</div></div>`;
+    return `<div class="chg"><div class="mut sm">${esc(g.label)}</div><div class="chips">${g.options.map(o => `<button class="chip opt ${o[0] === v ? 'on' : ''}" data-act="${act}" data-a="${a.id}" data-i="${it.id}" data-t="${t}" data-sid="${sid}" data-g="${g.id}" data-v="${esc(o[0])}">${g.kind !== 'text' ? OCC.swatch(g.kind, o[2]) : ''}${esc(o[1])}</button>`).join('')}</div>${fig(OCC.img(sid, g.id, v))}</div>`;
   }).join('')).join('');
 }
 // service banner from Homeworks: shown whole, never cropped, never enlarged past its real width (keeps it sharp)
@@ -1680,7 +1681,7 @@ async function loadData(fresh, passIn) {
   return true;
 }
 async function cacheTemplateImages() {
-  try { const c = await caches.open('oce-img'); const imgs = [...new Set(M.services.map(s => s.img).filter(Boolean))]; for (const k of await c.keys()) if (!k.url.includes('/icons/examples/') && !imgs.includes(k.url)) c.delete(k); const stale = Date.now() - (+ls.get('oce-imgsync', 0) || 0) > 12 * 3600 * 1000; if (navigator.onLine && stale) ls.set('oce-imgsync', Date.now()); for (const u of imgs) { if (!stale && await c.match(u)) continue; if (!navigator.onLine) continue; fetch(u, { mode: 'no-cors', cache: 'no-cache' }).then(r => c.put(u, r)).catch(() => { }); } } catch (e) { }
+  try { const c = await caches.open('oce-img'); const imgs = [...new Set(M.services.map(s => s.img).filter(Boolean).concat(OCC.IMG_URLS || []))]; for (const k of await c.keys()) if (!k.url.includes('/icons/examples/') && !imgs.includes(k.url)) c.delete(k); const stale = Date.now() - (+ls.get('oce-imgsync', 0) || 0) > 12 * 3600 * 1000; if (navigator.onLine && stale) ls.set('oce-imgsync', Date.now()); for (const u of imgs) { if (!stale && await c.match(u)) continue; if (!navigator.onLine) continue; fetch(u, { mode: 'no-cors', cache: 'no-cache' }).then(r => c.put(u, r)).catch(() => { }); } } catch (e) { }
 }
 function lockScreen(msg) {
   $('#nav').innerHTML = '';
