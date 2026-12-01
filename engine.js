@@ -138,9 +138,15 @@
         return o;
       }
 
+      // a client choice can carry its own material (exposed aggregate slabs cost more than smooth ones)
+      const choiceMid = {}, OC = root.OCC, selT = (((item.sel || {})[opts.tier] || {})[sid]) || {};
+      if (OC && OC.MATS) { const set = (OC.BY || {})[sid], val = g => selT[g] != null ? selT[g] : (OC.value ? OC.value(item, opts.tier, sid, g) : null), best = {};
+        for (const k in OC.MATS) { if (!k.startsWith(set + '.')) continue; const conds = k.slice(set.length + 1).split('&').map(c => c.split('.'));
+          if (conds.every(([g, v]) => val(g) === v)) { const x = OC.MATS[k]; if (!best[x.slot] || conds.length > best[x.slot].n) best[x.slot] = { n: conds.length, mid: x.mid }; } }
+        for (const k in best) choiceMid[k] = best[k].mid; }
       // materials (computed first; yd³ tasks read placed volume)
       (s.slots || []).forEach(sl => {
-        const st = Object.assign({ on: sl.on, mid: sl.def }, (cfg.slots || {})[sl.slot] || {});
+        const st = Object.assign({ on: sl.on, mid: choiceMid[sl.slot] || sl.def }, (cfg.slots || {})[sl.slot] || {});
         if (!st.on) return;
         const { q, auto, mat } = slotQty(s, sl, st, m);
         if (!mat) return;

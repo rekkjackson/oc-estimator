@@ -1,4 +1,4 @@
-/* Client "this or that" choices per option level. Styling only: the price stays the same within a level.
+/* Client "this or that" choices per option level. Styling choices keep the price; a choice listed in MATS swaps the material and its cost.
    Each group: id, label, kind ('pattern' | 'colour' | 'text'), options [value, label, swatch]. */
 (function (root) {
   /* Supplier: Sharecost Rental & Sales (sharecost.ca). Products named in the Service Reference (Classic Standard paver,
@@ -7,10 +7,10 @@
   const SLAB_PATTERNS = [['grid', 'Grid', 'grid'], ['offset', 'Offset', 'offset'], ['diagonal', 'Diagonal', 'diagonal']];
   // Belgard 2026 Canada West colours for Classic Standard and Old Country Stone (also Harvest, Cheswick on order)
   const TONES_PAVER = [['charcoal', 'Charcoal', '#3d3f41'], ['natural', 'Natural', '#b49e82'], ['shadedgrey', 'Shaded Grey', '#8d8b85']];
-  const TONES_SLAB = [['grey', 'Natural grey', '#a3a39d'], ['charcoal', 'Charcoal', '#4a4c4e']];
+  const TONES_SLAB = [['grey', 'Natural grey', '#a3a39d'], ['charcoal', 'Charcoal (traditional slab only)', '#4a4c4e']];
   const SETS = {
     slabs: [
-      { id: 'finish', label: 'Slab', kind: 'text', options: [['smooth', 'Traditional smooth slab', null, 'Traditional Smooth Slab 24" x 24"'], ['aggregate', 'Exposed aggregate slab', null, 'Exposed Aggregate Slab']] },
+      { id: 'finish', label: 'Slab', kind: 'text', options: [['utility', 'Grey utility slab', null, 'Grey utility slab 24" x 24"'], ['smooth', 'Traditional smooth slab (costs more)', null, 'Traditional Smooth Slab 24" x 24"'], ['aggregate', 'Exposed aggregate slab (costs more)', null, 'Exposed Aggregate Slab']] },
       { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_SLAB },
       { id: 'pattern', label: 'Pattern', kind: 'pattern', options: SLAB_PATTERNS },
     ],
@@ -55,6 +55,9 @@
     474952: 'rock', 474962: 'rock', 474963: 'rock', 474964: 'rock',
   };
   function groups(sid) { return SETS[BY[sid]] || []; }
+  // choices that change the material bought (and so the price): set.group.value -> slot + material id
+  // a key may join conditions with '&' (finish and colour); the most specific match wins
+  const MATS = { 'slabs.finish.aggregate': { slot: 'slabUnits', mid: 'ALB-001' }, 'slabs.finish.smooth': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD' }, 'slabs.finish.smooth&tone.charcoal': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD-C' } };
   // product photos, only where the maker labels exactly what the photo shows. key: set.group.value
   const BEL = 'https://www.belgard.com/wp-content/uploads/sites/2/';
   const IMG = {
@@ -87,6 +90,6 @@
   // services built from one standard product: no options to pick, the product is still named
   const FIXED = { 474977: 'Wall block: Allan Block AB Collection, Grey' };
   function summary(item, t, sid) { if (FIXED[sid]) return [FIXED[sid]]; return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
-  const api = { SETS, BY, FIXED, FIXED_IMG, IMG_URLS, groups, swatch, value, summary, img };
+  const api = { SETS, BY, FIXED, FIXED_IMG, IMG_URLS, MATS, groups, swatch, value, summary, img };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCC = api;
 })(typeof self !== 'undefined' ? self : this);

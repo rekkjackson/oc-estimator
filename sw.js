@@ -1,5 +1,5 @@
 /* Offline cache. Bump VERSION on every release. */
-const VERSION = 'oce-2026.12.01-45';
+const VERSION = 'oce-2026.12.01-46';
 const CORE = ['./', 'index.html', 'app.css', 'engine.js', 'questions.js', 'choices.js', 'atlas.js', 'hw.js', 'app.js', 'data/lookbook.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-white.png', 'icons/logo-full.png', 'icons/contours.svg', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-semi-condensed-latin-600-normal.woff2', 'fonts/barlow-semi-condensed-latin-700-normal.woff2', 'data/master.enc', 'data/plants.enc'];
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
