@@ -1,17 +1,17 @@
-// Outside Concepts Estimator: Homeworks relay (Cloudflare Worker)  v2
+// Outside Concepts Estimator: Homeworks relay (Cloudflare Worker)  v3
 // Homeworks does not accept requests from web pages, so the field app sends three kinds of call here and this
 // passes them to Homeworks unchanged, adding the permission header the browser needs. It stores nothing and
 // holds no passwords or keys: the app's own Homeworks sign-in travels with each request.
 // Every answer, including errors, carries the permission header, so the app can always show what went wrong.
 const UPSTREAM = 'https://api.home.works';
-const ALLOWED_ORIGINS = ['https://rekkjackson.github.io'];
 const PATHS = ['/oauth/register', '/oauth/token', '/graphql'];
-const VERSION = 2;
+const VERSION = 3;
+// It only reaches Homeworks' own sign-in and API, which still need a Homeworks login, so it does not restrict
+// which page calls it (a tablet browser can report the app's address differently).
 
 export default {
   async fetch(request) {
     const origin = request.headers.get('Origin') || '';
-    const allowed = ALLOWED_ORIGINS.includes(origin);
     const cors = {
       // echo the caller's origin so even a refusal is readable by the app; the refusal itself still stands
       'Access-Control-Allow-Origin': origin || '*',
@@ -33,9 +33,8 @@ export default {
           const r = await fetch(UPSTREAM + '/.well-known/oauth-authorization-server', { headers: { accept: 'application/json', 'user-agent': 'OutsideConcepts-Estimator-Relay/' + VERSION } });
           upstream = r.status; if (!r.ok) detail = (await r.text()).slice(0, 200);
         } catch (e) { detail = String(e && e.message || e); }
-        return json(200, { relay: VERSION, originAllowed: allowed, origin, upstream, detail });
+        return json(200, { relay: VERSION, originAllowed: true, origin, upstream, detail });
       }
-      if (!allowed) return json(403, { error: 'relay_origin', message: 'This relay only serves the Outside Concepts app (' + ALLOWED_ORIGINS.join(', ') + '); request came from ' + (origin || 'no origin') + '.' });
       if (request.method !== 'POST' || !PATHS.includes(path)) return json(403, { error: 'relay_path', message: 'The relay does not pass ' + request.method + ' ' + path + '.' });
       const headers = new Headers({ accept: 'application/json', 'user-agent': 'OutsideConcepts-Estimator-Relay/' + VERSION });
       for (const k of ['authorization', 'content-type']) { const v = request.headers.get(k); if (v) headers.set(k, v); }
