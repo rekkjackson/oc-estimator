@@ -157,7 +157,7 @@
       if (ids.length) try { (await gql(`query I { items(take: ${ids.length}, where: { id: { in: [${ids.join(',')}] } }) { id name description } }`)).items.forEach(it => { cards[it.id] = it; }); }
       catch (err) { log('Could not read the service cards; using the copies in the app.'); }
       const cardOf = l => cards[Number(l.itemId)];
-      const descOf = l => { const c = cardOf(l); if (!c || l.est == null || !c.description) return l.description || ''; return c.description.replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').trim() + l.est; };
+      const descOf = l => { const c = cardOf(l); if (l.local || !c || l.est == null || !c.description) return l.description || ''; return c.description.replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').trim() + l.est; };
       for (let k = 0; k < e.lines.length; k += 8) {
         const vars = {}, defs = [], body = [];
         e.lines.slice(k, k + 8).forEach((l, j) => {

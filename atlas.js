@@ -2,10 +2,10 @@
    Per family and level: name, one-line description, bullets. Family intro shown above the options. */
 (function (root) {
   const A = {
-    patio: { intro: 'Compare plain or exposed-aggregate slabs, or choose a paver colour and pattern.',
+    patio: { intro: 'Compare slabs, Belgard pavers or natural flagstone, then choose the finish.',
       F: ['Utility slabs', 'A clean, simple terrace for everyday use.', ['Large-format utility slabs', 'A straightforward layout on a prepared base']],
       S: ['Standard paver patio', 'Choose a laying pattern and border for a classic paved sitting area.', ['Choice of paver and laying pattern', 'Edge restraints and finished joints']],
-      P: ['Custom patio', 'A custom layout and material combination designed around the way you want to use the space.', ['Define the materials, pattern and grading together', 'Site assessment before the construction quote']] },
+      P: ['Natural stone patio', 'Hand-fitted natural flagstone for a patio with real character.', ['San Juan Grey slate or Cowboy Coffee mica', 'Sand-set on a compacted base with polymeric joints']] },
     cleanup: { intro: 'Choose the finish you want. We measure the area, growth, access and waste separately. Loose leaves alone can be quoted as a leaf cleanup.',
       F: ['Seasonal tidy', 'For beds that mainly need their surface tidied.', ['Collect loose debris and isolated weeds', 'Tidy the named beds and adjacent hard surfaces']],
       S: ['Seasonal reset', 'For beds that need hands-on seasonal work.', ['Tidy, hand weed and cut back suitable perennials', 'Light shaping for shrubs listed in your quote']],
@@ -26,10 +26,10 @@
       F: ['Seasonal essentials', 'Professional startup and winterization bookend the watering season.', ['Two scheduled visits per year', 'Spring startup and fall winterization']],
       S: ['One summer check', 'A summer return visit adds an in-season system check.', ['Three scheduled visits per year', 'Startup, a summer check and winterization']],
       P: ['Two seasonal checks', 'Two in-season adjustments keep professional attention on the system as watering needs change.', ['Four scheduled visits per year', 'Startup, two seasonal checks and winterization']] },
-    wall: { intro: 'Block walls are built with Allan Block AB Collection in Grey. Construction on a complex site is quoted after assessment.',
+    wall: { intro: 'Signature walls use Allan Block AB Collection in Grey; Premier walls use smooth-faced Keystone Compac SmoothStone. Walls over 1.2 m need an engineered design first.',
       F: ['Timber garden ties', 'For a small wall on a suitable site.', ['Timber ties with a prepared base and drainage', 'Standard scope up to 0.6 m high and 20 ft long']],
       S: ['Segmental block wall', 'For a suitable wall with a clean, uniform block finish.', ['Allan Block AB Collection in Grey, aligned courses', 'Base, drainage and backfill to suit the system']],
-      P: ['Custom wall', 'For a complex location or a wall carrying extra load.', ['Review the site and specialist requirements', 'Assessment first. Construction is quoted separately.']] },
+      P: ['Premium smooth wall', 'A clean, modern face for a wall that is part of the design.', ['Keystone Compac SmoothStone with matching coping', 'Pinned units, base, drainage and geogrid as the height requires']] },
     edging: { intro: 'The estimate confirms the measured length, alignment and site preparation.',
       F: ['Natural recut', 'A shaped soil line separates lawn and planting. Periodic recutting keeps the edge defined.', ['Recut the existing edge', 'Collect cut material and tidy the line']],
       S: ['Flexible edging', 'A continuous installed edge that follows curves.', ['Select the profile and line', 'Stake the edging in place']],

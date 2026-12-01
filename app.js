@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.01z';
+const APP_VERSION = '2026.12.02a';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -993,7 +993,8 @@ function buildPayload() {
           lines.push({ itemId: sid, name: nm, card: !!own, description: cardHtml(E.S[sid]) + est, est, price: +r.parts.reduce((x, p) => x + p.sell, 0).toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +r.parts.reduce((x, p) => x + p.ph, 0).toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: r.parts.some(p => p.mode === 'assess'), sortOrder: sort++ });
         } else {
           const p = r.parts[0], s = E.S[p.sid], est = estHtml(estRows(a, it, t, [p], r));
-          lines.push({ itemId: p.sid, name: it.kind === 'family' ? `${title} | ${tierLabel}` : s.name, card: true, description: cardHtml(s) + est, est, price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
+          // a service redefined in the app (Premier patio and wall) keeps its own name and text instead of the old Homeworks card's
+          lines.push({ itemId: p.sid, name: s.local_card ? s.name : it.kind === 'family' ? `${title} | ${tierLabel}` : s.name, card: !s.local_card, local: !!s.local_card, description: cardHtml(s) + est, est, price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
         }
         if (t !== ch && t !== 'X') { offs.push(`${tierLabel} ${money(r.sell)} · ${num(r.ph, 1)} h`); return; }
         const b = { t: `${title}${tierLabel ? ' | ' + tierLabel : ''}`, sub: `selected · ${money(r.sell)} · ${num(r.ph, 2)} h${r.recurring ? ' · per visit' + (r.visits > 1 ? ', ' + r.visits + ' visits' : '') : ''}`, li: [] };

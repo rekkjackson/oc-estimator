@@ -20,9 +20,10 @@
       { id: 'pattern', label: 'Pattern', kind: 'pattern', options: PAVER_PATTERNS },
     ],
     stone: [
-      { id: 'stone', label: 'Stone', kind: 'text', options: [['flagstone', 'Natural flagstone'], ['rosetta', 'Rosetta flagstone (cast)', null, 'Rosetta Flagstone']] },
-      { id: 'tone', label: 'Colour', kind: 'colour', options: [['grey', 'Grey', '#8f9294'], ['warm', 'Warm', '#a8896a']] },
-      { id: 'pattern', label: 'Layout', kind: 'pattern', options: [['random', 'Random', 'random'], ['ashlar', 'Ashlar', 'ashlar']] },
+      { id: 'stone', label: 'Flagstone', kind: 'text', options: [['sanjuan', 'San Juan Grey slate', null, 'San Juan Grey slate flagstone'], ['cowboy', 'Cowboy Coffee mica (costs more)', null, 'Cowboy Coffee mica flagstone']] },
+    ],
+    smoothwall: [
+      { id: 'tone', label: 'Colour', kind: 'colour', options: [['natural', 'Natural', '#b9b2a6'], ['charcoal', 'Charcoal', '#4a4c4e'], ['graphite', 'Graphite', '#6b6d70']] },
     ],
     block: [
       { id: 'tone', label: 'Colour', kind: 'colour', options: [['grey', 'Grey', '#9a9a96'], ['sandstone', 'Sandstone', '#c4ad88']] },
@@ -49,7 +50,7 @@
     474967: 'slabs', 474965: 'rock', 474972: 'slabs',
     474968: 'pavers', 474966: 'pavers', 474973: 'pavers', 474974: 'pavers',
     474804: 'stone',
-    474824: 'wallstone',
+    474824: 'smoothwall',
     474950: 'border',
     474938: 'mulch', 474939: 'mulch', 474940: 'mulch', 474941: 'mulch', 474943: 'mulch',
     474952: 'rock', 474962: 'rock', 474963: 'rock', 474964: 'rock',
@@ -57,7 +58,7 @@
   function groups(sid) { return SETS[BY[sid]] || []; }
   // choices that change the material bought (and so the price): set.group.value -> slot + material id
   // a key may join conditions with '&' (finish and colour); the most specific match wins
-  const MATS = { 'slabs.finish.aggregate': { slot: 'slabUnits', mid: 'ALB-001' }, 'slabs.finish.smooth': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD' }, 'slabs.finish.smooth&tone.charcoal': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD-C' } };
+  const MATS = { 'stone.stone.cowboy': { slot: 'stone', mid: 'SC-CC-2' }, 'slabs.finish.aggregate': { slot: 'slabUnits', mid: 'ALB-001' }, 'slabs.finish.smooth': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD' }, 'slabs.finish.smooth&tone.charcoal': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD-C' } };
   // product photos, only where the maker labels exactly what the photo shows. key: set.group.value
   const BEL = 'https://www.belgard.com/wp-content/uploads/sites/2/';
   const IMG = {
@@ -88,7 +89,7 @@
   // chosen value for a tier, falling back to the first option
   function value(item, t, sid, gid) { const g = groups(sid).find(x => x.id === gid); const v = (((item.sel || {})[t] || {})[sid] || {})[gid]; return v || (g && g.options[0][0]); }
   // services built from one standard product: no options to pick, the product is still named
-  const FIXED = { 474977: 'Wall block: Allan Block AB Collection, Grey' };
+  const FIXED = { 474977: 'Wall block: Allan Block AB Collection, Grey', 474824: 'Wall block: Keystone Compac SmoothStone' };
   function summary(item, t, sid) { if (FIXED[sid]) return [FIXED[sid]]; return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
   const api = { SETS, BY, FIXED, FIXED_IMG, IMG_URLS, MATS, groups, swatch, value, summary, img };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCC = api;

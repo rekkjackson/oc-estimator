@@ -72,7 +72,7 @@
       } else if (u === 'sq ft') q = area;
       else if (u === 'lin ft') q = (b === 'timber') ? len * Math.ceil(ht / 0.5) : len;
       else if (b === 'slabUnits') q = area / 4;
-      else if (b === 'wall') q = len * ht / 0.75;
+      else if (b === 'wall') q = len * ht / (mat.face || 0.75);
       else if (b === 'wallCaps') q = len / 1.5;
       else if (b === 'border') q = len / 0.75;
       else if (b === 'edgingBlock' || b === 'edgeAssembly') q = len;
@@ -150,7 +150,7 @@
         if (!st.on) return;
         const { q, auto, mat } = slotQty(s, sl, st, m);
         if (!mat) return;
-        const waste = st.waste != null ? +st.waste : (mat.unit === 'sq ft' && sl.slot.split('.')[0] === 'pavers' ? 5 : 0);
+        const waste = st.waste != null ? +st.waste : (mat.unit === 'sq ft' && sl.slot.split('.')[0] === 'pavers' ? 5 : mat.unit === 'sq ft' && sl.slot.split('.')[0] === 'stone' ? 10 : 0);
         const ord = orderQty(q * (1 + waste / 100), mat.unit);
         const cp = mp(opts, mat), line = { slot: sl.slot, label: sl.label, id: mat.id, name: mat.name, unit: mat.unit, q: r2(q), ord, auto, tasks: sl.tasks, landed: cp, markup: mat.markup || 0, confirmed: !!(opts && opts.mp && opts.mp[mat.id] != null) };
         if (cp == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price, quote required'); }
