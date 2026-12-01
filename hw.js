@@ -10,7 +10,9 @@
   const ISS = () => (localStorage.getItem('oce-hw-iss') || 'https://api.home.works').replace(/\/$/, '');
   // Homeworks does not accept requests from web pages, so API calls can go through a relay that adds that permission.
   // The sign-in page itself is always Homeworks' own (a normal page visit, no relay).
-  const RELAY = () => (localStorage.getItem('oce-hw-relay') || '').trim().replace(/\/$/, '');
+  // accept the address however it was pasted: missing https://, trailing slash or path, stray spaces
+  const normRelay = v => { v = (v || '').trim().replace(/\s+/g, ''); if (!v) return ''; if (!/^https?:\/\//i.test(v)) v = 'https://' + v; try { return new URL(v).origin; } catch (e) { return v.replace(/\/+$/, ''); } };
+  const RELAY = () => normRelay(localStorage.getItem('oce-hw-relay'));
   const API = () => RELAY() || ISS();
   const GQL = () => localStorage.getItem('oce-hw-gql') || API() + '/graphql';
   const REDIR = () => location.origin + location.pathname.replace(/[^/]*$/, '');
@@ -29,12 +31,29 @@
     return r;
   }
 
+  // with a relay, first make sure the relay answers and is the current version, so a failure names its cause
+  async function checkRelay() {
+    const R = RELAY(); if (!R) return;
+    let r;
+    try { r = await fetch(R + '/check', { cache: 'no-store' }); }
+    catch (e) {
+      if (!navigator.onLine) throw new HWError('offline', 'No connection. Send when you have signal.', 'relay');
+      throw new HWError('relay', 'This app cannot reach the relay at ' + R + '. Copy the address again from Cloudflare (the one ending in workers.dev) and paste it into Settings. If it is right, paste the newest relay file into Cloudflare and tap Deploy.', 'relay');
+    }
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (!j || !j.relay) throw new HWError('relay', 'The relay at ' + R + ' is the old version. In Cloudflare, open the worker, tap Edit code, paste in the newest oc-relay-worker.js and tap Deploy.', 'relay');
+    if (!j.originAllowed) throw new HWError('relay', 'The relay refused this app (opened from ' + (j.origin || 'unknown') + '). Open the app from https://rekkjackson.github.io/oc-estimator/.', 'relay');
+    if (j.upstream == null) throw new HWError('relay', 'The relay is running but could not reach Homeworks: ' + (j.detail || 'no answer') + '.', 'relay');
+    return j;
+  }
+
   async function register() {
     const s = st(); if (s.client_id && s.redirect === REDIR() && s.iss === ISS()) return s.client_id;
+    const chk = await checkRelay();
     const r = await call(API() + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       client_name: 'Outside Concepts Estimator', redirect_uris: [REDIR()], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }) }, 'registration');
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.client_id) throw new HWError('register', 'Homeworks refused the app registration: ' + (j.error_description || j.error || r.status), 'registration');
+    const txt = await r.text().catch(() => ''); let j = {}; try { j = JSON.parse(txt); } catch (e) {}
+    if (!r.ok || !j.client_id) throw new HWError('register', (String(j.error || '').startsWith('relay_') ? j.message : 'Homeworks refused the app registration (' + r.status + '): ' + (j.error_description || j.message || j.error || txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) || 'no details')), 'registration');
     put({ client_id: j.client_id, redirect: REDIR(), iss: ISS() });
     return j.client_id;
   }
@@ -177,6 +196,6 @@
     return ids.length;
   }
 
-  const api = { RELAY, API, connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
+  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);
