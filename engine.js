@@ -74,6 +74,7 @@
       else if (b === 'slabUnits') q = area / 4;
       else if (b === 'wall') q = len * ht / (mat.face || 0.75);
       else if (b === 'wallCaps') q = len / 1.5;
+      else if (b === 'wallAdhesive') q = len / 15; // one 295 mL tube glues about 15 ft of caps (two beads)
       else if (b === 'border') q = len / 0.75;
       else if (b === 'edgingBlock' || b === 'edgeAssembly') q = len;
       else if (b === 'jointBags') q = area / 60;

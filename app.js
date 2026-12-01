@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02l';
+const APP_VERSION = '2026.12.02m';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -48,6 +48,7 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSO
 // ---------- state ----------
 let M, PL, E, PIDX;
 let jobs = [], job = null, view = 'jobs', areaId = null, itemId = null, tierTab = null, sheet = null, photoCache = {};
+let CLIENT = false; // client is looking at the proposal: tabs and settings hidden, a PIN gets the estimator back
 let RET = null, saveTimer = null, CUST = null, CAL = null, LB = { examples: {}, reviews: {} }; // cached Homeworks customer list
 
 function blankJob() {
@@ -432,8 +433,7 @@ function vClient() {
     <div id="cm">${custMatchHtml()}</div>
     <div class="row"><label>Email<input type="email" data-bind="client.email" data-live="cm" value="${esc(c.email)}"></label><label>Phone<input type="tel" data-bind="client.phone" value="${esc(c.phone)}"></label></div>
     <label>Street address<input data-bind="prop.street" data-live="cm" value="${esc(p.street)}"></label>
-    <div class="row"><label>Community<input data-bind="prop.city" value="${esc(p.city)}" list="cities"></label><label>Postal code<input data-bind="prop.zip" value="${esc(p.zip)}"></label></div>
-    <datalist id="cities">${['Nanoose Bay', 'Parksville', 'Qualicum Beach', 'Lantzville', 'Fairwinds', 'Nanaimo', 'Errington', 'Coombs'].map(x => `<option>${x}</option>`).join('')}</datalist>
+    <div class="row">${cityField(p)}<label>Postal code<input data-bind="prop.zip" value="${esc(p.zip)}"></label></div>
     <label>Property notes (internal)<textarea data-bind="prop.notes">${esc(p.notes)}</textarea></label></div>
   <div class="card"><h2>What the client wants</h2>
     <label>In their words<textarea data-bind="wants.text" data-live="sugg" placeholder="e.g. tired of the patchy lawn, want a small patio out back and some colour by the front door. Deer come through.">${esc(job.wants.text)}</textarea></label>
@@ -927,7 +927,7 @@ function cardHtml(s) {
 // Sharecost delivery zones by driving distance: Zone 1 to North Nanoose Bay, Zone 2 to Whiskey Creek (sharecost.ca/delivery/zones)
 const ZONE_BY_TOWN = { nanaimo: 1, lantzville: 1, 'nanoose bay': 1, nanoose: 1, fairwinds: 1, parksville: 2, 'qualicum beach': 2, qualicum: 2, errington: 2, coombs: 2, 'french creek': 2, 'bowser': 3, 'deep bay': 3 };
 function zoneFor(j) { if (!j) return 1; if (j.settings.zone) return +j.settings.zone; const c = (j.prop.city || '').trim().toLowerCase(); return ZONE_BY_TOWN[c] || 1; }
-const MEAS_TXT = { area: v => `${num(v, 0)} sq ft`, len: v => `${num(v, 0)} linear ft`, zones: v => `${num(v, 0)} zone${+v === 1 ? '' : 's'}` };
+const MEAS_TXT = { area: v => `${num(v, 0)} sq ft`, len: v => `${num(v, 0)} linear ft`, height: v => `${num(v, 1)} ft high`, zones: v => `${num(v, 0)} zone${+v === 1 ? '' : 's'}` };
 function measureText(it) { return Object.entries(it.m || {}).filter(([k, v]) => MEAS_TXT[k] && v !== '' && v != null && +v > 0).map(([k, v]) => MEAS_TXT[k](+v)).join(', '); }
 const li = x => `<li>${x}</li>`;
 // "Your estimate": what this line covers on this property, filled from the site walk
@@ -966,7 +966,13 @@ function partNote(p) {
 const NEXT_UP = { F: 'S', S: 'P' };
 let CBN = null; const CARD_BY_NAME = () => (CBN && CBN.src === E.S) ? CBN.map : (CBN = { src: E.S, map: Object.fromEntries(Object.entries(E.S).map(([sid, s]) => [String(s.name || '').toLowerCase(), +sid])) }).map;
 // estimate title built from the work on it; used until the user types their own
-function autoTitle(j) { return [...new Set(j.areas.flatMap(a => a.items.map(itemTitle)))].slice(0, 3).join(' | '); }
+// the biggest pieces of work first, by their short name ("Hedge Care", not "Hedge Care | Trimming & Shaping")
+function autoTitle(j) {
+  const xs = [];
+  j.areas.forEach(a => { const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f }; a.items.forEach(it => { let v = 0; try { v = E.priceItem(it, E.chosenTier(it), o, PIDX).sell || 0; } catch (e) { } xs.push([itemTitle(it).split(' | ')[0], v]); }); });
+  xs.sort((x, y) => y[1] - x[1]);
+  return [...new Set(xs.map(x => x[0]))].slice(0, 3).join(' | ');
+}
 function buildPayload() {
   const lines = [], blocks = [], tot = TOT(job);
   let sort = 0;
@@ -1118,6 +1124,12 @@ function vConf() {
   <div class="mut sm" style="margin-top:6px">Confirm puts the supplier's price on this estimate only, and the total updates. Save to price list uses it on every estimate on this tablet. Leave the box empty and tap Confirm to accept the book price as checked.</div></div>
   ${(() => { const pb = PB(), ks = Object.keys(pb); return ks.length ? `<div class="card"><h2>Your price list</h2>${ks.map(k => { const mt = E.MAT[k] || { name: k, unit: '' }; return `<div class="kv"><span>${esc(mt.name)} <span class="mut sm">${esc(pb[k].d || '')}</span></span><span>${money(pb[k].p)}/${esc(mt.unit)} <button class="s o" data-act="mpForget" data-id="${esc(k)}">Remove</button></span></div>`; }).join('')}<div class="mut sm">Also listed in the internal notes sent to Homeworks, so the workbook can be updated.</div></div>` : ''; })()}`;
 }
+// service area: a fixed list (travel fees come from it); "Other" types a community outside the usual area
+const TOWNS = ['Nanoose Bay', 'Fairwinds', 'Parksville', 'Qualicum Beach', 'Lantzville', 'Nanaimo', 'Errington', 'Coombs'];
+function cityField(p) {
+  if (p.cityOther || (p.city && !TOWNS.includes(p.city))) return `<label>Community<input data-bind="prop.city" value="${esc(p.city)}" placeholder="Type the community"> <button class="lnk" data-act="cityList">Pick from the list</button></label>`;
+  return `<label>Community<select data-bind="prop.city">${p.city ? '' : '<option value="" selected>Choose…</option>'}${TOWNS.map(x => `<option ${x === p.city ? 'selected' : ''}>${x}</option>`).join('')}<option value="__other">Other…</option></select></label>`;
+}
 function vSettings() {
   const s = Object.assign({ useCal: true }, job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }));
   const seg = (k, vals) => `<div class="seg">${vals.map(([v, l]) => `<button class="${String(s[k]) === String(v) ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -1128,6 +1140,8 @@ function vSettings() {
     <div class="mut sm" style="margin-top:4px">Task rate class charges Specialty work (hardscape, drainage, machine) at ${money(M.rates.Specialty)}/h. Flat and matrix charge ${money(M.rates.Standard)}/h.</div>
     <label style="margin-top:12px">Job minimum (${money(M.job_min)} before GST)</label>${seg('minOn', [[true, 'Apply'], [false, 'Off']])}
     <div class="bar"><button class="s o" data-act="saveDefaults">Use these for new estimates</button></div></div>
+  <div class="card"><h2>Client view</h2><div class="mut">Opening Present hides the tabs and settings so the client only sees the proposal. Tap Done in the corner and enter this PIN to get back.</div>
+    <label>PIN (4 digits)<input data-exitpin inputmode="numeric" maxlength="4" pattern="[0-9]{4}" value="${esc(exitPin())}"></label></div>
   <div class="card"><h2>Calibration from real jobs</h2><div class="mut">${CAL ? `${Object.keys(CAL.factors).length} services calibrated from Homeworks hours, saved ${esc(new Date(CAL.saved).toLocaleString('en-CA'))}. Budgeted hours (and the price of hour-built work) are scaled by each factor.` : 'No calibration yet. Run the calibration report on the Send page in Claude, save the file, and load it here.'}</div>
     ${CAL ? `<table class="tbl" style="margin-top:8px"><thead><tr><th>Service</th><th class="num">Jobs</th><th class="num">Factor</th></tr></thead><tbody>${Object.entries(CAL.factors).map(([k, v]) => `<tr><td>${esc((E.S[k] || {}).name || k)}</td><td class="num">${v.n}</td><td class="num">×${num(v.f, 2)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${job && CAL ? `<label style="margin-top:12px">Use calibration on this estimate</label>${seg('useCal', [[true, 'On'], [false, 'Off']])}` : ''}
@@ -1355,15 +1369,24 @@ function render() {
   if (!M) return;
   if (!job && view !== 'jobs' && view !== 'settings') view = 'jobs';
   const V = { jobs: vJobs, client: vClient, site: vSite, area: vArea, item: vItem, present: vPresent, send: vSend, settings: vSettings, conf: vConf }[view] || vJobs;
-  try { $('#main').innerHTML = V(); }
+  try { $('#main').innerHTML = V() + (view === 'present' && CLIENT ? '<button class="clientDone" data-act="pinOpen">Done</button>' : ''); }
   catch (err) { console.error(err); $('#main').innerHTML = `<div class="card"><h2>Something went wrong on this screen</h2><div class="flag">${esc(err && err.message || err)}</div><div class="mut">Your estimate is saved. Go back and try again; if it repeats, send me a screenshot.</div><div class="bar"><button data-act="go" data-v="site">Back to site</button><button class="o" data-act="go" data-v="jobs">Estimates</button></div></div>`; }
+  if (view !== 'present') CLIENT = false;
+  document.body.classList.toggle('client', CLIENT);
   nav(); updateHeader(); hydratePhotos(); fitCheckSoon();
   if (sheet) renderSheet(); else $('#sheet').hidden = true;
+}
+const LOCK_ON = () => location.hash !== '#selftest' || ls.get('oce-locktest', false);
+const exitPin = () => String(ls.get('oce-exit-pin', '1337'));
+function pinSheet() {
+  const dots = [0, 1, 2, 3].map(i => `<span class="pdot ${i < sheet.v.length ? 'on' : ''}"></span>`).join('');
+  return `<div class="in pinpad"><h2>Estimator PIN</h2><div class="mut sm">Enter the PIN to leave the client view.</div><div class="pdots">${dots}</div>
+    <div class="pkeys">${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(k => `<button data-act="pinKey" data-k="${k}">${k}</button>`).join('')}<button class="o" data-act="pinCancel">Cancel</button><button data-act="pinKey" data-k="0">0</button><button class="o" data-act="pinDel" aria-label="Delete">⌫</button></div></div>`;
 }
 function renderSheet() {
   const el = $('#sheet');
   const it = itemOf();
-  el.innerHTML = sheet.type === 'drafts' ? `<div class="in">${draftSheet()}</div>` : sheet.type === 'jclean' ? `<div class="in">${jcSheet()}</div>` : sheet.type === 'hw' ? `<div class="in">${hwSheet()}</div>` : sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
+  el.innerHTML = sheet.type === 'pin' ? pinSheet() : sheet.type === 'drafts' ? `<div class="in">${draftSheet()}</div>` : sheet.type === 'jclean' ? `<div class="in">${jcSheet()}</div>` : sheet.type === 'hw' ? `<div class="in">${hwSheet()}</div>` : sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
   el.hidden = false;
 }
 // redraw without losing the box the user is in, what they typed or where the cursor is
@@ -1412,12 +1435,19 @@ async function doSendHW() {
       return;
 }
 document.addEventListener('click', async e => {
+  if (e.target.id === 'sheet' && sheet && sheet.type === 'pin') { sheet = null; render(); return; }
   if (e.target.id === 'sheet') { if (MAP) { try { MAP.m.remove(); } catch (er) { } MAP = null; } sheet = null; render(); return; }
   const b = e.target.closest('[data-act]'); if (!b || (b.tagName === 'INPUT' && b.dataset.act !== 'markup')) return;
   const a = b.dataset.act, d = b.dataset;
+  if (CLIENT && view === 'present' && !['cvAll', 'cvPick', 'cvAdd', 'print', 'pinOpen', 'pinKey', 'pinDel', 'pinCancel'].includes(a)) return; // the client can pick options, nothing else
   const A = area(), it = itemOf();
   switch (a) {
-    case 'go': view = d.v; RET = null; sheet = null; window.scrollTo(0, 0); render(); break;
+    case 'go': view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) CLIENT = true; window.scrollTo(0, 0); render(); break;
+    case 'cityList': job.prop.cityOther = false; job.prop.city = ''; save(); render(); break;
+    case 'pinOpen': sheet = { type: 'pin', v: '' }; render(); break;
+    case 'pinKey': if (sheet && sheet.type === 'pin' && sheet.v.length < 4) { sheet.v += d.k; if (sheet.v.length === 4) { if (sheet.v === exitPin()) { CLIENT = false; sheet = null; view = 'site'; window.scrollTo(0, 0); render(); toast('Back in estimator view'); } else { sheet.v = ''; renderSheet(); toast('Wrong PIN'); } } else renderSheet(); } break;
+    case 'pinDel': if (sheet && sheet.type === 'pin') { sheet.v = sheet.v.slice(0, -1); renderSheet(); } break;
+    case 'pinCancel': sheet = null; render(); break;
     case 'newJob': job = blankJob(); jobs.push(job); await DB.put('jobs', job); ls.set('oce-current', job.id); view = 'client'; render(); break;
     case 'demoJob': {
       const j = blankJob(); j.client = { name: 'Demo Client', email: '', phone: '', cell: '' }; j.prop = { street: '123 Demo Road', city: 'Parksville', zip: '', notes: 'Demo estimate for testing.' };
@@ -1642,6 +1672,8 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => {
   const t = e.target, it = itemOf(), A = area();
+  if (t.dataset.exitpin != null) { const v = t.value.replace(/\D/g, ''); if (v.length === 4) { ls.set('oce-exit-pin', v); toast('Client view PIN saved'); } return; }
+  if (t.dataset.bind === 'prop.city' && t.tagName === 'SELECT') { if (t.value === '__other') { job.prop.cityOther = true; job.prop.city = ''; } else { job.prop.cityOther = false; job.prop.city = t.value; } save(); rerenderKeepScroll(); return; }
   const numv = v => v === '' ? null : parseFloat(v);
   if (t.dataset.title != null) { const v = t.value.trim(); job.title = !v || v === autoTitle(job) ? '' : t.value; save(); return; }
   if (t.dataset.bind) { setPath(job, t.dataset.bind, t.value); save(); if (t.dataset.live === 'cm' && !job.client.hwId) { const el = $('#cm'); if (el) el.innerHTML = custMatchHtml(); }

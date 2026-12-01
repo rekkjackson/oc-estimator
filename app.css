@@ -249,3 +249,15 @@ button.opt.on{border-color:var(--brand);background:#eef7ec;box-shadow:inset 4px 
 @media print{.optimg{max-width:220px;break-inside:avoid}}
 
 .card.gate{border:2px solid var(--warn,#c98a00);background:#fffaf0}
+
+/* client view: the client sees only the proposal; Done + PIN gets the estimator back */
+body.client #nav, body.client .hRight { display: none !important; }
+.clientDone { position: fixed; right: 10px; bottom: 10px; z-index: 30; min-height: 44px; padding: 8px 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.18); color: #fff; font-size: 15px; opacity: .55; }
+.clientDone:focus-visible { opacity: 1; outline: 3px solid #fff; }
+@media print { .clientDone { display: none; } }
+.pinpad { max-width: 340px; margin: 0 auto; text-align: center; }
+.pdots { display: flex; gap: 14px; justify-content: center; margin: 16px 0; }
+.pdot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ink, #222); }
+.pdot.on { background: var(--ink, #222); }
+.pkeys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pkeys button { min-height: 60px; font-size: 24px; }
