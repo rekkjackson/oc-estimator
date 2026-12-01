@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02m';
+const APP_VERSION = '2026.12.02n';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -964,6 +964,52 @@ function partNote(p) {
       .concat(p.mats.map(m => `Material ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`)) };
 }
 const NEXT_UP = { F: 'S', S: 'P' };
+// crew sheet: tasks and materials for the chosen options, no prices; pasted into the job's visit notes once the estimate is accepted
+function crewSheet(j) {
+  const tot = TOT(j), blocks = [], order = {};
+  const addOrd = (k, name, unit, q) => { const o = order[k] = order[k] || { name, unit, q: 0 }; o.q += +q || 0; };
+  j.areas.forEach(a => {
+    if (!a.items.length) return;
+    const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f };
+    blocks.push({ h: 1, t: a.name, sub: a.notes || '', li: [] });
+    a.items.forEach(it => {
+      const ch = E.chosenTier(it), r = E.priceItem(it, ch, o, PIDX), tl = ch && ch !== 'X' ? ' | ' + TN[ch] : '';
+      const b = { t: itemTitle(it) + tl, sub: `${num(r.ph, 1)} h${r.recurring ? ' per visit' : ''}${r.tm ? ' · time and materials: log the hours' : ''}`, li: [] };
+      const mt = measureText(it); if (mt) b.li.push('Measured: ' + mt);
+      if (it.kind === 'planting') {
+        const pl = r.parts[0].mats.map(m => { const nm = `${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''}`; addOrd('plant:' + nm, nm, 'each', m.q); return `${m.q} × ${nm}`; });
+        if (pl.length) b.li.push({ t: 'Plants', k: pl });
+      } else {
+        const tk = [], ms = [];
+        r.parts.forEach(p => {
+          if (OCC.groups(p.sid).length || OCC.FIXED[p.sid]) { const sel = OCC.summary(it, ch, p.sid); if (sel.length) b.li.push('Selections: ' + sel.join('; ')); }
+          // crew wording (the master's task names), not the client wording; a service priced by size lists itself
+          const t1 = (p.tasks || []).filter(x => x.h > 0.005).map(x => `${x.name}: ${num(x.q, 1)} ${x.unit} · ${num(x.h, 1)} h`);
+          if (!t1.length && p.ph > 0 && r.parts.length > 1) t1.push(`${(E.S[p.sid] || {}).name || p.sid}${p.unitQty ? ': ' + num(p.unitQty, 1) + ' ' + ((E.S[p.sid] || {}).unit || '') : ''} · ${num(p.ph, 1)} h`);
+          tk.push(...t1);
+          (p.mats || []).filter(m => m.ord > 0).forEach(m => { addOrd(m.id || m.name, m.name, m.unit, m.ord); ms.push(`${m.name}: ${num(m.ord, 2)} ${m.unit}`); });
+        });
+        if (tk.length) b.li.push({ t: 'Tasks', k: tk });
+        if (ms.length) b.li.push({ t: 'Materials', k: ms });
+        const qs = OCQ.summary(it, E); if (qs.length) b.li.push('Site: ' + qs.join('; '));
+      }
+      const ck = Object.entries(it.chk || {}).flatMap(([sid, l]) => { const s2 = E.S[sid]; return s2 ? l.map(i => s2.record[i]).filter(Boolean) : []; });
+      if (ck.length) b.li.push('Recorded on site: ' + ck.join('; '));
+      if (it.note) b.li.push('Note: ' + it.note);
+      // the upgrade goes to Homeworks as an optional line: say what changes if the client takes it
+      const up = NEXT_UP[ch];
+      if (up && E.itemTiers(it).includes(up)) { const r2 = E.priceItem(it, up, o, PIDX); if (r2.sell > r.sell + 0.5) { const m2 = r2.parts.flatMap(p => (p.mats || []).filter(m => m.ord > 0).map(m => `${m.name} ${num(m.ord, 2)} ${m.unit}`)); b.li.push(`If the client upgrades to ${TN[up]}: ${num(r2.ph, 1)} h${m2.length ? '; materials: ' + m2.join(', ') : ''}`); } }
+      blocks.push(b);
+    });
+  });
+  const ord = Object.values(order).filter(x => x.q > 0);
+  if (ord.length) blocks.push({ h: 1, t: 'Materials to order (whole job)', li: ord.map(x => `${x.name}: ${num(x.q, 2)} ${x.unit}`) });
+  const lg = (tot.logi || []).filter(x => x.on && x.key !== 'travel' && !/fuel/i.test(x.label) && (x.sell > 0 || x.q > 0));
+  if (lg.length) blocks.push({ h: 1, t: 'Deliveries and disposal', li: lg.map(x => `${x.label}: ${num(x.q, 2)} ${x.unit}`) });
+  const head = { h: 1, t: 'Crew sheet', sub: [j.client.name, [j.prop.street, j.prop.city].filter(Boolean).join(', ')].filter(Boolean).join(' · '), li: [`${num(tot.ph, 1)} person-hours · about ${num(tot.crewDays, 1)} days for a crew of ${j.settings.crew}`].concat(j.prop.notes ? ['Property: ' + j.prop.notes] : []) };
+  const all = [head].concat(blocks);
+  return { html: notesHtml(all), text: notesText(all) };
+}
 let CBN = null; const CARD_BY_NAME = () => (CBN && CBN.src === E.S) ? CBN.map : (CBN = { src: E.S, map: Object.fromEntries(Object.entries(E.S).map(([sid, s]) => [String(s.name || '').toLowerCase(), +sid])) }).map;
 // estimate title built from the work on it; used until the user types their own
 // the biggest pieces of work first, by their short name ("Hedge Care", not "Hedge Care | Trimming & Shaping")
@@ -1046,12 +1092,12 @@ function buildPayload() {
   const terms = [`Estimate valid ${M.valid_days} days. Optional lines show the next level up for a service. To upgrade, switch the optional line on and the line above it off.`];
   if (anyAssess) terms.push('Lines marked for assessment carry a $45 assessment fee; the firm price follows the assessment.');
   if (anyTm) terms.push('Time and materials lines are estimates, not fixed prices. We will confirm with you before going over the estimate. A 50% deposit is required before time and materials work starts.');
-  const obs = observations();
+  const obs = observations(), crew = crewSheet(job);
   return {
     title: job.title || autoTitle(job) || 'Landscape estimate',
     notes: (job.wants.text ? `<p><strong>Your request</strong></p><p>${esc(job.wants.text.trim()).replace(/\n+/g, '<br>')}</p>` : '') + (obs.length ? `<p><strong>What we noticed on site</strong></p><ul>${obs.map(o => li(esc(o))).join('')}</ul>` : '') + '<p>Prepared on site by Outside Concepts Landscaping.</p>',
     terms: terms.map(t => `<p>${esc(t)}</p>`).join(''),
-    internalNotes: notesHtml(all), internalText: notesText(all),
+    internalNotes: notesHtml(all) + '<hr>' + crew.html, internalText: notesText(all), crewText: crew.text,
     lines, totals: { list: +tot.list.toFixed(2), sub: +tot.sub.toFixed(2), top: +tot.top.toFixed(2), pre: +tot.pre.toFixed(2), gst: +tot.gst.toFixed(2), total: +tot.total.toFixed(2), hours: +tot.ph.toFixed(2), deposit: +tot.deposit.toFixed(2) },
   };
 }
@@ -1072,9 +1118,11 @@ function vSend() {
     <div class="mut sm" id="titleNote">${job.title ? `Your own title. <button class="lnk" data-act="titleAuto">Use the suggested title</button> (${esc(autoTitle(job) || 'none yet')})` : 'Filled in from the work on this estimate and kept up to date. Type to change it.'}</div>
     <div class="mut">${pl.lines.length} lines (${pl.lines.filter(l => l.include).length} switched on) and ${nPhotos} photos. <b>Send to Homeworks</b> saves the job file and opens the Send page in Claude: tap <b>Load job file</b>, pick the newest file, then <b>Upload</b>.</div>
     <div class="bar"><button data-act="sendHW">Send to Homeworks</button><button class="o" data-act="share">Share job file</button><button class="o" data-act="download">Save job file</button></div>
-    <div class="bar"><button class="s o" data-act="copyNotes">Copy internal notes</button></div></div>
+    <div class="bar"><button class="s o" data-act="copyCrew">Copy crew sheet</button><button class="s o" data-act="copyNotes">Copy internal notes</button></div>
+    <div class="mut sm">The crew sheet (tasks and materials, no prices) also goes at the end of the internal notes in Homeworks, ready to paste into the job's visit notes.</div></div>
   <div class="card"><h2>Lines going to Homeworks</h2><table class="tbl"><thead><tr><th>Line</th><th>On</th><th class="num">Hours</th><th class="num">Price</th></tr></thead><tbody>
     ${pl.lines.map(l => `<tr><td>${esc(l.name)}<div class="mut sm">${esc(l.area)}${l.itemId ? ' · ' + l.itemId : ''}</div></td><td>${l.include ? 'on' : '<span class="mut">off</span>'}</td><td class="num">${num(l.budgetedHours, 2)}</td><td class="num">${money(l.price)}</td></tr>`).join('')}</tbody></table>
+    <details style="margin-top:10px"><summary>Crew sheet preview</summary><pre style="white-space:pre-wrap;font-size:13px">${esc(pl.crewText)}</pre></details>
     <details style="margin-top:10px"><summary>Internal notes preview</summary><pre style="white-space:pre-wrap;font-size:13px">${esc(pl.internalText)}</pre></details></div>
   <div class="card"><label>Job notes (internal)<textarea data-bind="notes">${esc(job.notes)}</textarea></label>
     <div class="bar"><button class="s d" data-act="delJob">Delete this estimate</button></div></div>`;
@@ -1613,6 +1661,7 @@ document.addEventListener('click', async e => {
       } catch (err) { if (err && err.name !== 'AbortError') toast('Backup failed: ' + err.message); }
       break;
     }
+    case 'copyCrew': try { await navigator.clipboard.writeText(buildPayload().crewText); toast('Crew sheet copied'); } catch (err) { toast('Copy blocked'); } break;
     case 'copyNotes': try { await navigator.clipboard.writeText(buildPayload().internalText); toast('Internal notes copied'); } catch (err) { toast('Copy blocked'); } break;
     // settings
     case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew' || d.k === 'zone') v = +v; if (d.k === 'minOn' || d.k === 'useCal') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
