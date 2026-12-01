@@ -152,10 +152,16 @@
       log('Creating estimate…');
       est = (await gql('mutation E($i: CreateEstimateInput) { createEstimate(input: $i) { id number } }', { i: { customerId, title: e.title, notes: e.notes, terms: e.terms, internalNotes: e.internalNotes, tags: 'Estimator app' } })).createEstimate;
       log('Draft estimate #' + est.number + ' created');
+      // use each service card as it is in Homeworks now (banner, lead, scope), with this job's "Your estimate" filled in
+      const ids = [...new Set(e.lines.map(l => l.itemId).filter(Boolean).map(Number))]; let cards = {};
+      if (ids.length) try { (await gql(`query I { items(take: ${ids.length}, where: { id: { in: [${ids.join(',')}] } }) { id name description } }`)).items.forEach(it => { cards[it.id] = it; }); }
+      catch (err) { log('Could not read the service cards; using the copies in the app.'); }
+      const cardOf = l => cards[Number(l.itemId)];
+      const descOf = l => { const c = cardOf(l); if (!c || l.est == null || !c.description) return l.description || ''; return c.description.replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').trim() + l.est; };
       for (let k = 0; k < e.lines.length; k += 8) {
         const vars = {}, defs = [], body = [];
         e.lines.slice(k, k + 8).forEach((l, j) => {
-          const i = k + j, input = { name: l.name, description: l.description || '', price: +l.price, quantity: +(l.quantity || 1), taxPercent1: +(l.taxPercent1 ?? 5), budgetedHours: +(l.budgetedHours || 0), sortOrder: i + 1 };
+          const i = k + j, input = { name: l.card && cardOf(l) ? cardOf(l).name : l.name, description: descOf(l), price: +l.price, quantity: +(l.quantity || 1), taxPercent1: +(l.taxPercent1 ?? 5), budgetedHours: +(l.budgetedHours || 0), sortOrder: i + 1 };
           if (l.itemId) input.itemId = l.itemId; if (propertyId) input.propertyId = propertyId;
           vars['i' + i] = input; defs.push(`$i${i}: EstimateLineItemInput`); body.push(`l${i}: createEstimateLineItem(estimateId: ${est.id}, input: $i${i}) { id }`);
         });
