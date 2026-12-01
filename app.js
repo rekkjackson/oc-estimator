@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02g';
+const APP_VERSION = '2026.12.02h';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -507,6 +507,7 @@ function measCard(it, fields, nf) {
   if (!fields.length) return '';
   return `<div class="card${nf.length ? ' needcard' : ''}" id="measCard"><h2>Measurements</h2><div class="row">${fields.map(k => `<label class="${nf.includes(k) ? 'needl' : ''}">${FIELD_LABEL[k]}${nf.includes(k) ? ` <span class="req">${+it.m[k] > 0 ? 'too big?' : 'needed'}</span>` : ''}<input class="${nf.includes(k) ? 'need' : ''}" type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : k === 'hours' ? defHoursOf(it) : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>`;
 }
+const backBar = a => `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="area">← ${esc(a.name)}</button>${RET ? `<button class="s" data-act="go" data-v="${RET}">← Back to ${RET === 'send' ? 'Review and send' : RET === 'present' ? 'the proposal' : RET === 'conf' ? 'confidence' : 'the list'}</button>` : ''}</div>`; // area link, plus a way back to wherever the item was opened from
 function vItem() {
   const a = area(), it = itemOf(); if (!it) { view = 'area'; return vArea(); }
   if (it.kind === 'planting') return vPlanting(a, it);
@@ -516,7 +517,7 @@ function vItem() {
   const fields = fieldsFor(it), nf = needFields(it, tierTab);
   const other = ts.filter(x => x !== tierTab).map(x => [x, needFields(it, x)]).filter(x => x[1].length);
   const sAssess = tierSvcs(it, tierTab).map(s => E.S[s]).find(s => s && s.kind === 'assess');
-  return `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="area">← ${esc(a.name)}</button>${RET ? `<button class="s" data-act="go" data-v="${RET}">← Back to ${RET === 'send' ? 'Review and send' : RET === 'present' ? 'the proposal' : RET === 'conf' ? 'confidence' : 'the list'}</button>` : ''}</div>
+  return `${backBar(a)}
   <h1>${esc(itemTitle(it))}</h1>
   <div class="pricebar sticky"><div><div class="mut">${ts.length > 1 ? TN[tierTab] + ' · ' : ''}${esc(tierWhat(it, tierTab) || '')}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${r.recurring ? 'per visit · ' : ''}${num(r.ph, 2)} person-hours · labour ${money(r.lab)} · materials ${money(r.mat)}</div></div>
   ${ts.length > 1 ? `<div class="tabs">${ts.map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
@@ -626,7 +627,7 @@ function vPlanting(a, it) {
   if (!['F', 'S', 'P'].includes(tierTab)) tierTab = E.chosenTier(it);
   const r = E.priceItem(it, tierTab, o, PIDX);
   const seg = (k, vals) => `<div class="seg">${vals.map(([v, l]) => `<button class="${q[k] === v ? 'on' : ''}" data-act="pq" data-k="${k}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
-  return `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="area">← ${esc(a.name)}</button></div>
+  return `${backBar(a)}
   <h1>${esc(itemTitle(it))}</h1>
   <div class="pricebar sticky"><div><div class="mut">${TN[tierTab]} · ${esc(tierWhat(it, tierTab))}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${(it.plants || []).reduce((s, p) => s + (+p.qty || 0), 0)} plants · plants ${money(r.mat)} · planting ${money(r.lab)}</div></div>
   <div class="tabs">${['F', 'S', 'P'].map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
