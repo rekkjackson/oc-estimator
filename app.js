@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02e';
+const APP_VERSION = '2026.12.02f';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -153,7 +153,7 @@ function confidence0(j) {
         if (c0 < CONF_CHECKED && hrs > 0) { if (!checked) prov += hrs; labour.push({ key, name, hrs, c: c0, checked, q, unit, aid: a.id, iid: it.id, t, item: itemTitle(it), area: a.name }); }
       };
       if (p.tasks && p.tasks.length) p.tasks.forEach(x => add(x.id, plainTask(x.id, x.name), x.h, (E.T[x.id] || {}).conf || 0.7, x.q, x.unit));
-      else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, qk ? +((it.m || {})[qk]) || 0 : 0, s.unit === 'linear ft' ? 'lin ft' : s.unit); }
+      else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, s.conf != null ? s.conf : cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, qk ? +((it.m || {})[qk]) || 0 : 0, s.unit === 'linear ft' ? 'lin ft' : s.unit); }
       (p.mats || []).forEach(m => { const mt = E.MAT[m.id]; if (!mt) return;
         if ((m.cost || 0) > 0 && !/INCLUDED/i.test(mt.status || '')) { const mc = matConf(mt, mpJ[m.id] != null); wd += m.cost * mc; hd += m.cost; }
         if (!(UNSURE.test(mt.status || '') || mt.landed == null)) return;
