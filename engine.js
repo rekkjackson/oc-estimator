@@ -19,7 +19,14 @@
     // ---- matrix pricing: sell = MAX(min, base + ceil((q-above)/inc) * inc_price) ----
     function matrix(s, q) {
       if (!(q > 0)) return { sell: 0, ph: 0 };
-      const n = (s.above > 0 && s.inc > 0 && q > s.above + 1e-9) ? Math.ceil((q - s.above) / s.inc - 1e-9) : 0;
+      const steps = (from, to) => (s.inc > 0 && to > from + 1e-9) ? Math.ceil((to - from) / s.inc - 1e-9) : 0;
+      if (!(s.above > 0)) return { sell: Math.max(s.min || 0, s.base), ph: s.base_ph };
+      // optional second band: one rate from `above` to `above2`, a second rate beyond it
+      if (s.above2 > s.above) {
+        const n1 = steps(s.above, Math.min(q, s.above2)), n2 = steps(s.above2, q);
+        return { sell: Math.max(s.min || 0, s.base + n1 * s.inc_price + n2 * s.inc2_price), ph: s.base_ph + n1 * s.inc_ph + n2 * s.inc2_ph };
+      }
+      const n = steps(s.above, q);
       return { sell: Math.max(s.min || 0, s.base + n * s.inc_price), ph: s.base_ph + n * s.inc_ph };
     }
 
