@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02v';
+const APP_VERSION = '2026.12.02s';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -49,7 +49,6 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSO
 let M, PL, E, PIDX;
 let jobs = [], job = null, view = 'jobs', areaId = null, itemId = null, tierTab = null, sheet = null, photoCache = {};
 let CLIENT = false; // client is looking at the proposal: tabs and settings hidden, a PIN gets the estimator back
-let VIS = { list: null, loading: false, err: null }, LIVE = { q: '', list: null, busy: false, err: null };
 let RET = null, saveTimer = null, CUST = null, CAL = null, LB = { examples: {}, reviews: {} }; // cached Homeworks customer list
 
 function blankJob() {
@@ -384,13 +383,12 @@ function hwProps() {
 function hwSheet() {
   const H = HWS, c = H.jf.customer, e = H.jf.estimate, sent = job.hw;
   const head = `<div class="sheet-h"><h2>Send to Homeworks</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
-  if (H.res && H.res.photosOnly) { const p = H.res.photos || {}; return head + (p.none ? '<div class="mut">No photos on this estimate.</div>' : p.failed ? `<div class="flag">${p.sent} sent, ${p.failed} not sent. ${esc(p.message)}</div>` : `<div class="ok-banner" style="display:block"><b>${p.sent} photo${p.sent === 1 ? '' : 's'} added in Homeworks.</b></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
-  if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Matches the app to the cent.</div>' : `<div class="flag">The app showed ${money(r.want)} before GST; Homeworks shows ${money(r.subtotal)}. Check the switched-on lines.</div>`}</div>${r.photos ? (r.photos.failed ? `<div class="flag">${r.photos.sent} photo${r.photos.sent === 1 ? '' : 's'} sent, ${r.photos.failed} not sent. ${esc(r.photos.message)} Photos are still on this tablet and in the job file.</div>` : `<div>${r.photos.sent} photo${r.photos.sent === 1 ? '' : 's'} added to the property${job.hwVisitId ? ' and the site visit' : ''} in Homeworks.</div>`) : ''}<div class="mut">Review it in Homeworks, then send it to the client from there.</div>`
+  if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Matches the app to the cent.</div>' : `<div class="flag">The app showed ${money(r.want)} before GST; Homeworks shows ${money(r.subtotal)}. Check the switched-on lines.</div>`}</div><div class="mut">Review it in Homeworks, then send it to the client from there. Photos stay on this tablet and in the job file.</div>`
     : `<div class="flag big">${esc(r.message)}</div>${r.partial ? `<div class="flag">Draft estimate #${esc(r.partial.number)} was created but is not complete. Open it in Homeworks to finish or delete it before sending again.</div>` : ''}<div class="bar"><button class="o" data-act="hwGo">Try again</button></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
   if (H.busy) return head + `<div class="mut">Uploading. Keep the app open.</div><div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`;
   const props = H.err || H.searching ? [] : hwProps();
   return head + `<div class="mut">${esc(e.title)} · ${money(e.totals.pre)} before GST · ${e.lines.length} lines</div>
-  ${sent ? `<div class="flag">This estimate was already sent as #${esc(sent.number)} on ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}. Sending again makes a second estimate.</div>${sent.complete ? `<div class="bar"><button class="o" data-act="hwPhotos">Send photos only${sent.photos ? ' (again)' : ''}</button></div>` : ''}` : ''}
+  ${sent ? `<div class="flag">This estimate was already sent as #${esc(sent.number)} on ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}. Sending again makes a second estimate.</div>` : ''}
   <h3>Customer</h3>${H.searching ? '<div class="mut">Searching Homeworks…</div>' : H.err ? `<div class="flag">${esc(H.err)}</div><div class="bar"><button class="o" data-act="hwFind">Try again</button><button class="o" data-act="go" data-v="settings">Settings</button></div>` : `
   ${H.matches.map(m => `<button class="opt ${H.choice === m.id ? 'on' : ''}" data-act="hwPick" data-v="${m.id}"><b>${esc(m.fullName)}</b><span class="mut sm">${esc([m.email, m.phone || m.cell, m.address && m.address.street1].filter(Boolean).join(' · '))}</span></button>`).join('')}
   <button class="opt ${H.choice === 'new' ? 'on' : ''}" data-act="hwPick" data-v="new"><b>Create new customer</b><span class="mut sm">${esc(c.fullName || 'No name')} · ${esc([c.email, c.phone].filter(Boolean).join(' · ') || 'no contact details')}</span></button>
@@ -405,104 +403,18 @@ function hwSheet() {
 async function hwGo() {
   if (!HWS || HWS.busy) return; HWS.busy = true; HWS.log = []; HWS.res = null; renderSheet();
   const res = await OCHW.upload(HWS.jf, HWS.choice, HWS.prop, (m, w) => { HWS.log.push([m, w]); renderSheet(); });
-  if (res.ok || res.partial) { job.hw = { id: (res.partial || res).id, number: (res.partial || res).number, at: new Date().toISOString(), complete: res.ok }; if (res.ok) job.status = 'sent'; save(); }
-  if (res.ok) { job.hw.propertyId = res.propertyId || job.prop.hwPropId || null; save(); await sendPhotos(res);
-    if (job.hwVisitId && !job.hw.visitClosed) { try { await OCHW.gql('mutation X($id: SafeInt!) { closeEvent(eventId: $id) { id status } }', { id: job.hwVisitId }); job.hw.visitClosed = true; save(); HWS.log.push(['Site visit marked done in Homeworks']); } catch (e) { HWS.log.push(['Site visit left open: ' + e.message, true]); } }
-  }
   HWS.busy = false; HWS.res = res;
+  if (res.ok || res.partial) { job.hw = { id: (res.partial || res).id, number: (res.partial || res).number, at: new Date().toISOString(), complete: res.ok }; if (res.ok) job.status = 'sent'; save(); }
   renderSheet();
 }
-async function sendPhotos(res) {
-  {
-    const photos = [];
-    for (const a of job.areas) for (const id of (a.photos || [])) { const p = await DB.get('photos', id).catch(() => null); if (p && p.dataUrl) photos.push({ dataUrl: p.dataUrl, area: a.name }); }
-    let pid = (job.hw && job.hw.propertyId) || job.prop.hwPropId || null;
-    if (!pid && job.hw && job.hw.id) { try { const q = await OCHW.gql(`query P { estimates(take: 1, where: { id: { equals: ${Number(job.hw.id)} } }) { lineItems { propertyId } } }`); pid = ((q.estimates[0] || {}).lineItems || []).map(l => l.propertyId).find(Boolean) || null; } catch (e) { } }
-    const where = { propertyId: pid, eventId: job.hwVisitId || null };
-    if (photos.length && (where.propertyId || where.eventId)) {
-      HWS.log.push([`Sending ${photos.length} photo${photos.length > 1 ? 's' : ''}…`]); renderSheet();
-      res.photos = await OCHW.uploadPhotos(photos, where, (m, w) => { HWS.log.push([m, w]); renderSheet(); });
-      job.hw.photos = (job.hw.photos || 0) + res.photos.sent; save();
-    } else if (photos.length) res.photos = { sent: 0, failed: photos.length, message: 'No property or site visit to attach photos to. Pick a property when sending.' };
-    else res.photos = { sent: 0, failed: 0, none: true };
-  }
-}
-async function hwPhotosOnly() {
-  if (!HWS || HWS.busy) return; HWS.busy = true; HWS.log = []; renderSheet();
-  const res = { ok: true, number: job.hw.number, photosOnly: true }; await sendPhotos(res);
-  HWS.busy = false; HWS.res = res; renderSheet();
-}
 let JOBQ = '';
-// ---------- booked site visits from Homeworks (Phone Hub bookings) ----------
-const ymdTZ = (addDays = 0) => { const t = new Date(Date.now() + addDays * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver' }).format(t); };
-const t12 = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
-const dayLbl = d => d === ymdTZ(0) ? 'Today' : d === ymdTZ(1) ? 'Tomorrow' : new Date(d + 'T12:00:00Z').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-async function loadVisits() {
-  if (VIS.loading) return;
-  if (!navigator.onLine) { VIS = { list: VIS.list || [], err: 'Offline. Booked visits load when the tablet has signal.' }; return; }
-  if (!OCHW.status().connected) { VIS = { list: [], err: 'Connect Homeworks in Settings to see booked site visits here.' }; return; }
-  VIS.loading = true;
-  try { VIS = { list: await OCHW.bookedVisits(ymdTZ(-2), ymdTZ(21)), err: null }; }
-  catch (e) { VIS = { list: VIS.list || [], err: e.message }; }
-  VIS.loading = false;
-  if (view === 'jobs' && !sheet) rerenderKeepScroll();
-}
-function visitsHtml() {
-  if (VIS.list === null && !VIS.err) { setTimeout(loadVisits, 0); return '<div class="card"><h2>Booked site visits</h2><div class="mut">Loading from Homeworks…</div></div>'; }
-  const rows = (VIS.list || []).map(v => {
-    const c = v.customer || {}, a = (v.property && v.property.address) || c.address || {}, have = jobs.find(j => j.hwVisitId === v.id);
-    return `<div class="it"><div class="n"><b>${esc(c.fullName || v.title)}</b><div class="mut">${esc(dayLbl(v.startDate))}${v.startTime ? ' ' + esc(t12(v.startTime)) : ''} · ${esc([a.street1, a.city].filter(Boolean).join(', ') || 'No address')}</div></div>
-      ${have ? `<button class="s o" data-act="openJob" data-id="${have.id}">Open</button>` : `<button class="s" data-act="visStart" data-id="${v.id}" ${c.id ? '' : 'disabled'}>Start estimate</button>`}</div>`;
-  }).join('');
-  return `<div class="card"><div class="bar" style="justify-content:space-between;margin:0"><h2 style="margin:0">Booked site visits</h2><button class="s o" data-act="visReload">Refresh</button></div>
-    ${VIS.err ? `<div class="mut sm">${esc(VIS.err)}</div>` : ''}${rows || (VIS.err ? '' : '<div class="mut">No site visits booked in Homeworks for the next 3 weeks.</div>')}</div>`;
-}
-async function visStart(id) {
-  const v = (VIS.list || []).find(x => x.id === id); if (!v || !v.customer) return;
-  const c = v.customer, pr = v.property || ((c.properties || []).length === 1 ? c.properties[0] : null), a = (pr && pr.address) || c.address || {};
-  const desc = String(v.description || ''), line = k => { const m = desc.match(new RegExp('^' + k + ':\\s*(.+)$', 'mi')); return m ? m[1].trim() : ''; };
-  const j = blankJob();
-  j.client = { name: c.fullName || '', email: c.email || '', phone: c.cell || c.phone || '', cell: c.cell || '', hwId: c.id };
-  j.prop = { street: a.street1 || '', city: a.city || j.prop.city, zip: a.zip || '', notes: desc ? 'From the booking call:\n' + desc.replace(/^\[Phone Hub\][^\n]*\n?/, '') : '' };
-  if (pr) j.prop.hwPropId = pr.id;
-  j.wants.text = [line('Scope'), line('Services') && 'Services asked about: ' + line('Services')].filter(Boolean).join('\n');
-  j.hwVisitId = v.id;
-  jobs.push(j); job = j; await DB.put('jobs', j); ls.set('oce-current', j.id); view = 'client'; render();
-  toast('Started from the booking. Linked to ' + (c.fullName || 'the Homeworks customer') + '.');
-}
-async function liveFind() {
-  const q = LIVE.q || job.client.phone || job.client.name; if (!q) return;
-  LIVE.busy = true; LIVE.err = null; rerenderKeepScroll();
-  try { LIVE.list = await OCHW.searchLive(q); } catch (e) { LIVE.err = e.message; LIVE.list = []; }
-  LIVE.busy = false; rerenderKeepScroll();
-}
-function liveUse(id) {
-  const x = (LIVE.list || []).find(c => c.id === id); if (!x) return;
-  const c = job.client, p = job.prop;
-  c.hwId = x.id; c.name = x.fullName || c.name; c.email = x.email || c.email; c.phone = x.cell || x.phone || c.phone;
-  const st = (p.street || '').toLowerCase().slice(0, 10), props = x.properties || [];
-  const prop = props.find(q => st && ((q.address && q.address.street1) || '').toLowerCase().startsWith(st)) || (props.length === 1 ? props[0] : null);
-  if (prop) { p.hwPropId = prop.id; p.street = (prop.address && prop.address.street1) || p.street; p.city = (prop.address && prop.address.city) || p.city; p.zip = (prop.address && prop.address.zip) || p.zip; }
-  else if (!p.street && x.address) { p.street = x.address.street1 || ''; p.city = x.address.city || p.city; p.zip = x.address.zip || p.zip; }
-  LIVE = { q: '', list: null, busy: false, err: null }; save(); rerenderKeepScroll();
-}
-function liveHtml() {
-  if (!job || job.client.hwId || !OCHW.status().connected || !navigator.onLine) return '';
-  return `<div class="row" style="margin-top:6px"><label>Search Homeworks now<input id="liveQ" type="search" placeholder="Name or phone" value="${esc(LIVE.q)}"></label></div>
-    <div class="bar"><button class="s o" data-act="liveFind">${LIVE.busy ? 'Searching…' : 'Search'}</button></div>
-    ${LIVE.err ? `<div class="flag">${esc(LIVE.err)}</div>` : ''}${LIVE.list ? (LIVE.list.length ? LIVE.list.map(x => `<div class="it"><div class="n"><b>${esc(x.fullName)}</b><div class="mut sm">${esc([x.email, x.cell || x.phone, x.address && x.address.street1].filter(Boolean).join(' · '))}</div></div><button class="s" data-act="liveUse" data-id="${x.id}">Use</button></div>`).join('') : '<div class="mut sm">No match in Homeworks.</div>') : ''}`;
-}
-
-const TOTC = new Map();
-const totCached = j => { const k = (j.updated || '') + '|' + (M && M.version) + '|' + (CAL && (CAL.saved || CAL.at) || ''); const c = TOTC.get(j.id); if (c && c.k === k) return c.t; const t = TOT(j); TOTC.set(j.id, { k, t }); return t; };
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   return `<h1>Estimates</h1>
   <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
-  ${visitsHtml()}
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
   <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
-    const t = totCached(j);
+    const t = TOT(j);
     return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
       <div class="p money">${money0(t.total)}</div><button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
@@ -518,7 +430,7 @@ function vClient() {
   return `<h1>Client and wants</h1>
   <div class="grid"><div class="card"><h2>Client</h2>
     <label>Name<input data-bind="client.name" data-live="cm" value="${esc(c.name)}" autocomplete="off"></label>
-    <div id="cm">${custMatchHtml()}</div>${liveHtml()}
+    <div id="cm">${custMatchHtml()}</div>
     <div class="row"><label>Email<input type="email" data-bind="client.email" data-live="cm" value="${esc(c.email)}"></label><label>Phone<input type="tel" data-bind="client.phone" value="${esc(c.phone)}"></label></div>
     <label>Street address<input data-bind="prop.street" data-live="cm" value="${esc(p.street)}"></label>
     <div class="row">${cityField(p)}<label>Postal code<input data-bind="prop.zip" value="${esc(p.zip)}"></label></div>
@@ -1371,6 +1283,7 @@ function logistics(j, force) {
         (p.mats || []).forEach(m => { const b = (m.slot || '').split('.')[0]; if (m.unit === 'yd³') { if (ORGANIC.includes(b)) vol.org += m.ord || 0; else if (AGG.includes(b)) vol.agg += m.ord || 0; } if (HARD.includes(b) && (m.ord || 0) > 0) hard = true; if (m.id === 'GTN') plants += m.q || 0; });
         (p.tasks || []).forEach(x => { if (x.id.startsWith('EXC-')) soilOut += x.q; if (x.id === 'SOD-REMOVE') soilOut += x.q * 2.5 / 324; if (x.id === 'PATIO-EXC') soilOut += x.q * ((+it.m.exc) || 7) / 324; if (x.id === 'PAVER-LIFT') debris += x.q * 3 / 324; });
         if (p.sid === 474947) green += (+it.m.count || 0) * 0.5;
+        if (p.sid === 478121) { const qa = it.qa || {}, per = { small: 1.5, med: 3, large: 5 }[qa['treerm.size'] || 'med'] || 3; green += (+it.m.count || 0) * per * (qa['treerm.wood'] === 'rounds' ? 0.4 : 1); }
       });
     });
   });
@@ -1387,7 +1300,7 @@ function logistics(j, force) {
   if (plants >= 15) out.push({ key: 'nur', id: 'DEL-010', label: 'Nursery delivery', q: 1, unit: 'delivery', why: `${plants} plants` });
   if (soilOut >= 0.5) out.push({ key: 'soil', id: 'DSP-002', label: 'Dump fee: soil, fill and sod', q: Math.ceil(soilOut * 1.25 * 2) / 2, unit: 'yd³', why: `${num(soilOut, 1)} yd³ dug out, +25% swell` });
   if (debris >= 0.25) out.push({ key: 'conc', id: 'DSP-003', label: 'Dump fee: concrete and paver debris', q: Math.ceil(debris * 2) / 2, unit: 'yd³', why: 'lifted paving' });
-  out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? 'shrub removal' : 'enter loads if hauling', manual: !green });
+  out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? 'shrub and tree removal' : 'enter loads if hauling', manual: !green });
   // own dump runs: crew travel, unloading and return (DUMP-RUN task), one per 8 yd³ load
   const ov0 = j.logi || {}, qOf = k => { const o2 = ov0[k] || {}; const base = out.find(x => x.key === k); if (!base) return 0; if (o2.on === false) return 0; return o2.q != null && o2.q !== '' ? +o2.q : base.q; };
   const loads = ['soil', 'conc', 'green'].reduce((n, k) => n + Math.ceil(qOf(k) / 8 - 1e-9), 0);
@@ -1602,10 +1515,6 @@ document.addEventListener('click', async e => {
     case 'dupJob': { const src = jobs.find(j => j.id === d.id); const c = JSON.parse(JSON.stringify(src)); c.id = uid(); c.created = c.updated = new Date().toISOString(); c.status = 'draft'; c.client.name = (c.client.name || 'Client') + ' (copy)'; c.areas.forEach(x => x.photos = []); jobs.push(c); await DB.put('jobs', c); toast('Copied without photos'); render(); break; }
     case 'delJob': if (!window.confirm('Delete this estimate from the tablet?')) return; for (const x of job.areas) for (const id of x.photos) await DB.del('photos', id).catch(() => { }); await DB.del('jobs', job.id); jobs = jobs.filter(j => j.id !== job.id); job = null; view = 'jobs'; render(); break;
     case 'hwUse': hwUse(+d.id); rerenderKeepScroll(); toast('Linked to the Homeworks customer'); break;
-    case 'visStart': await visStart(Number(d.id)); break;
-    case 'visReload': VIS = { list: null, loading: false, err: null }; render(); break;
-    case 'liveFind': { const el = $('#liveQ'); LIVE.q = el ? el.value : ''; await liveFind(); break; }
-    case 'liveUse': liveUse(Number(d.id)); break;
     case 'hwUnlink': delete job.client.hwId; delete job.prop.hwPropId; save(); rerenderKeepScroll(); break;
     case 'tile': { const t = d.t, l = job.wants.tiles; const i = l.indexOf(t); i < 0 ? l.push(t) : l.splice(i, 1); save(); rerenderKeepScroll(); break; }
     case 'addSug': {
@@ -1726,7 +1635,6 @@ document.addEventListener('click', async e => {
     case 'hwProp': { HWS.prop = ['new', 'none'].includes(d.v) ? d.v : +d.v; renderSheet(); break; }
     case 'hwFind': { const q = ($('#hwQ') || {}).value || ''; await hwFind(q.trim()); break; }
     case 'hwGo': { await hwGo(); break; }
-    case 'hwPhotos': { await hwPhotosOnly(); break; }
     case 'sendOverride': {
       const why = (OVR_TXT || '').trim();
       if (why.length < 8) { toast('Write a short reason first'); break; }
@@ -1930,7 +1838,6 @@ function dataIssueBar() {
 async function afterData() {
   try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
-  if (navigator.onLine && OCHW.status().connected) OCHW.warm(); // renew the Homeworks sign-in in the background so Send and Booked visits answer straight away
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
   try { jobs = await DB.all('jobs'); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
   const cur = ls.get('oce-current', null); job = jobs.find(j => j.id === cur) || null;

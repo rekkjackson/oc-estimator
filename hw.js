@@ -90,16 +90,7 @@
     let claims = {}; try { claims = JSON.parse(atob(j.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { }
     put({ access: j.access_token, refresh: j.refresh_token || st().refresh, exp: Date.now() + ((j.expires_in || 3600) - 60) * 1000, rexp: j.refresh_token ? Date.now() + 14 * 86400 * 1000 : st().rexp, username: claims.username || st().username });
   }
-  // one renewal at a time: Homeworks refresh tokens rotate, so two renewals racing would sign the device out
-  let renewing = null;
   async function token() {
-    const s = st();
-    if (s.access && s.exp > Date.now()) return s.access;
-    if (renewing) return renewing;
-    renewing = renew().finally(() => { renewing = null; });
-    return renewing;
-  }
-  async function renew() {
     const s = st();
     if (s.access && s.exp > Date.now()) return s.access;
     if (!s.refresh) throw new HWError('signin', 'Not connected to Homeworks. Connect it in Settings.', 'token');
@@ -185,37 +176,8 @@
       if (offs.length) log(offs.length + ' option lines switched off');
       const fin = (await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id number subtotal tax total } }`)).estimates[0];
       const want = +(e.totals.list != null ? e.totals.list : e.totals.pre);
-      return { ok: true, id: est.id, propertyId, customerId, number: fin.number, subtotal: +fin.subtotal, tax: +fin.tax, total: +fin.total, match: Math.abs(want - +fin.subtotal) <= 0.05, want };
+      return { ok: true, id: est.id, number: fin.number, subtotal: +fin.subtotal, tax: +fin.tax, total: +fin.total, match: Math.abs(want - +fin.subtotal) <= 0.05, want };
     } catch (err) { return { ok: false, partial: est, message: err.message, code: err.code }; }
-  }
-
-  // ---------- photos: Homeworks storage link -> relay /upload -> attach to the property and the site visit ----------
-  async function uploadPhotos(photos, where, log) {
-    const done = { sent: 0, failed: 0, message: '' };
-    if (!RELAY()) { done.message = 'Photos need the relay. Add it in Settings.'; return done; }
-    // a photo counts as sent once it is on the property or the site visit; one refusing does not fail the other
-    const attach = async (key) => {
-      const tries = [key, key.replace(/^.*\//, '')]; let any = false, last = null;
-      for (const [m, idName, id] of [['addPropertyMedia', 'propertyId', where.propertyId], ['addEventMedia', 'eventId', where.eventId]]) {
-        if (!id) continue;
-        for (const t of tries) { try { await gql(`mutation A($id: SafeInt!, $t: String!) { ${m}(${idName}: $id, tempFileName: $t) { id } }`, { id, t }); any = true; break; } catch (e) { last = e; } }
-      }
-      if (!any) throw new HWError('attach', /not found/i.test((last && last.message) || '') ? 'The property and site visit are no longer in Homeworks (deleted?). Check the customer still exists.' : ((last && last.message) || 'Homeworks would not attach the photo.'), 'photo upload');
-    };
-    for (let i = 0; i < photos.length; i++) {
-      const p = photos[i];
-      try {
-        const blob = await (await fetch(p.dataUrl)).blob(), type = blob.type || 'image/jpeg';
-        const up = (await gql('mutation U($c: String!, $s: SafeInt!) { createUpload(contentType: $c, size: $s) { key uploadUrl } }', { c: type, s: blob.size })).createUpload;
-        const r = await call(RELAY() + '/upload', { method: 'POST', headers: { 'content-type': type, 'x-upload-url': up.uploadUrl }, body: blob }, 'photo upload');
-        const j = await r.json().catch(() => ({}));
-        if (r.status === 403 && j.error === 'relay_path') { done.message = 'The relay needs the v4 update to send photos (see the setup notes).'; done.failed = photos.length - done.sent; return done; }
-        if (!r.ok || !j.ok) throw new HWError('upload', 'Storage refused the photo' + (j.status ? ' (' + j.status + ')' : '') + (j.detail ? ': ' + j.detail.replace(/<[^>]+>/g, ' ').trim().slice(0, 140) : ''), 'photo upload');
-        await attach(up.key);
-        done.sent++; log(`Photo ${i + 1} of ${photos.length} added`);
-      } catch (e) { done.failed++; done.message = e.message; log(`Photo ${i + 1} not sent: ${e.message}`, true); if (done.failed >= 2 && !done.sent) break; }
-    }
-    return done;
   }
 
   // ---------- draft cleanup ----------
@@ -240,21 +202,6 @@
     return ids.length;
   }
 
-  // booked site visits (Estimate meetings, e.g. from the Phone Hub) so a visit starts already linked to the customer
-  const VF = 'id title description startDate startTime customer { id fullName email phone cell address { street1 city zip } properties { id name address { street1 city zip } } } property { id name address { street1 city zip } }';
-  async function bookedVisits(from, until) {
-    return (await gql(`query Visits($w: EventFilter) { events(take: 50, where: $w, orderBy: [{ startDate: asc }]) { ${VF} } }`,
-      { w: { isDeleted: false, type: { equals: 'MEETING' }, categoryId: { equals: 94 }, status: { in: ['OPEN', 'WAITLISTED'] }, startDate: { gte: from, lte: until } } })).events || [];
-  }
-  async function searchLive(q) {
-    q = String(q || '').trim(); const d = q.replace(/\D/g, ''), OR = [];
-    if (d.length >= 7) { const t = d.slice(-7); [t, t.slice(0, 3) + '-' + t.slice(3)].forEach(v => OR.push({ phone: { contains: v } }, { cell: { contains: v } })); }
-    else if (q.includes('@')) OR.push({ email: { equals: q } });
-    else if (q.length >= 2) OR.push({ fullName: { contains: q } });
-    if (!OR.length) return [];
-    return (await gql(`query Live($w: CustomerFilter) { customers(take: 8, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR } })).customers || [];
-  }
-  const warm = () => token().catch(() => { });
-  const api = { warm, RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, score, bookedVisits, searchLive, uploadPhotos, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
+  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);

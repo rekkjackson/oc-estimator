@@ -72,6 +72,12 @@
       { id: 'size', label: 'Tree size', opts: [['small', 'Small (from the ground)', { f: 0.8 }], ['med', 'Medium (ladder)', {}], ['large', 'Large', { f: 1.6 }]], def: 'med' },
       { id: 'last', label: 'Last pruned', opts: [['recent', 'Within 2 years', {}], ['long', 'Longer ago', { f: 1.4 }]], def: 'recent' },
     ] },
+    treerm: { svcs: [478121], qs: [
+      { id: 'size', label: 'Tree size', opts: [['small', 'Small (under 15 ft)', { f: 0.75 }], ['med', 'Medium (15–25 ft)', {}], ['large', 'Larger (25–35 ft)', { f: 1.75 }]], def: 'med', help: 'Over 35 ft, near power lines or leaning over the house: refer to an arborist.' },
+      { id: 'drop', label: 'Room to drop it', opts: [['open', 'Open: fell in one piece', {}], ['tight', 'Tight: near house or fence, take down in sections', { f: 1.4 }]], def: 'open' },
+      { id: 'stump', label: 'Stump', opts: [['flush', 'Cut flush to the ground', { off: ['STUMP-DIG'] }], ['dig', 'Dig out (small stumps only)', { f: 1.4, on: ['STUMP-DIG'] }]], def: 'flush' },
+      { id: 'wood', label: 'Wood and brush', opts: [['haul', 'Haul everything away', {}], ['rounds', 'Leave wood rounds, haul the brush', { f: 0.9 }]], def: 'haul' },
+    ] },
     removal: { svcs: [474947], qs: [
       { id: 'size', label: 'Shrub size', opts: [['small', 'Mostly small', { f: 0.8 }], ['med', 'Medium', {}], ['large', 'Large', { f: 1.5 }]], def: 'med' },
       { id: 'roots', label: 'Roots', opts: [['cut', 'Cut at ground level', {}], ['dig', 'Dig out root balls', { f: 1.4 }]], def: 'dig' },
