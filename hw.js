@@ -193,13 +193,14 @@
   async function uploadPhotos(photos, where, log) {
     const done = { sent: 0, failed: 0, message: '' };
     if (!RELAY()) { done.message = 'Photos need the relay. Add it in Settings.'; return done; }
+    // a photo counts as sent once it is on the property or the site visit; one refusing does not fail the other
     const attach = async (key) => {
-      const tries = [key, key.replace(/^.*\//, '')];
+      const tries = [key, key.replace(/^.*\//, '')]; let any = false, last = null;
       for (const [m, idName, id] of [['addPropertyMedia', 'propertyId', where.propertyId], ['addEventMedia', 'eventId', where.eventId]]) {
-        if (!id) continue; let ok = false, last = null;
-        for (const t of tries) { try { await gql(`mutation A($id: SafeInt!, $t: String!) { ${m}(${idName}: $id, tempFileName: $t) { id } }`, { id, t }); ok = true; break; } catch (e) { last = e; } }
-        if (!ok) throw last;
+        if (!id) continue;
+        for (const t of tries) { try { await gql(`mutation A($id: SafeInt!, $t: String!) { ${m}(${idName}: $id, tempFileName: $t) { id } }`, { id, t }); any = true; break; } catch (e) { last = e; } }
       }
+      if (!any) throw new HWError('attach', /not found/i.test((last && last.message) || '') ? 'The property and site visit are no longer in Homeworks (deleted?). Check the customer still exists.' : ((last && last.message) || 'Homeworks would not attach the photo.'), 'photo upload');
     };
     for (let i = 0; i < photos.length; i++) {
       const p = photos[i];
