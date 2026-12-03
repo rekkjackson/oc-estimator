@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02s';
+const APP_VERSION = '2026.12.02u';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -384,12 +384,13 @@ function hwProps() {
 function hwSheet() {
   const H = HWS, c = H.jf.customer, e = H.jf.estimate, sent = job.hw;
   const head = `<div class="sheet-h"><h2>Send to Homeworks</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
-  if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Matches the app to the cent.</div>' : `<div class="flag">The app showed ${money(r.want)} before GST; Homeworks shows ${money(r.subtotal)}. Check the switched-on lines.</div>`}</div><div class="mut">Review it in Homeworks, then send it to the client from there. Photos stay on this tablet and in the job file.</div>`
+  if (H.res && H.res.photosOnly) { const p = H.res.photos || {}; return head + (p.none ? '<div class="mut">No photos on this estimate.</div>' : p.failed ? `<div class="flag">${p.sent} sent, ${p.failed} not sent. ${esc(p.message)}</div>` : `<div class="ok-banner" style="display:block"><b>${p.sent} photo${p.sent === 1 ? '' : 's'} added in Homeworks.</b></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
+  if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Matches the app to the cent.</div>' : `<div class="flag">The app showed ${money(r.want)} before GST; Homeworks shows ${money(r.subtotal)}. Check the switched-on lines.</div>`}</div>${r.photos ? (r.photos.failed ? `<div class="flag">${r.photos.sent} photo${r.photos.sent === 1 ? '' : 's'} sent, ${r.photos.failed} not sent. ${esc(r.photos.message)} Photos are still on this tablet and in the job file.</div>` : `<div>${r.photos.sent} photo${r.photos.sent === 1 ? '' : 's'} added to the property${job.hwVisitId ? ' and the site visit' : ''} in Homeworks.</div>`) : ''}<div class="mut">Review it in Homeworks, then send it to the client from there.</div>`
     : `<div class="flag big">${esc(r.message)}</div>${r.partial ? `<div class="flag">Draft estimate #${esc(r.partial.number)} was created but is not complete. Open it in Homeworks to finish or delete it before sending again.</div>` : ''}<div class="bar"><button class="o" data-act="hwGo">Try again</button></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
   if (H.busy) return head + `<div class="mut">Uploading. Keep the app open.</div><div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`;
   const props = H.err || H.searching ? [] : hwProps();
   return head + `<div class="mut">${esc(e.title)} · ${money(e.totals.pre)} before GST · ${e.lines.length} lines</div>
-  ${sent ? `<div class="flag">This estimate was already sent as #${esc(sent.number)} on ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}. Sending again makes a second estimate.</div>` : ''}
+  ${sent ? `<div class="flag">This estimate was already sent as #${esc(sent.number)} on ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}. Sending again makes a second estimate.</div>${sent.complete ? `<div class="bar"><button class="o" data-act="hwPhotos">Send photos only${sent.photos ? ' (again)' : ''}</button></div>` : ''}` : ''}
   <h3>Customer</h3>${H.searching ? '<div class="mut">Searching Homeworks…</div>' : H.err ? `<div class="flag">${esc(H.err)}</div><div class="bar"><button class="o" data-act="hwFind">Try again</button><button class="o" data-act="go" data-v="settings">Settings</button></div>` : `
   ${H.matches.map(m => `<button class="opt ${H.choice === m.id ? 'on' : ''}" data-act="hwPick" data-v="${m.id}"><b>${esc(m.fullName)}</b><span class="mut sm">${esc([m.email, m.phone || m.cell, m.address && m.address.street1].filter(Boolean).join(' · '))}</span></button>`).join('')}
   <button class="opt ${H.choice === 'new' ? 'on' : ''}" data-act="hwPick" data-v="new"><b>Create new customer</b><span class="mut sm">${esc(c.fullName || 'No name')} · ${esc([c.email, c.phone].filter(Boolean).join(' · ') || 'no contact details')}</span></button>
@@ -404,9 +405,32 @@ function hwSheet() {
 async function hwGo() {
   if (!HWS || HWS.busy) return; HWS.busy = true; HWS.log = []; HWS.res = null; renderSheet();
   const res = await OCHW.upload(HWS.jf, HWS.choice, HWS.prop, (m, w) => { HWS.log.push([m, w]); renderSheet(); });
-  HWS.busy = false; HWS.res = res;
   if (res.ok || res.partial) { job.hw = { id: (res.partial || res).id, number: (res.partial || res).number, at: new Date().toISOString(), complete: res.ok }; if (res.ok) job.status = 'sent'; save(); }
+  if (res.ok) { job.hw.propertyId = res.propertyId || job.prop.hwPropId || null; save(); await sendPhotos(res);
+    if (job.hwVisitId && !job.hw.visitClosed) { try { await OCHW.gql('mutation X($id: SafeInt!) { closeEvent(eventId: $id) { id status } }', { id: job.hwVisitId }); job.hw.visitClosed = true; save(); HWS.log.push(['Site visit marked done in Homeworks']); } catch (e) { HWS.log.push(['Site visit left open: ' + e.message, true]); } }
+  }
+  HWS.busy = false; HWS.res = res;
   renderSheet();
+}
+async function sendPhotos(res) {
+  {
+    const photos = [];
+    for (const a of job.areas) for (const id of (a.photos || [])) { const p = await DB.get('photos', id).catch(() => null); if (p && p.dataUrl) photos.push({ dataUrl: p.dataUrl, area: a.name }); }
+    let pid = (job.hw && job.hw.propertyId) || job.prop.hwPropId || null;
+    if (!pid && job.hw && job.hw.id) { try { const q = await OCHW.gql(`query P { estimates(take: 1, where: { id: { equals: ${Number(job.hw.id)} } }) { lineItems { propertyId } } }`); pid = ((q.estimates[0] || {}).lineItems || []).map(l => l.propertyId).find(Boolean) || null; } catch (e) { } }
+    const where = { propertyId: pid, eventId: job.hwVisitId || null };
+    if (photos.length && (where.propertyId || where.eventId)) {
+      HWS.log.push([`Sending ${photos.length} photo${photos.length > 1 ? 's' : ''}…`]); renderSheet();
+      res.photos = await OCHW.uploadPhotos(photos, where, (m, w) => { HWS.log.push([m, w]); renderSheet(); });
+      job.hw.photos = (job.hw.photos || 0) + res.photos.sent; save();
+    } else if (photos.length) res.photos = { sent: 0, failed: photos.length, message: 'No property or site visit to attach photos to. Pick a property when sending.' };
+    else res.photos = { sent: 0, failed: 0, none: true };
+  }
+}
+async function hwPhotosOnly() {
+  if (!HWS || HWS.busy) return; HWS.busy = true; HWS.log = []; renderSheet();
+  const res = { ok: true, number: job.hw.number, photosOnly: true }; await sendPhotos(res);
+  HWS.busy = false; HWS.res = res; renderSheet();
 }
 let JOBQ = '';
 // ---------- booked site visits from Homeworks (Phone Hub bookings) ----------
@@ -469,6 +493,8 @@ function liveHtml() {
     ${LIVE.err ? `<div class="flag">${esc(LIVE.err)}</div>` : ''}${LIVE.list ? (LIVE.list.length ? LIVE.list.map(x => `<div class="it"><div class="n"><b>${esc(x.fullName)}</b><div class="mut sm">${esc([x.email, x.cell || x.phone, x.address && x.address.street1].filter(Boolean).join(' · '))}</div></div><button class="s" data-act="liveUse" data-id="${x.id}">Use</button></div>`).join('') : '<div class="mut sm">No match in Homeworks.</div>') : ''}`;
 }
 
+const TOTC = new Map();
+const totCached = j => { const k = (j.updated || '') + '|' + (M && M.version) + '|' + (CAL && (CAL.saved || CAL.at) || ''); const c = TOTC.get(j.id); if (c && c.k === k) return c.t; const t = TOT(j); TOTC.set(j.id, { k, t }); return t; };
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   return `<h1>Estimates</h1>
@@ -476,7 +502,7 @@ function vJobs() {
   ${visitsHtml()}
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
   <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
-    const t = TOT(j);
+    const t = totCached(j);
     return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
       <div class="p money">${money0(t.total)}</div><button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
@@ -1700,6 +1726,7 @@ document.addEventListener('click', async e => {
     case 'hwProp': { HWS.prop = ['new', 'none'].includes(d.v) ? d.v : +d.v; renderSheet(); break; }
     case 'hwFind': { const q = ($('#hwQ') || {}).value || ''; await hwFind(q.trim()); break; }
     case 'hwGo': { await hwGo(); break; }
+    case 'hwPhotos': { await hwPhotosOnly(); break; }
     case 'sendOverride': {
       const why = (OVR_TXT || '').trim();
       if (why.length < 8) { toast('Write a short reason first'); break; }
@@ -1903,6 +1930,7 @@ function dataIssueBar() {
 async function afterData() {
   try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
+  if (navigator.onLine && OCHW.status().connected) OCHW.warm(); // renew the Homeworks sign-in in the background so Send and Booked visits answer straight away
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
   try { jobs = await DB.all('jobs'); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
   const cur = ls.get('oce-current', null); job = jobs.find(j => j.id === cur) || null;
