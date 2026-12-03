@@ -72,6 +72,12 @@
       { id: 'size', label: 'Tree size', opts: [['small', 'Small (from the ground)', { f: 0.8 }], ['med', 'Medium (ladder)', {}], ['large', 'Large', { f: 1.6 }]], def: 'med' },
       { id: 'last', label: 'Last pruned', opts: [['recent', 'Within 2 years', {}], ['long', 'Longer ago', { f: 1.4 }]], def: 'recent' },
     ] },
+    raised: { svcs: [478122], qs: [
+      { id: 'rows', label: 'Bed height', opts: [['2', '11 in (2 boards)', {}], ['3', '17 in (3 boards)', { f: 1.3 }], ['4', '22 in (4 boards)', { f: 1.6 }]], def: '2', m: 'rows' },
+      { id: 'mesh', label: 'Critter mesh under the bed', opts: [['no', 'No', { slotOn: [['bedMesh', false]] }], ['yes', 'Yes (voles or moles)', { slotOn: [['bedMesh', true]] }]], def: 'no' },
+      { id: 'ground', label: 'Ground', opts: [['level', 'Level, bare or mulched', {}], ['lawn', 'Lawn to lift first', { f: 1.15 }], ['slope', 'Sloped: dig in to level', { f: 1.3 }]], def: 'level' },
+      { id: 'carry', label: 'Soil carry distance', opts: [['short', 'Under 50 ft', {}], ['long', '50–150 ft', { f: 1.15 }]], def: 'short' },
+    ] },
     treerm: { svcs: [478121], qs: [
       { id: 'size', label: 'Tree size', opts: [['small', 'Small (under 15 ft)', { f: 0.75 }], ['med', 'Medium (15–25 ft)', {}], ['large', 'Larger (25–35 ft)', { f: 1.75 }]], def: 'med', help: 'Over 35 ft, near power lines or leaning over the house: refer to an arborist.' },
       { id: 'drop', label: 'Room to drop it', opts: [['open', 'Open: fell in one piece', {}], ['tight', 'Tight: near house or fence, take down in sections', { f: 1.4 }]], def: 'open' },
@@ -114,6 +120,7 @@
       }
       if (q.type === 'text') return;
       const opt = (q.opts || []).find(o => o[0] === String(v)); if (!opt) return;
+      if (q.m) item.m[q.m] = +opt[0];
       const fx = opt[2] || {};
       if (fx.f) item.qf[sid] = (item.qf[sid] || 1) * fx.f;
       if (fx.tf) { const [pre, f] = fx.tf; (s.tasks || []).forEach(t => { if (pre.some(p => t.startsWith(p))) { item.tf[sid] = item.tf[sid] || {}; item.tf[sid][t] = (item.tf[sid][t] || 1) * f; } }); }

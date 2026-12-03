@@ -5,6 +5,7 @@
   const TIERS = ['F', 'S', 'P'];
   const TIER_NAME = { F: 'Foundation', S: 'Signature', P: 'Premier' };
   const WALLS = [474976, 474977, 474824];
+  const RAISED = 478122;
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
   const ceilTo = (n, step) => n <= 0 ? 0 : Math.ceil(n / step - 1e-9) * step;
 
@@ -72,6 +73,12 @@
       if (st.q != null && st.q !== '') return { q: +st.q, auto: false, mat };
       if (!mat) return { q: 0, auto: true, mat };
       const u = mat.unit;
+      if (s.id === RAISED) { // 4 x 8 ft cedar beds: count beds, rows of 2 x 6 (5.5 in each)
+        const n = +m.count || 0, rows = +m.rows || 2;
+        if (b === 'bedBoards') q = n * rows * 3; else if (b === 'bedPosts' || b === 'bedHardware') q = n; else if (b === 'bedMesh') q = n * 32;
+        else if (u === 'yd³') q = n * 32 * Math.max(0, rows * 5.5 - 1) / 12 / 27;
+        return { q, auto: true, mat };
+      }
       if (u === 'yd³') {
         if (wall && b === 'aggregate') q = len * 2 * depth / 324;
         else if (wall && b === 'drainstone') q = len * 1 * ht / 27;
