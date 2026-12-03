@@ -202,6 +202,12 @@
     return ids.length;
   }
 
-  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
+  // full customer list for on-tablet matching (same shape the Send page saves)
+  async function customerList() {
+    const d = await gql('query All { customers(take: 20000, where: { isDeleted: false }) { id fullName email phone cell address { street1 city zip } properties { id name address { street1 city zip } } } }');
+    return (d.customers || []).map(c => ({ id: c.id, n: c.fullName, e: c.email || '', ph: c.phone || c.cell || '', a: c.address && c.address.street1 || '', c: c.address && c.address.city || '', z: c.address && c.address.zip || '',
+      p: (c.properties || []).map(q => ({ id: q.id, n: q.name, a: q.address && q.address.street1 || '', c: q.address && q.address.city || '', z: q.address && q.address.zip || '' })) }));
+  }
+  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, customerList, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);

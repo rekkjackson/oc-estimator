@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02u';
+const APP_VERSION = '2026.12.03a';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -201,13 +201,24 @@ function custMatches() {
     return x; };
   return CUST.list.map(c => [sc(c), c]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
 }
+// live refresh of the customer list straight from Homeworks when the tablet is connected
+let CUSTBUSY = false;
+const custStale = mins => !CUST || !CUST.saved || Date.now() - new Date(CUST.saved).getTime() > mins * 60000;
+async function custRefresh(silent) {
+  if (CUSTBUSY || !navigator.onLine || !(window.OCHW && OCHW.status().connected)) { if (!silent) toast(navigator.onLine ? 'Connect Homeworks in Settings first' : 'Needs signal'); return; }
+  CUSTBUSY = true; const cm = document.getElementById('cm'); if (cm && !silent) cm.innerHTML = '<div class="mut sm">Checking Homeworks…</div>';
+  try { const list = await OCHW.customerList(); CUST = { saved: new Date().toISOString(), list }; await DB.put('kv', { id: 'customers', v: CUST }); if (!silent) toast(`${list.length} Homeworks customers loaded`); }
+  catch (err) { if (!silent) toast('Could not read Homeworks customers: ' + err.message); }
+  CUSTBUSY = false; const cm2 = document.getElementById('cm'); if (cm2) cm2.innerHTML = custMatchHtml();
+}
 function custMatchHtml() {
   if (!job) return '';
   const c = job.client;
   if (c.hwId) { const h = CUST && CUST.list.find(x => x.id === c.hwId); return `<div class="ok">Linked to Homeworks customer${h ? ': ' + esc(h.n) : ''} (#${esc(c.hwId)}). <button class="s o" data-act="hwUnlink">Unlink</button></div>`; }
-  if (!CUST) return `<div class="mut sm">Load the Homeworks customer list in Settings to match existing customers here.</div>`;
+  const live = window.OCHW && OCHW.status().connected;
+  if (!CUST) return live ? `<div class="mut sm">Loading Homeworks customers… <button class="lnk" data-act="custRefresh">Load now</button></div>` : `<div class="mut sm">Connect Homeworks in Settings to match existing customers here.</div>`;
   const m = custMatches();
-  if (!m.length) return (c.name || '').trim().length >= 2 ? `<div class="mut sm">No Homeworks match. A new customer is created when you send.</div>` : '';
+  if (!m.length) return (c.name || '').trim().length >= 2 ? `<div class="mut sm">No Homeworks match. A new customer is created when you send.${live ? ' <button class="lnk" data-act="custRefresh">Check Homeworks again</button>' : ''}</div>` : '';
   return `<div class="mut sm">Already in Homeworks?</div>${m.map(x => `<div class="it"><div class="n"><b>${esc(x.n)}</b><div class="mut sm">${esc([x.e, x.ph].filter(Boolean).join(' · '))}${x.a ? ' · ' + esc(x.a) : ''}${x.p && x.p.length ? ' · ' + x.p.length + ' propert' + (x.p.length > 1 ? 'ies' : 'y') : ''}</div></div><button class="s" data-act="hwUse" data-id="${x.id}">Use</button></div>`).join('')}`;
 }
 function hwUse(id) {
@@ -425,6 +436,7 @@ function vJobs() {
 }
 
 function vClient() {
+  if (custStale(10) && window.OCHW && OCHW.status().connected) setTimeout(() => custRefresh(true), 0);
   const c = job.client, p = job.prop, sg = suggestions();
   const areaOpts = job.areas.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + `<option value="__new">New area…</option>`;
   return `<h1>Client and wants</h1>
@@ -1194,8 +1206,8 @@ function vSettings() {
     ${CAL ? `<table class="tbl" style="margin-top:8px"><thead><tr><th>Service</th><th class="num">Jobs</th><th class="num">Factor</th></tr></thead><tbody>${Object.entries(CAL.factors).map(([k, v]) => `<tr><td>${esc((E.S[k] || {}).name || k)}</td><td class="num">${v.n}</td><td class="num">×${num(v.f, 2)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${job && CAL ? `<label style="margin-top:12px">Use calibration on this estimate</label>${seg('useCal', [[true, 'On'], [false, 'Off']])}` : ''}
     <div class="bar"><span class="btn o file">Load calibration file<input type="file" accept="application/json,.json" id="calIn"></span></div></div>
-  <div class="card"><h2>Homeworks customers</h2><div class="mut">${CUST ? `${CUST.list.length} customers, saved ${esc(new Date(CUST.saved).toLocaleString('en-CA'))}.` : 'No customer list on this tablet yet.'} Save the list from the Send page in Claude (button at the top), then load it here. Refresh it now and then for new customers.</div>
-    <div class="bar"><span class="btn o file">Load customer list<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
+  <div class="card"><h2>Homeworks customers</h2><div class="mut">${CUST ? `${CUST.list.length} customers, saved ${esc(new Date(CUST.saved).toLocaleString('en-CA'))}.` : 'No customer list on this tablet yet.'} With Homeworks connected, the list refreshes by itself on the Client screen (every 10 minutes). Offline, it uses the last copy.</div>
+    <div class="bar"><button class="o" data-act="custRefresh">Refresh from Homeworks now</button><span class="btn o file">Load customer list file<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
   ${(() => { const h = self.OCHW ? OCHW.status() : {}; return `<div class="card"><h2>Homeworks connection</h2>
     ${h.connected ? `<div><span class="tag">Connected</span> ${esc(h.company || '')}${h.user ? ' · ' + esc(h.user) : ''}</div><div class="mut sm">Send to Homeworks uploads straight from this tablet${self.OCHW && OCHW.RELAY() ? ' through your relay' : ''}. ${h.rexp ? 'Stays signed in until ' + esc(new Date(h.rexp).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) + ', renewed each time you send.' : ''}</div>
       <div class="bar"><button class="s" data-act="drOpen">Clean up Homeworks drafts</button><button class="s o" data-act="hwTest">Check connection</button><button class="s o" data-act="hwOff">Disconnect</button></div>`
@@ -1633,6 +1645,7 @@ document.addEventListener('click', async e => {
     case 'hwTest': { const el = $('#hwMsg'); if (el) el.textContent = 'Checking…'; try { const d = await OCHW.gql('query Me { company { name } }'); if (el) el.textContent = 'Working. Connected to ' + d.company.name + '.'; } catch (err) { if (el) el.textContent = err.message; } break; }
     case 'hwPick': { HWS.choice = d.v === 'new' ? 'new' : +d.v; HWS.prop = null; renderSheet(); break; }
     case 'hwProp': { HWS.prop = ['new', 'none'].includes(d.v) ? d.v : +d.v; renderSheet(); break; }
+    case 'custRefresh': await custRefresh(false); break;
     case 'hwFind': { const q = ($('#hwQ') || {}).value || ''; await hwFind(q.trim()); break; }
     case 'hwGo': { await hwGo(); break; }
     case 'sendOverride': {
