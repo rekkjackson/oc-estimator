@@ -202,6 +202,20 @@
     return ids.length;
   }
 
-  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, score, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
+  // booked site visits (Estimate meetings, e.g. from the Phone Hub) so a visit starts already linked to the customer
+  const VF = 'id title description startDate startTime customer { id fullName email phone cell address { street1 city zip } properties { id name address { street1 city zip } } } property { id name address { street1 city zip } }';
+  async function bookedVisits(from, until) {
+    return (await gql(`query Visits($w: EventFilter) { events(take: 50, where: $w, orderBy: [{ startDate: asc }]) { ${VF} } }`,
+      { w: { isDeleted: false, type: { equals: 'MEETING' }, categoryId: { equals: 94 }, status: { in: ['OPEN', 'WAITLISTED'] }, startDate: { gte: from, lte: until } } })).events || [];
+  }
+  async function searchLive(q) {
+    q = String(q || '').trim(); const d = q.replace(/\D/g, ''), OR = [];
+    if (d.length >= 7) { const t = d.slice(-7); [t, t.slice(0, 3) + '-' + t.slice(3)].forEach(v => OR.push({ phone: { contains: v } }, { cell: { contains: v } })); }
+    else if (q.includes('@')) OR.push({ email: { equals: q } });
+    else if (q.length >= 2) OR.push({ fullName: { contains: q } });
+    if (!OR.length) return [];
+    return (await gql(`query Live($w: CustomerFilter) { customers(take: 8, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR } })).customers || [];
+  }
+  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, score, bookedVisits, searchLive, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);

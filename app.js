@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.02r';
+const APP_VERSION = '2026.12.02s';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -49,6 +49,7 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSO
 let M, PL, E, PIDX;
 let jobs = [], job = null, view = 'jobs', areaId = null, itemId = null, tierTab = null, sheet = null, photoCache = {};
 let CLIENT = false; // client is looking at the proposal: tabs and settings hidden, a PIN gets the estimator back
+let VIS = { list: null, loading: false, err: null }, LIVE = { q: '', list: null, busy: false, err: null };
 let RET = null, saveTimer = null, CUST = null, CAL = null, LB = { examples: {}, reviews: {} }; // cached Homeworks customer list
 
 function blankJob() {
@@ -408,10 +409,71 @@ async function hwGo() {
   renderSheet();
 }
 let JOBQ = '';
+// ---------- booked site visits from Homeworks (Phone Hub bookings) ----------
+const ymdTZ = (addDays = 0) => { const t = new Date(Date.now() + addDays * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver' }).format(t); };
+const t12 = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+const dayLbl = d => d === ymdTZ(0) ? 'Today' : d === ymdTZ(1) ? 'Tomorrow' : new Date(d + 'T12:00:00Z').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+async function loadVisits() {
+  if (VIS.loading) return;
+  if (!navigator.onLine) { VIS = { list: VIS.list || [], err: 'Offline. Booked visits load when the tablet has signal.' }; return; }
+  if (!OCHW.status().connected) { VIS = { list: [], err: 'Connect Homeworks in Settings to see booked site visits here.' }; return; }
+  VIS.loading = true;
+  try { VIS = { list: await OCHW.bookedVisits(ymdTZ(-2), ymdTZ(21)), err: null }; }
+  catch (e) { VIS = { list: VIS.list || [], err: e.message }; }
+  VIS.loading = false;
+  if (view === 'jobs' && !sheet) rerenderKeepScroll();
+}
+function visitsHtml() {
+  if (VIS.list === null && !VIS.err) { setTimeout(loadVisits, 0); return '<div class="card"><h2>Booked site visits</h2><div class="mut">Loading from Homeworks…</div></div>'; }
+  const rows = (VIS.list || []).map(v => {
+    const c = v.customer || {}, a = (v.property && v.property.address) || c.address || {}, have = jobs.find(j => j.hwVisitId === v.id);
+    return `<div class="it"><div class="n"><b>${esc(c.fullName || v.title)}</b><div class="mut">${esc(dayLbl(v.startDate))}${v.startTime ? ' ' + esc(t12(v.startTime)) : ''} · ${esc([a.street1, a.city].filter(Boolean).join(', ') || 'No address')}</div></div>
+      ${have ? `<button class="s o" data-act="openJob" data-id="${have.id}">Open</button>` : `<button class="s" data-act="visStart" data-id="${v.id}" ${c.id ? '' : 'disabled'}>Start estimate</button>`}</div>`;
+  }).join('');
+  return `<div class="card"><div class="bar" style="justify-content:space-between;margin:0"><h2 style="margin:0">Booked site visits</h2><button class="s o" data-act="visReload">Refresh</button></div>
+    ${VIS.err ? `<div class="mut sm">${esc(VIS.err)}</div>` : ''}${rows || (VIS.err ? '' : '<div class="mut">No site visits booked in Homeworks for the next 3 weeks.</div>')}</div>`;
+}
+async function visStart(id) {
+  const v = (VIS.list || []).find(x => x.id === id); if (!v || !v.customer) return;
+  const c = v.customer, pr = v.property || ((c.properties || []).length === 1 ? c.properties[0] : null), a = (pr && pr.address) || c.address || {};
+  const desc = String(v.description || ''), line = k => { const m = desc.match(new RegExp('^' + k + ':\\s*(.+)$', 'mi')); return m ? m[1].trim() : ''; };
+  const j = blankJob();
+  j.client = { name: c.fullName || '', email: c.email || '', phone: c.cell || c.phone || '', cell: c.cell || '', hwId: c.id };
+  j.prop = { street: a.street1 || '', city: a.city || j.prop.city, zip: a.zip || '', notes: desc ? 'From the booking call:\n' + desc.replace(/^\[Phone Hub\][^\n]*\n?/, '') : '' };
+  if (pr) j.prop.hwPropId = pr.id;
+  j.wants.text = [line('Scope'), line('Services') && 'Services asked about: ' + line('Services')].filter(Boolean).join('\n');
+  j.hwVisitId = v.id;
+  jobs.push(j); job = j; await DB.put('jobs', j); ls.set('oce-current', j.id); view = 'client'; render();
+  toast('Started from the booking. Linked to ' + (c.fullName || 'the Homeworks customer') + '.');
+}
+async function liveFind() {
+  const q = LIVE.q || job.client.phone || job.client.name; if (!q) return;
+  LIVE.busy = true; LIVE.err = null; rerenderKeepScroll();
+  try { LIVE.list = await OCHW.searchLive(q); } catch (e) { LIVE.err = e.message; LIVE.list = []; }
+  LIVE.busy = false; rerenderKeepScroll();
+}
+function liveUse(id) {
+  const x = (LIVE.list || []).find(c => c.id === id); if (!x) return;
+  const c = job.client, p = job.prop;
+  c.hwId = x.id; c.name = x.fullName || c.name; c.email = x.email || c.email; c.phone = x.cell || x.phone || c.phone;
+  const st = (p.street || '').toLowerCase().slice(0, 10), props = x.properties || [];
+  const prop = props.find(q => st && ((q.address && q.address.street1) || '').toLowerCase().startsWith(st)) || (props.length === 1 ? props[0] : null);
+  if (prop) { p.hwPropId = prop.id; p.street = (prop.address && prop.address.street1) || p.street; p.city = (prop.address && prop.address.city) || p.city; p.zip = (prop.address && prop.address.zip) || p.zip; }
+  else if (!p.street && x.address) { p.street = x.address.street1 || ''; p.city = x.address.city || p.city; p.zip = x.address.zip || p.zip; }
+  LIVE = { q: '', list: null, busy: false, err: null }; save(); rerenderKeepScroll();
+}
+function liveHtml() {
+  if (!job || job.client.hwId || !OCHW.status().connected || !navigator.onLine) return '';
+  return `<div class="row" style="margin-top:6px"><label>Search Homeworks now<input id="liveQ" type="search" placeholder="Name or phone" value="${esc(LIVE.q)}"></label></div>
+    <div class="bar"><button class="s o" data-act="liveFind">${LIVE.busy ? 'Searching…' : 'Search'}</button></div>
+    ${LIVE.err ? `<div class="flag">${esc(LIVE.err)}</div>` : ''}${LIVE.list ? (LIVE.list.length ? LIVE.list.map(x => `<div class="it"><div class="n"><b>${esc(x.fullName)}</b><div class="mut sm">${esc([x.email, x.cell || x.phone, x.address && x.address.street1].filter(Boolean).join(' · '))}</div></div><button class="s" data-act="liveUse" data-id="${x.id}">Use</button></div>`).join('') : '<div class="mut sm">No match in Homeworks.</div>') : ''}`;
+}
+
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   return `<h1>Estimates</h1>
   <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
+  ${visitsHtml()}
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
   <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
     const t = TOT(j);
@@ -430,7 +492,7 @@ function vClient() {
   return `<h1>Client and wants</h1>
   <div class="grid"><div class="card"><h2>Client</h2>
     <label>Name<input data-bind="client.name" data-live="cm" value="${esc(c.name)}" autocomplete="off"></label>
-    <div id="cm">${custMatchHtml()}</div>
+    <div id="cm">${custMatchHtml()}</div>${liveHtml()}
     <div class="row"><label>Email<input type="email" data-bind="client.email" data-live="cm" value="${esc(c.email)}"></label><label>Phone<input type="tel" data-bind="client.phone" value="${esc(c.phone)}"></label></div>
     <label>Street address<input data-bind="prop.street" data-live="cm" value="${esc(p.street)}"></label>
     <div class="row">${cityField(p)}<label>Postal code<input data-bind="prop.zip" value="${esc(p.zip)}"></label></div>
@@ -1514,6 +1576,10 @@ document.addEventListener('click', async e => {
     case 'dupJob': { const src = jobs.find(j => j.id === d.id); const c = JSON.parse(JSON.stringify(src)); c.id = uid(); c.created = c.updated = new Date().toISOString(); c.status = 'draft'; c.client.name = (c.client.name || 'Client') + ' (copy)'; c.areas.forEach(x => x.photos = []); jobs.push(c); await DB.put('jobs', c); toast('Copied without photos'); render(); break; }
     case 'delJob': if (!window.confirm('Delete this estimate from the tablet?')) return; for (const x of job.areas) for (const id of x.photos) await DB.del('photos', id).catch(() => { }); await DB.del('jobs', job.id); jobs = jobs.filter(j => j.id !== job.id); job = null; view = 'jobs'; render(); break;
     case 'hwUse': hwUse(+d.id); rerenderKeepScroll(); toast('Linked to the Homeworks customer'); break;
+    case 'visStart': await visStart(Number(d.id)); break;
+    case 'visReload': VIS = { list: null, loading: false, err: null }; render(); break;
+    case 'liveFind': { const el = $('#liveQ'); LIVE.q = el ? el.value : ''; await liveFind(); break; }
+    case 'liveUse': liveUse(Number(d.id)); break;
     case 'hwUnlink': delete job.client.hwId; delete job.prop.hwPropId; save(); rerenderKeepScroll(); break;
     case 'tile': { const t = d.t, l = job.wants.tiles; const i = l.indexOf(t); i < 0 ? l.push(t) : l.splice(i, 1); save(); rerenderKeepScroll(); break; }
     case 'addSug': {
