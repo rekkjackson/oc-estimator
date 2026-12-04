@@ -1,0 +1,18 @@
+# Outside Concepts — P4P + payroll engine
+
+Pure calculation for the crew Pay-for-Performance plan (version 3: greater of P4P share or hourly, crew-day method)
+plus BC payroll lines (daily/weekly overtime, overtime premium on top-ups, stat holiday average day's pay, 4% vacation).
+
+- `engine.py` — the math. Snapshot + config in, JSON out. Standard library only.
+- `build_snapshot.py` — turns raw Homeworks GraphQL responses into a snapshot (also reads checklist ticks).
+- `test_engine.py` — `python3 -m unittest ops/payroll/test_engine.py -v` (plan-doc examples, callbacks, held projects, cap, safety, OT, stat pay).
+
+**No wages or personal data in this repo.** Wage rates live in the config the scheduled task passes at run time.
+
+```
+python3 build_snapshot.py --entries entries.json --events events.json --estimates estimates.json > snap.json
+python3 engine.py statement --snapshot snap.json --config config.json --period-end 2026-12-16 > result.json
+python3 engine.py csv --result result.json > quickbooks.csv
+python3 engine.py tv --snapshot snap.json --config config.json --today 2026-12-10 > tv.json
+```
+Rules: "Crew Performance Bonus Plan" doc. Change the rules there first, then here, then add a test.
