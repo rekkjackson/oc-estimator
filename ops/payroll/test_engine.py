@@ -192,6 +192,16 @@ class TestP4P(unittest.TestCase):
         with self.assertRaises(SystemExit):
             engine.statement(doc_example().json(), CFG, "2026-12-15")
 
+    def test_unknown_user_flagged_not_dropped(self):
+        s = doc_example(40)
+        s.t(4242, date(2026, 12, 5), 8, "GLOBAL_TIMER")
+        s.t(4242, date(2026, 12, 6), 4, "GLOBAL_TIMER")
+        r = engine.statement(s.json(), CFG, "2026-12-16")
+        self.assertEqual(r["notInPayConfig"], [{"userId": 4242, "hours": "12.00", "days": 2}])
+        self.assertEqual(r["team"]["pool"], "3200.00")  # pay for configured people unchanged
+        r2 = engine.statement(s.json(), {**CFG, "ignoreUsers": [4242]}, "2026-12-16")
+        self.assertEqual(r2["notInPayConfig"], [])
+
     def test_to_date_counts_only_through_date(self):
         s = doc_example(40)  # jobs close Dec 14; work Dec 3-11
         mid = engine.statement(s.json(), CFG, to_date="2026-12-09")

@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-ENGINE_VERSION = "2026.12.04-3"
+ENGINE_VERSION = "2026.12.04-4"
 D = Decimal
 CENT = D("0.01")
 TENTH = D("0.1")
@@ -84,8 +84,13 @@ class Ctx:
         self.events = {int(k): v for k, v in (snap.get("events") or {}).items()}
         self.est_lines = {int(k): v for k, v in (snap.get("estimateLines") or {}).items()}
         self.entries = []
+        self.unknown = []  # time from users who are not in the pay config (new hire not set up yet?) — flagged, never dropped silently
+        ignore = {int(x) for x in cfg.get("ignoreUsers", [])}
         for t in snap.get("timeEntries") or []:
             if int(t["userId"]) not in self.people:
+                if int(t["userId"]) not in ignore:
+                    st = parse_ts(t["startedAt"])
+                    self.unknown.append({"userId": int(t["userId"]), "day": st.astimezone(self.tz).date(), "hours": d(t.get("totalSeconds") or 0) / D(3600)})
                 continue
             start = parse_ts(t["startedAt"])
             running = bool(t.get("isRunning")) or not t.get("endedAt")
@@ -304,6 +309,14 @@ def near_miss_ticks(cx: Ctx, pstart: date, pend: date):
     return out
 
 
+def not_in_config(cx: Ctx, pstart: date, pend: date):
+    agg = defaultdict(lambda: {"hours": D(0), "days": set()})
+    for u in cx.unknown:
+        if pstart <= u["day"] <= pend:
+            agg[u["userId"]]["hours"] += u["hours"]; agg[u["userId"]]["days"].add(u["day"])
+    return [{"userId": k, "hours": str(hrs(v["hours"])), "days": len(v["days"])} for k, v in sorted(agg.items())]
+
+
 # ---------------------------------------------------------------- commands
 def statement(snap: dict, cfg: dict, period_end: str | None = None, to_date: str | None = None) -> dict:
     """Final statement for a period end, or (to_date) the period containing that date, counted through it."""
@@ -358,7 +371,8 @@ def statement(snap: dict, cfg: dict, period_end: str | None = None, to_date: str
             "people": people, "jobs": sorted(r["jobs"], key=lambda j: -d(j["budget"])), "pmBonus": pm,
             "pmBonusTotal": str(money(sum((d(x["bonus"]) for x in pm), D(0)))),
             "checkTimers": [{"name": n, "date": dd} for n, dd in auto], "heldJobs": held,
-            "forReview": near_miss_ticks(cx, pstart, pend)}
+            "forReview": near_miss_ticks(cx, pstart, pend),
+            "notInPayConfig": not_in_config(cx, pstart, pend)}
 
 
 def tv(snap: dict, cfg: dict, today: str) -> dict:

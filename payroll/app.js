@@ -2,7 +2,7 @@
    Data lives in the PRIVATE repo (default rekkjackson/oc-office-data), written by the scheduled payroll task.
    On this device everything (token included) is stored encrypted with a key derived from the PIN. Nothing here is sent anywhere but api.github.com. */
 'use strict';
-const APP_VERSION = '2026.12.04-3';
+const APP_VERSION = '2026.12.04-4';
 const DEFAULT_REPO = 'rekkjackson/oc-office-data';
 const LOCK_AFTER_MS = 5 * 60 * 1000, SYNC_EVERY_MS = 15 * 60 * 1000, KDF_ITER = 250000;
 
@@ -294,6 +294,7 @@ function body(r, final) {
 }
 function callouts(r) {
   let o = '';
+  if ((r.notInPayConfig || []).length) o += `<div class="call red"><b>Someone clocked time but isn’t set up for payroll</b>Their hours are NOT in these numbers. Add them to the payroll task (name, rate, start date), or tell Claude to ignore them if they’re not crew.<ul>${r.notInPayConfig.map(x => `<li>Homeworks user ${esc(x.userId)} · ${h(x.hours)} h over ${x.days} day${x.days === 1 ? '' : 's'}</li>`).join('')}</ul></div>`;
   if ((r.team.safetyIncidents || []).length) o += `<div class="call red"><b>Safety incident — pool is $0 this period</b>${r.team.safetyIncidents.map(x => esc(x.title || x)).join(', ')}</div>`;
   if (r.team.capped) o += `<div class="call amb"><b>Capped at 30% over hours</b>Paid on ${h(r.team.budgetPaidOn)} of ${h(r.team.budgetCompleted)} budget hours. Check the budgets on this period’s jobs.</div>`;
   if ((r.checkTimers || []).length) o += `<div class="call amb"><b>Check timers — fix before payroll</b><ul>${r.checkTimers.map(x => `<li>${esc(x.name)} · ${fd(x.date, 1)} (closed automatically at midnight)</li>`).join('')}</ul></div>`;

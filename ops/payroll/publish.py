@@ -32,7 +32,7 @@ def summary(r: dict, mode: str) -> dict:
     return {"start": r["period"]["start"], "end": r["period"]["end"], "through": r["period"].get("through", r["period"]["end"]),
             "payday": r["period"]["payday"], "final": r["period"].get("final", True), "mode": mode, "engine": r["engine"],
             "totalTopUps": t["totalTopUps"], "points": t["points"], "pool": t["pool"], "budgetCompleted": t["budgetCompleted"],
-            "hoursCompared": t["hoursCompared"], "flags": len(r.get("checkTimers", [])) + len(r.get("forReview", [])) + len(t.get("safetyIncidents") or []),
+            "hoursCompared": t["hoursCompared"], "flags": len(r.get("checkTimers", [])) + len(r.get("forReview", [])) + len(t.get("safetyIncidents") or []) + len(r.get("notInPayConfig", [])),
             "totalGross": f'{sum(float(p["payroll"]["totalGross"]) for p in r["people"] if p.get("payroll")):.2f}'}
 
 
