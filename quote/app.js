@@ -289,7 +289,7 @@ function savePartial() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') savePartial(); });
 addEventListener('pagehide', savePartial);
 
-let sending = false;
+let sending = false, apiErr = '';
 async function submit(e) {
   e.preventDefault();
   if (sending) return;
@@ -301,7 +301,7 @@ async function submit(e) {
   if (!c.ad) return err.textContent = 'Please add the property address.';
   if (!pcNorm(c.pc)) return err.textContent = 'Please add the property’s postal code (example: V9P 1A1).';
   if (!$('#ok').checked) return err.textContent = 'Please tick the box so we can contact you about this quote.';
-  c.pc = pcNorm(c.pc);
+  c.pc = pcNorm(c.pc); apiErr = '';
   if (c.pc !== pcNorm(S.pc)) { const before = mode(); S.pc = c.pc; if (mode() !== before) { render(); const e2 = $('#err'); if (e2) e2.textContent = 'We updated your quote for that postal code. Please check it, then send.'; const b = $('#book'); if (b) b.scrollIntoView({ block: 'start' }); return; } }
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — quick check' : ''}${T.book.length ? ' — site visit' : ''}`;
@@ -314,7 +314,8 @@ async function submit(e) {
       const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return; }
-    } catch (x) { /* fall through to email */ }
+      apiErr = r.status + ' ' + (j.error || '');
+    } catch (x) { apiErr = 'network ' + (x && x.message || ''); }
   }
   if (WEB3FORMS_KEY) {
     err.textContent = 'Sending…';
@@ -326,6 +327,7 @@ async function submit(e) {
       sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return;
     } catch (x) { sending = false; err.innerHTML = `That didn't send. Please call <a href="tel:${TEL}">${PHONE}</a> or <a href="${mailto(subject, text)}">email it instead</a>.`; return; }
   }
+  if (apiErr) text += '\n(Website filing failed: ' + apiErr.trim() + ')';
   location.href = mailto(subject, text);
   sending = false; S.sent = { how: 'mail', c, subject, text }; render(); scrollTo(0, 0);
 }

@@ -76,4 +76,17 @@ async function put(env, repo, path, message, rec, upsert) {
   const r = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
   return r.ok ? true : r.status;
 }
+// GET /api/quote = health check (no secrets returned): is the token set, and can it reach the leads repo?
+export async function onRequestGet({ request, env }) {
+  const out = { ok: true, filer: '2026-12-04b', tokenSet: !!env.GITHUB_TOKEN };
+  if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
+    if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
+    const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
+    const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' } });
+    const j = await r.json().catch(() => ({}));
+    out.repo = repo; out.repoStatus = r.status; out.canWrite = !!(j.permissions && j.permissions.push);
+    out.hint = r.status === 401 ? 'token invalid or expired' : r.status === 404 ? 'token cannot see the repo (repository access)' : out.canWrite ? 'ok' : 'token needs Contents: Read and write';
+  }
+  return json(out);
+}
 export const onRequest = () => json({ ok: false, error: 'POST only' }, 405);
