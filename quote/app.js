@@ -301,19 +301,33 @@ function savePartial(wantsCopy) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') savePartial(); });
 addEventListener('pagehide', () => savePartial());
 
+// the bot-check token for this send: ready now, or wait up to 8 s (then '' and the filer decides; the email fallback catches it)
+function tsToken() {
+  if (!ON().turnstileSiteKey) return Promise.resolve('');
+  if (tsTok) { const t = tsTok; tsTok = ''; setTimeout(() => { try { turnstile.reset(tsWidget); } catch (x) { /* next token on its way */ } }, 50); return Promise.resolve(t); }
+  if (tsWidget == null || tsErr) return Promise.resolve('');
+  return new Promise(res => { tsWait = t => { tsTok = ''; setTimeout(() => { try { turnstile.reset(tsWidget); } catch (x) { /* ignore */ } }, 50); res(t); };
+    if (tsNeedsTap) tsShow(true);
+    const give = () => { if (tsWait) { if (tsNeedsTap && Date.now() - t0 < 90000) return setTimeout(give, 1000); tsWait = null; tsErr = tsErr || 'bot check timed out'; tsShow(false); res(''); } };
+    const t0 = Date.now(); setTimeout(give, 8000); });
+}
 let sending = false, apiErr = '';
-let tsWidget = null, tsWait = null;
+let tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
+// Turnstile runs in the background as soon as the page opens, so a token is usually ready before Send.
+// If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
+function tsShow(on) { const el = $('#ts'); if (el) el.classList.toggle('on', !!on); }
 function tsInit() {
   const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
   window.__tsLoading = true;
-  window.ocTsReady = () => { try { tsWidget = turnstile.render('#ts', { sitekey: key, execution: 'execute', appearance: 'interaction-only',
-    callback: t => { if (tsWait) { tsWait(t); tsWait = null; } }, 'error-callback': () => { if (tsWait) { tsWait(''); tsWait = null; } } }); } catch (x) { tsWidget = null; } };
-  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true; document.head.appendChild(sc);
-}
-// a fresh bot-check token for this send ('' if the check is off or didn't load: the filer then decides)
-function tsToken() {
-  if (!ON().turnstileSiteKey || tsWidget == null || typeof turnstile === 'undefined') return Promise.resolve('');
-  return new Promise(res => { tsWait = res; try { turnstile.reset(tsWidget); turnstile.execute(tsWidget); } catch (x) { res(''); } setTimeout(() => { if (tsWait === res) { tsWait = null; res(''); } }, 15000); });
+  window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
+    callback: t => { tsTok = t; tsErr = ''; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(t); } },
+    'expired-callback': () => { tsTok = ''; },
+    // a tap is only asked for when they press Send, never while they're still choosing
+    'before-interactive-callback': () => { tsNeedsTap = true; if (tsWait) tsShow(true); }, 'after-interactive-callback': () => { tsNeedsTap = false; tsShow(false); },
+    'error-callback': code => { tsErr = 'bot check error ' + (code || ''); tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(''); } return true; } }); }
+    catch (x) { tsWidget = null; tsErr = 'bot check did not start'; } };
+  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true;
+  sc.onerror = () => { tsErr = 'bot check did not load'; }; document.head.appendChild(sc);
 }
 async function submit(e) {
   e.preventDefault();
@@ -333,13 +347,13 @@ async function submit(e) {
   sending = true; const btn = $('#req button'); if (btn) btn.disabled = true;
   setTimeout(() => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; }, 8000);
   if (API) {
-    err.textContent = 'Sending…';
-    const ts = await tsToken();
+    err.textContent = ON().turnstileSiteKey && !tsTok ? 'Checking you’re a real person…' : 'Sending…';
+    const ts = await tsToken(); err.textContent = 'Sending…';
     try {
       const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return; }
-      apiErr = r.status + ' ' + (j.error || '');
+      apiErr = r.status + ' ' + (j.error || '') + (tsErr ? ' (' + tsErr + ')' : '');
     } catch (x) { apiErr = 'network ' + (x && x.message || ''); }
   }
   if (WEB3FORMS_KEY) {
