@@ -197,7 +197,6 @@ function priceCard(l) {
       ${o.firstCut && l.freq !== '2w' ? `<div class="q first"><label class="l">Is this the first cut of the season, or has it been more than two weeks?</label>
         <div class="opts"><button data-first="${o.id}" data-v="1" aria-pressed="${!!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${!l.first}">No, it's been cut recently</button></div>
         <p class="help"><b>Why the first cut costs more:</b> long grass takes extra passes, more trimming and more cleanup. The first visit is ${money(l.firstSell)} (1.5× a regular visit), once. Every visit after that is ${money(l.sell)}.</p></div>` : ''}
-      ${o.firstCut ? seasonLine(l) : ''}
       ${included(o, s)}
       ${l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : ''}
     </div>`;
@@ -260,7 +259,7 @@ function summary(T) {
 
 function chosen(L) {
   return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + P.sizes[l.o.size].unit + ' = '
-    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'QUICK CHECK (outside local area) — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') + (l.o.firstCut ? ' · season est. ' + money0(seasonEst(l).total) : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : '')));
+    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'QUICK CHECK (outside local area) — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : '')));
 }
 function quoteText(L, T, c) {
   const pc = pcNorm(c.pc), ar = pc ? areaOf(pc) : null;
@@ -282,7 +281,7 @@ function quoteText(L, T, c) {
 // per-visit price and budgeted hours per Homeworks item, as the engine computed them
 function sysLines(L) {
   return L.map(l => { const o = l.o, z = { id: o.id, kind: l.book ? (l.outside ? 'outside' : 'siteVisit') : l.check ? 'quickCheck' : 'priced', name: o.name, tier: l.tierName || '', q: l.q, unit: P.sizes[o.size].unit, per: o.per || 'once' };
-    if (!l.book) { z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; if (l.o.firstCut) z.seasonVisits = seasonEst(l).n; }
+    if (!l.book) { z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
     return z; });
 }
 const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'quick check' : 'site visit';
