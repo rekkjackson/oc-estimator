@@ -309,31 +309,37 @@ function tsToken() {
   return new Promise(res => { tsWait = t => { tsTok = ''; setTimeout(() => { try { turnstile.reset(tsWidget); } catch (x) { /* ignore */ } }, 50); res(t); };
     if (tsNeedsTap) tsShow(true);
     const give = () => { if (tsWait) { if (tsNeedsTap && Date.now() - t0 < 90000) return setTimeout(give, 1000); tsWait = null; tsErr = tsErr || 'bot check timed out'; tsShow(false); res(''); } };
-    const t0 = Date.now(); setTimeout(give, 8000); });
+    const t0 = Date.now(); setTimeout(give, 3000); });
 }
 let sending = false, apiErr = '';
+// ?debug=1 shows each step of a send on screen (for troubleshooting on a phone)
+const DEBUG = params.get('debug') === '1', T1 = Date.now();
+function dbg(m) { if (!DEBUG) return; let el = document.getElementById('dbg'); if (!el) { el = document.createElement('pre'); el.id = 'dbg'; el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;margin:0;padding:8px;background:#111;color:#9f9;font:12px monospace;z-index:99;white-space:pre-wrap'; document.body.appendChild(el); }
+  el.textContent += ((Date.now() - T1) / 1000).toFixed(1) + 's ' + m + '\n'; }
 let tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
 // Turnstile runs in the background as soon as the page opens, so a token is usually ready before Send.
 // If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
 function tsShow(on) { const el = $('#ts'); if (el) el.classList.toggle('on', !!on); }
 function tsInit() {
+  dbg('bot check: ' + (ON().turnstileSiteKey ? 'starting' : 'off'));
   const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
   window.__tsLoading = true;
   window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
-    callback: t => { tsTok = t; tsErr = ''; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(t); } },
+    callback: t => { dbg('bot check token ready'); tsTok = t; tsErr = ''; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(t); } },
     'expired-callback': () => { tsTok = ''; },
     // a tap is only asked for when they press Send, never while they're still choosing
-    'before-interactive-callback': () => { tsNeedsTap = true; if (tsWait) tsShow(true); }, 'after-interactive-callback': () => { tsNeedsTap = false; tsShow(false); },
-    'error-callback': code => { tsErr = 'bot check error ' + (code || ''); tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(''); } return true; } }); }
+    'before-interactive-callback': () => { dbg('bot check wants a tap'); tsNeedsTap = true; if (tsWait) tsShow(true); }, 'after-interactive-callback': () => { tsNeedsTap = false; tsShow(false); },
+    'error-callback': code => { dbg('bot check error ' + code); tsErr = 'bot check error ' + (code || ''); tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(''); } return true; } }); }
     catch (x) { tsWidget = null; tsErr = 'bot check did not start'; } };
   const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true;
-  sc.onerror = () => { tsErr = 'bot check did not load'; }; document.head.appendChild(sc);
+  sc.onerror = () => { tsErr = 'bot check did not load'; dbg(tsErr); }; document.head.appendChild(sc);
 }
 async function submit(e) {
   e.preventDefault();
   if (sending) return;
   const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: $('#pc2').value.trim(), wh: $('#wh').value, nt: $('#nt').value.trim().slice(0, 1500) };
   const err = $('#err');
+  dbg('send pressed');
   if (!c.nm) return err.textContent = 'Please add your name.';
   if (!/\d{3}.*\d{3}.*\d{4}/.test(c.ph) && !/@/.test(c.em)) return err.textContent = 'Please add a phone number or email so we can reach you.';
   if (c.em && !EM_RE.test(c.em)) return err.textContent = 'That email address doesn’t look right.';
@@ -348,13 +354,16 @@ async function submit(e) {
   setTimeout(() => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; }, 8000);
   if (API) {
     err.textContent = ON().turnstileSiteKey && !tsTok ? 'Checking you’re a real person…' : 'Sending…';
-    const ts = await tsToken(); err.textContent = 'Sending…';
+    const ts = await tsToken(); err.textContent = 'Sending…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
+    const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 15000);
     try {
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' }) });
+      const r = await fetch(API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' }) });
+      clearTimeout(tmo);
       const j = await r.json().catch(() => ({}));
+      dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
       if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return; }
       apiErr = r.status + ' ' + (j.error || '') + (tsErr ? ' (' + tsErr + ')' : '');
-    } catch (x) { apiErr = 'network ' + (x && x.message || ''); }
+    } catch (x) { clearTimeout(tmo); apiErr = (x && x.name === 'AbortError' ? 'timed out after 15 s' : 'network ' + (x && x.message || '')); dbg('send failed: ' + apiErr); }
   }
   if (WEB3FORMS_KEY) {
     err.textContent = 'Sending…';

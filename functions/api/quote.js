@@ -53,14 +53,21 @@ export async function onRequestPost({ request, env }) {
     const ok = await put(env, repo, `leads/partial/${rec.savedAt.slice(0, 7)}/${ref}.json`, `Unfinished quote ${ref}`, rec, true);
     return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
   }
+  // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
+  let botCheck = 'off';
   if (env.TURNSTILE_SECRET) {
-    const fd = new FormData(); fd.append('secret', env.TURNSTILE_SECRET); fd.append('response', String(q.ts || '')); const ipx = request.headers.get('cf-connecting-ip'); if (ipx) fd.append('remoteip', ipx);
-    const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd }).then(r => r.json()).catch(() => ({ success: false }));
-    if (!v.success) return json({ ok: false, error: 'bot check failed' }, 403);
+    if (!q.ts) botCheck = 'no token';
+    else {
+      const fd = new FormData(); fd.append('secret', env.TURNSTILE_SECRET); fd.append('response', String(q.ts)); const ipx = request.headers.get('cf-connecting-ip'); if (ipx) fd.append('remoteip', ipx);
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
+      const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd, signal: ctl.signal }).then(r => r.json()).catch(() => ({ success: false, 'error-codes': ['verify unreachable'] }));
+      clearTimeout(tm);
+      botCheck = v.success ? 'passed' : 'failed ' + ((v['error-codes'] || []).join(',') || '');
+    }
   }
   const c = q.contact || {};
   const rec = {
-    kind: 'quote', ref,
+    kind: 'quote', ref, botCheck,
     receivedAt: new Date().toISOString(),
     subject: clean(q.subject, 200),
     contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
@@ -95,7 +102,7 @@ async function put(env, repo, path, message, rec, upsert) {
 }
 // GET /api/quote = health check, safe to be public: ready or not, and with ?check=1 what is wrong (no token details)
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-04e', ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-04f', ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
