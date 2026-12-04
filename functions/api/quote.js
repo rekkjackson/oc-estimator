@@ -54,6 +54,8 @@ export async function onRequestPost({ request, env }) {
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
     quickCheck: Array.isArray(q.check) ? q.check.slice(0, 20).map(x => clean(x, 20)) : [],
     local: q.local === true,
+    freeVisit: q.freeVisit === true,
+    outsideArea: Array.isArray(q.outside) ? q.outside.slice(0, 20).map(x => clean(x, 20)) : [],
     text: clean(q.text, 6000),
     track,
     page: clean(q.page, 200), priceList: clean(q.priceList, 20),

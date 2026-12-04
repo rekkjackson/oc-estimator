@@ -2,7 +2,7 @@
  "offerings": [
   {
    "id": "mow",
-   "group": "Lawn care",
+   "group": "Season plans",
    "name": "Lawn mowing",
    "svc": 474902,
    "size": "lawn",
@@ -13,11 +13,75 @@
     "access"
    ],
    "lead": "Mow, trim, edge and blow, every week or every two weeks through the growing season.",
-   "scope": "Mowing, trimming, lawn edging and blowing off hard surfaces on a weekly or every-two-weeks schedule through the growing season. The first cut of the season (or a lawn that has gone more than two weeks) is a recovery cut: the grass is longer, so it takes extra passes and more trimming. It is charged once at 1.5 times a regular visit; after that you pay the regular visit price. Treatments, renovation and heavy debris are separate services.",
-   "note": "Priced per visit. The first cut of the season is a one-time recovery cut (see below).",
+   "scope": "Mowing, trimming, lawn edging and blowing off hard surfaces, weekly or every two weeks, from mid-March to the end of October on a season agreement, billed per visit. Weekly: the first cut of the season (or a lawn that has gone more than two weeks) is a recovery cut charged once at 1.5 times a regular visit. Every two weeks: each visit is 1.5 times the weekly price, because the grass is longer every time. Treatments, renovation and heavy debris are separate services.",
+   "note": "Priced per visit. Every two weeks costs 1.5\u00d7 a weekly visit because the grass is longer. Weekly service: the first cut of the season is a one-time recovery cut.",
    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_lawn_mowing.jpg",
    "imgPos": "center",
-   "firstCut": 1.5
+   "firstCut": 1.5,
+   "biweekly": 1.5
+  },
+  {
+   "id": "gardencare",
+   "group": "Season plans",
+   "name": "Garden care visits",
+   "fam": "gardencare",
+   "size": "garden",
+   "m": "area",
+   "per": "visit",
+   "factors": [
+    "condition",
+    "access"
+   ],
+   "tiers": {
+    "F": "Reliable routine care for neat, well-kept garden beds.",
+    "S": "Regular garden care with thoughtful seasonal attention to your shrubs and perennials.",
+    "P": "Detailed, recurring care for your priority ornamental beds."
+   },
+   "tierScope": {
+    "F": "Routine hand weeding, loose litter collection, deadheading and incidental dead-growth tidying in the agreed garden zones. We blow the worked hard surfaces and follow your agreed visit frequency and zone rotation. Initial resets, substantial pruning, hedges, trees, mulch and irrigation work are separate services.",
+    "S": "Foundation garden care, plus planned light shaping of accessible shrubs and suitable perennial cutbacks. Work follows the agreed garden rotation. Substantial hedging, corrective tree work, full seasonal resets and material installations are quoted separately.",
+    "P": "Includes Signature garden care plus detailed grooming of named ornamentals and edge detailing in the priority beds on your agreed rotation. At each Premier visit we leave a brief plant-condition note for the areas worked. Your quote identifies the beds, visit frequency and work allowance. Initial restoration, major pruning, irrigation repairs and new materials are separate."
+   },
+   "lead": "Regular weeding and bed care on a schedule we agree with you.",
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074112_a22d1ee7486f9.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
+    "P": "https://files.copilotcrm.com/301/1796074132_aa987ee0b7f89.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
+   "imgPos": "right center",
+   "note": "Priced per visit on a season agreement, mid-March to end of October. If the beds are overgrown now, we start with a Seasonal cleanup."
+  },
+  {
+   "id": "irrcare",
+   "group": "Season plans",
+   "name": "Irrigation care plan (yearly)",
+   "fam": "irrcare",
+   "size": "zones",
+   "m": "zones",
+   "per": "year",
+   "factors": [],
+   "tiers": {
+    "F": "Essential seasonal care with spring startup and fall winterization.",
+    "S": "Seasonal protection plus a summer visit to check and refine watering.",
+    "P": "Ongoing seasonal attention through startup, two optimization visits and winterization."
+   },
+   "tierScope": {
+    "F": "One annual plan for one controller and up to six zones: spring startup and fall winterization, for two scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately.",
+    "S": "One annual plan for one controller and up to six zones: spring startup, one summer optimization visit and fall winterization, for three scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately.",
+    "P": "One annual plan for one controller and up to six zones: spring startup, two seasonal optimization visits and fall winterization, for four scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately."
+   },
+   "lead": "Startup, winterization and optional summer visits in one yearly plan.",
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074189_8dbbbdc66344c.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
+    "P": "https://files.copilotcrm.com/301/1796074203_b8580bfc6d75f.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
+   "imgPos": "right center",
+   "note": "Priced per year: startup in spring, winterization in fall."
   },
   {
    "id": "aerate",
@@ -83,7 +147,8 @@
    },
    "img": "https://files.copilotcrm.com/301/1796074144_7889f9a6962e1.jpg",
    "imgPos": "right center",
-   "note": "One visit. Choose this first if the beds are overgrown."
+   "note": "Priced per visit. Most season-plan customers book spring and fall.",
+   "twice": true
   },
   {
    "id": "leaves",
@@ -102,39 +167,6 @@
    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_leaf_collection.jpg",
    "imgPos": "center",
    "note": "One visit, finished with blowing."
-  },
-  {
-   "id": "gardencare",
-   "group": "Garden care & cleanups",
-   "name": "Garden care visits",
-   "fam": "gardencare",
-   "size": "garden",
-   "m": "area",
-   "per": "visit",
-   "factors": [
-    "condition",
-    "access"
-   ],
-   "tiers": {
-    "F": "Reliable routine care for neat, well-kept garden beds.",
-    "S": "Regular garden care with thoughtful seasonal attention to your shrubs and perennials.",
-    "P": "Detailed, recurring care for your priority ornamental beds."
-   },
-   "tierScope": {
-    "F": "Routine hand weeding, loose litter collection, deadheading and incidental dead-growth tidying in the agreed garden zones. We blow the worked hard surfaces and follow your agreed visit frequency and zone rotation. Initial resets, substantial pruning, hedges, trees, mulch and irrigation work are separate services.",
-    "S": "Foundation garden care, plus planned light shaping of accessible shrubs and suitable perennial cutbacks. Work follows the agreed garden rotation. Substantial hedging, corrective tree work, full seasonal resets and material installations are quoted separately.",
-    "P": "Includes Signature garden care plus detailed grooming of named ornamentals and edge detailing in the priority beds on your agreed rotation. At each Premier visit we leave a brief plant-condition note for the areas worked. Your quote identifies the beds, visit frequency and work allowance. Initial restoration, major pruning, irrigation repairs and new materials are separate."
-   },
-   "lead": "Regular weeding and bed care on a schedule we agree with you.",
-   "scope": "",
-   "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074112_a22d1ee7486f9.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
-    "P": "https://files.copilotcrm.com/301/1796074132_aa987ee0b7f89.jpg"
-   },
-   "img": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
-   "imgPos": "right center",
-   "note": "Priced per visit. If the beds are overgrown now, we start with a Seasonal cleanup, then keep them up with these visits."
   },
   {
    "id": "hedge",
@@ -210,36 +242,6 @@
    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_summer_tune_up.jpg",
    "imgPos": "center",
    "note": "Parts and repairs are extra."
-  },
-  {
-   "id": "irrcare",
-   "group": "Irrigation",
-   "name": "Irrigation care plan (yearly)",
-   "fam": "irrcare",
-   "size": "zones",
-   "m": "zones",
-   "per": "year",
-   "factors": [],
-   "tiers": {
-    "F": "Essential seasonal care with spring startup and fall winterization.",
-    "S": "Seasonal protection plus a summer visit to check and refine watering.",
-    "P": "Ongoing seasonal attention through startup, two optimization visits and winterization."
-   },
-   "tierScope": {
-    "F": "One annual plan for one controller and up to six zones: spring startup and fall winterization, for two scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately.",
-    "S": "One annual plan for one controller and up to six zones: spring startup, one summer optimization visit and fall winterization, for three scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately.",
-    "P": "One annual plan for one controller and up to six zones: spring startup, two seasonal optimization visits and fall winterization, for four scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately."
-   },
-   "lead": "Startup, winterization and optional summer visits in one yearly plan.",
-   "scope": "",
-   "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074189_8dbbbdc66344c.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
-    "P": "https://files.copilotcrm.com/301/1796074203_b8580bfc6d75f.jpg"
-   },
-   "img": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
-   "imgPos": "right center",
-   "note": "Priced per year."
   },
   {
    "id": "gutters",
@@ -950,6 +952,36 @@
    "V9P"
   ],
   "localName": "Parksville, Nanoose Bay and Fairwinds",
-  "jobMin": true
+  "jobMin": true,
+  "projectFSA": [
+   "V9P",
+   "V9K",
+   "V9R",
+   "V9S",
+   "V9T",
+   "V9V"
+  ],
+  "projectName": "Nanaimo to Qualicum Beach",
+  "season": {
+   "label": "mid-March to the end of October",
+   "visits": {
+    "1w": 32,
+    "2w": 16
+   }
+  },
+  "spring": {
+   "until": "2027-03-15",
+   "text": "Now booking spring 2027 season plans: lawn mowing, garden care and irrigation, mid-March to the end of October. Limited route spots in Parksville, Nanoose Bay and Fairwinds."
+  },
+  "package": {
+   "label": "Full season package",
+   "ids": [
+    "mow",
+    "gardencare",
+    "cleanup"
+   ],
+   "text": "Mowing, garden care visits, and a spring and fall cleanup, added in one tap. Same prices, one season agreement."
+  },
+  "assessFreeLocal": true
  }
 }

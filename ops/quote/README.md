@@ -15,12 +15,17 @@ and pass campaign tags (`utm_source`, `utm_campaign`, `src`) — they are includ
 - `refresh.sh` — run after the estimating master changes: `OC_PASS=… bash ops/quote/refresh.sh` (builds, verifies, parity),
   then commit `quote/prices.json`.
 
-Online pricing rules (Dec 2026, set in offerings.json "online"):
-- Instant prices only in the local area: postal codes starting V9P (Parksville, Nanoose Bay, Fairwinds). Labour-only
-  maintenance at list price + 5% GST, no travel/fuel/delivery/dump. Recurring visits: no minimum; mowing shows the first
-  cut at 1.5x once. One-time work: $149.99 job minimum (same total as the estimator for a Parksville job; parity.js).
-- Outside V9P: maintenance shows no price — "quick check first" (photos or a stop-by, no charge), the office prices it.
-- Projects and installs: no price anywhere online; book a $45 site assessment, credited when they go ahead. Any area.
+Online pricing rules (Dec 2026, set in offerings.json "online"). Goal: stack recurring work locally (route density),
+sell projects Nanaimo to Qualicum Beach through site visits.
+- Instant prices only in V9P (Parksville, Nanoose Bay, Fairwinds): labour-only maintenance at list price + 5% GST, no
+  travel/fuel/delivery/dump. One-time work: $149.99 job minimum (= estimator total for a Parksville job; parity.js).
+- Season plans first (mowing, garden care, irrigation plan): season agreement mid-March to end of October, billed per
+  visit, no minimum. Mowing weekly (first cut 1.5x once) or every 2 weeks at 1.5x every visit; season estimate shown
+  (about 32 / 16 visits). "Full season package" adds mowing + garden care + spring and fall cleanup at the same prices.
+- Outside V9P: maintenance shows no price — "quick check first" (photos or a stop-by, no charge).
+- Projects and installs: never priced online. Site visit FREE in V9P, $45 credited elsewhere in V9K/V9R/V9S/V9T/V9V
+  (Qualicum Beach to Nanaimo). Other postal codes: "outside our area" enquiry, lead still captured.
+- Spring banner until 2027-03-15 ("online.spring").
 The page asks for postal code first (decides instant price vs quick check) and email. If a visitor gives an email and leaves
 without sending, the page saves an unfinished quote (`leads/partial/`) for one follow-up; marketing only if they ticked the box.
 

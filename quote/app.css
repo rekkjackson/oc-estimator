@@ -73,3 +73,9 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .tile.bk .fr{color:var(--fir2);font-weight:600}
 .price.bkp{font-size:17px}
 .first{margin-top:10px;padding-top:4px;border-top:1px solid var(--line)}.first .help b{color:var(--ink)}
+.spring{margin:16px 0 0;padding:12px 14px;border-radius:var(--r);background:var(--moss);border-left:4px solid var(--brand);font-weight:600;font-size:15px}
+.seasonhd{margin:16px 0 8px}.seasonhd h3{margin:0 0 2px;color:var(--fir2)}.seasonhd p{font-size:14px;color:var(--mut)}
+.pkg{display:block;width:100%;text-align:left;margin-top:10px;padding:12px 14px;border:2px dashed var(--fir2);border-radius:var(--r);background:#fff}
+.pkg b{display:block;color:var(--fir2)}.pkg span{display:block;font-size:14px;color:var(--mut);margin-top:2px}
+.pkg[aria-pressed=true]{border-style:solid;background:var(--moss)}
+.season b{color:var(--ink)}

@@ -26,6 +26,8 @@ for (const f of F) for (const o of priced) for (const t of Q.tiersOf(o)) for (co
   const est = EF.priceItem(l.it, l.tier, { f: l.f, level: 1, hourly: 'flat' }, {}).sell;
   if (Math.abs(est - l.sell) > 0.01) fail('PRICE', o.id, t, q, JSON.stringify(f), 'estimator', est, 'quote', l.sell);
   for (const town of ['parksville', 'nanaimo', 'coombs']) { const lg = ctx.logistics(job([l], town), null).filter(x => x.key !== 'travel' && x.sell > 0); if (lg.length) fail('LOGISTICS', o.id, t, q, town, lg.map(x => x.label + ' ' + x.sell).join('; ')); }
+  if (o.biweekly) { const l2 = Q.line(EP, o, t, q, f, { freq: '2w' }), e2 = EF.priceItem(Q.item(o, q, t, o.biweekly), t, { f: l.f, level: 1, hourly: 'flat' }, {}).sell; if (Math.abs(e2 - l2.sell) > 0.01) fail('BIWEEKLY', o.id, q, e2, l2.sell); }
+  if (o.twice) { const l2 = Q.line(EP, o, t, q, f, { times: 2 }); if (Math.abs(l2.sell - 2 * est) > 0.02) fail('TWICE', o.id, q, l2.sell, 2 * est); }
   if (o.firstCut) { const e1 = EF.priceItem(Q.item(o, q, t, o.firstCut), t, { f: l.f, level: 1, hourly: 'flat' }, {}).sell; if (Math.abs(e1 - l.firstSell) > 0.01) fail('FIRST CUT', o.id, q, e1, l.firstSell); }
 }
 // one-time totals = the estimator's job total for a Parksville job (no travel there), job minimum included
