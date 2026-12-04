@@ -38,6 +38,8 @@ function add(id, scroll) {
   S.sel.push({ id, tier: o.fam ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[Math.min(1, pre.length - 1)][1], preset: Math.min(1, pre.length - 1) });
   if (scroll) setTimeout(() => { const el = document.getElementById('c-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 30);
 }
+// Homeworks' newer image host resizes on request: smaller files on phones
+const sized = (u, w) => /^https:\/\/files\.copilotcrm\.com\//.test(u || '') ? u.split('?')[0] + '?width=' + w + '&format=auto' : u;
 const FROM = {};
 function fromPrice(o) {
   if (FROM[o.id] == null) {
@@ -71,7 +73,7 @@ function renderInner() {
   const groups = [...new Set(P.offerings.map(o => o.group))];
   groups.forEach(g => {
     h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(o => `<button class="tile" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}">
-      <span class="ph">${o.img ? `<img src="${esc(o.img)}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">` : ''}<span class="ck" aria-hidden="true">✓</span></span>
+      <span class="ph">${o.img ? `<img src="${esc(sized(o.img, 480))}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">` : ''}<span class="ck" aria-hidden="true">✓</span></span>
       <span class="nm">${esc(o.name)}</span><span class="fr">${fromPrice(o)}</span></button>`).join('') + `</div>`;
   });
   if (!S.sel.length) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:18px">Tap one or more services to see prices.</p>`; $('#bar').hidden = true; bind(); return; }
@@ -87,7 +89,7 @@ function renderInner() {
     const o = l.o, s = l.s, Z = P.sizes[o.size];
     const priceTxt = l.range ? `${money0(l.lo)}–${money0(l.hi)}<small>planning range</small>` : `${money(l.sell)}<small>${o.per === 'visit' ? 'per visit' : o.per === 'year' ? 'per year' : 'plus GST'}</small>`;
     const ban = o.fam && o.tierImg ? o.tierImg[s.tier] : o.img;
-    h += `<div class="card svc" id="c-${o.id}">${ban ? `<img class="ban" src="${esc(ban)}" alt="${esc(o.name)}${l.tierName ? ' — ' + l.tierName : ''}" loading="lazy" decoding="async">` : ''}<div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
+    h += `<div class="card svc" id="c-${o.id}">${ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${l.tierName ? ' — ' + l.tierName : ''}" loading="lazy" decoding="async">` : ''}<div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
       <label class="l">${esc(Z.label)}</label>
       <div class="presets">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(Z.unit)}</small></button>`).join('')}
