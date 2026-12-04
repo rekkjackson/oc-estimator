@@ -68,3 +68,8 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .foot{text-align:center;color:var(--mut);font-size:13px;padding:24px 16px 120px}
 @media(max-width:560px){.grid2{grid-template-columns:1fr}.hero h1{font-size:30px}.hero{padding:26px 16px}.tiles{grid-template-columns:1fr 1fr;gap:8px}.tile .nm{font-size:15px;padding:8px 10px 2px}.tile .fr{font-size:13px;padding:0 10px 10px}#bar .btn{padding:0 16px;font-size:16px}}
 @media print{.top,#bar,.tiles,.ban,.presets,.x,form,.foot{display:none!important}body{background:#fff}.card{box-shadow:none;border:1px solid var(--line)}}
+.projhd{margin:26px 0 4px;padding:14px 16px;border-radius:var(--r);background:var(--fir);color:#fff}
+.projhd h3{color:#fff;margin:0 0 4px}.projhd p{color:#dbe9d8;font-size:15px}
+.tile.bk .fr{color:var(--fir2);font-weight:600}
+.price.bkp{font-size:17px}
+.first{margin-top:10px;padding-top:4px;border-top:1px solid var(--line)}.first .help b{color:var(--ink)}

@@ -1,6 +1,7 @@
 /* Cloudflare Pages Function: POST /api/quote — receives a website instant-quote request and files it in the
    PRIVATE repo rekkjackson/oc-leads as leads/quotes/<YYYY-MM>/<ref>.json. The hourly lead intake reads that folder
-   and alerts the office. Needs the secret GITHUB_TOKEN: fine-grained, Contents read/write on oc-leads ONLY (never a
+   and alerts the office. An unfinished quote where the visitor gave an email (kind "partial") is filed as
+   leads/partial/<YYYY-MM>/<ref>.json (updated in place, at most a few times) for follow-up. Needs the secret GITHUB_TOKEN: fine-grained, Contents read/write on oc-leads ONLY (never a
    token that can reach payroll data). Optional QUOTE_REPO overrides the repo.
    Guards: same-site Origin only, JSON only, 12 KB max, hidden honeypot field, 4 s minimum fill time,
    5 requests per 10 minutes per visitor (per Cloudflare location). No IP address is stored. */
@@ -31,26 +32,44 @@ export async function onRequestPost({ request, env }) {
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   if (q.botcheck) return json({ ok: true, ref: 'OCQ-0' });
   if (typeof q.elapsedMs === 'number' && q.elapsedMs < 4000) return json({ ok: false, error: 'too fast' }, 429);
+  const ref = /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
+  const postal = v => { const m = clean(v, 10).toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m ? m[1] + ' ' + m[2] : ''; };
+  const track = Object.fromEntries(Object.entries(q.track || {}).slice(0, 8).map(([k, v]) => [clean(k, 30), clean(v, 80)]));
+  const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
+  if (q.kind === 'partial') {
+    const email = clean(q.email, 160);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return json({ ok: false, error: 'missing email' }, 400);
+    const rec = { kind: 'partial', ref, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
+      total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
+    const ok = await put(env, repo, `leads/partial/${rec.savedAt.slice(0, 7)}/${ref}.json`, `Unfinished quote ${ref}`, rec, true);
+    return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
+  }
   const c = q.contact || {};
   const rec = {
-    ref: /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+    kind: 'quote', ref,
     receivedAt: new Date().toISOString(),
     subject: clean(q.subject, 200),
-    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), town: clean(q.town, 60), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
+    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
+    marketing: q.marketing === true,
+    siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
     text: clean(q.text, 6000),
-    track: Object.fromEntries(Object.entries(q.track || {}).slice(0, 8).map(([k, v]) => [clean(k, 30), clean(v, 80)])),
+    track,
     page: clean(q.page, 200), priceList: clean(q.priceList, 20),
     country: (request.cf && request.cf.country) || '',
   };
   if (!rec.contact.name || !(rec.contact.phone || rec.contact.email)) return json({ ok: false, error: 'missing contact' }, 400);
-  const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
-  const path = `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`;
-  const r = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
-    method: 'PUT',
-    headers: { Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' },
-    body: JSON.stringify({ message: `Instant quote ${rec.ref} — ${rec.contact.name}`, content: b64(JSON.stringify(rec, null, 1)) }),
-  });
-  if (!r.ok) return json({ ok: false, error: 'store failed ' + r.status }, 502);
+  const ok = await put(env, repo, `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Instant quote ${rec.ref} — ${rec.contact.name}`, rec, false);
+  if (ok !== true) return json({ ok: false, error: 'store failed ' + ok }, 502);
   return json({ ok: true, ref: rec.ref });
+}
+
+// write one file to the leads repo; upsert replaces an existing file (needs its sha)
+async function put(env, repo, path, message, rec, upsert) {
+  const url = `https://api.github.com/repos/${repo}/contents/${path}`;
+  const headers = { Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' };
+  const body = { message, content: b64(JSON.stringify(rec, null, 1)) };
+  if (upsert) { const g = await fetch(url, { headers }); if (g.ok) { const j = await g.json().catch(() => ({})); if (j.sha) body.sha = j.sha; } }
+  const r = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
+  return r.ok ? true : r.status;
 }
 export const onRequest = () => json({ ok: false, error: 'POST only' }, 405);

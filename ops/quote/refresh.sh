@@ -16,4 +16,5 @@ open(sys.argv[1], 'wb').write(gzip.decompress(pt))
 PY
 node ops/quote/build_prices.js "$T/master.json" > quote/prices.json
 node ops/quote/verify.js "$T/master.json" quote/prices.json
+node ops/quote/parity.js "$T/master.json" quote/prices.json
 echo "quote/prices.json rebuilt — commit and push it."
