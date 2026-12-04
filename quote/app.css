@@ -12,7 +12,17 @@ a{color:var(--fir2)}
 .top{display:flex;align-items:center;justify-content:space-between;padding:10px 18px;background:var(--fir)}
 .top img{height:34px;display:block}.top .call{color:#fff;font-weight:600;text-decoration:none;padding:10px 0}
 main{max-width:860px;margin:0 auto;padding:0 16px 140px}
-.hero{padding:26px 0 10px}.hero h1{font:700 34px/1.05 var(--head)}.hero p{color:var(--mut);margin-top:6px}
+.hero{margin:16px 0 4px;border-radius:var(--r);padding:34px 22px;color:#fff;background:linear-gradient(90deg,rgba(15,40,14,.88) 0%,rgba(15,40,14,.62) 55%,rgba(15,40,14,.15) 100%),url(https://secure.copilotcrm.com/userfiles/301/redactors/oc_lawn_mowing.jpg) center/cover,#1f4d1b}
+.hero h1{font:700 38px/1.05 var(--head)}.hero p{margin-top:8px;max-width:30em;color:#e6f1e4}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.tile{position:relative;display:flex;flex-direction:column;text-align:left;background:#fff;border:2px solid transparent;border-radius:var(--r);box-shadow:var(--sh);overflow:hidden;padding:0}
+.tile .ph{position:relative;display:block;aspect-ratio:4/3;background:linear-gradient(135deg,#dfe9dc,#c7d8c2)}
+.tile .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .nm{display:block;font-weight:600;line-height:1.2;padding:10px 12px 2px}
+.tile .fr{display:block;font-size:14px;color:var(--mut);padding:0 12px 12px}
+.tile .ck{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;background:var(--fir2);color:#fff;display:none;place-items:center;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.tile[aria-pressed=true]{border-color:var(--fir2)}.tile[aria-pressed=true] .ck{display:grid}.tile[aria-pressed=true] .fr{color:var(--fir2);font-weight:600}
+.card.svc{padding-top:0;overflow:hidden}.card .ban{display:block;width:calc(100% + 32px);margin:0 -16px 14px;aspect-ratio:3/1;object-fit:cover;background:#dfe9dc}
 h2{font:700 22px/1.1 var(--head);margin:26px 0 10px;display:flex;gap:10px;align-items:baseline}
 h2 .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--fir2);color:#fff;font:700 16px var(--body);flex:none}
 h3{font:600 15px var(--body);color:var(--mut);margin:16px 0 8px;text-transform:uppercase;letter-spacing:.04em}
@@ -56,5 +66,5 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 #bar .in{max-width:860px;margin:0 auto;display:flex;align-items:center;gap:12px}
 #bar .t{flex:1;line-height:1.2}#bar .t b{font:700 24px var(--head)}#bar .t small{display:block;color:var(--mut);font-size:13px}
 .foot{text-align:center;color:var(--mut);font-size:13px;padding:24px 16px 120px}
-@media(max-width:560px){.grid2{grid-template-columns:1fr}.hero h1{font-size:30px}#bar .btn{padding:0 16px;font-size:16px}}
-@media print{.top,#bar,.chips,.presets,.x,form,.foot{display:none!important}body{background:#fff}.card{box-shadow:none;border:1px solid var(--line)}}
+@media(max-width:560px){.grid2{grid-template-columns:1fr}.hero h1{font-size:30px}.hero{padding:26px 16px}.tiles{grid-template-columns:1fr 1fr;gap:8px}.tile .nm{font-size:15px;padding:8px 10px 2px}.tile .fr{font-size:13px;padding:0 10px 10px}#bar .btn{padding:0 16px;font-size:16px}}
+@media print{.top,#bar,.tiles,.ban,.presets,.x,form,.foot{display:none!important}body{background:#fff}.card{box-shadow:none;border:1px solid var(--line)}}

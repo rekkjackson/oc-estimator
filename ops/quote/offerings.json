@@ -14,7 +14,9 @@
    ],
    "lead": "A tidy, consistently maintained lawn throughout the growing season.",
    "scope": "Mowing, trimming, lawn edging and blowing in the areas identified in your estimate. Visits follow the agreed weekly or biweekly growing-season schedule. Treatments, renovation, heavy debris and an overgrown first cut are quoted separately.",
-   "note": "Weekly or every-two-weeks visits through the growing season."
+   "note": "Weekly or every-two-weeks visits through the growing season.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_lawn_mowing.jpg",
+   "imgPos": "center"
   },
   {
    "id": "aerate",
@@ -28,7 +30,9 @@
     "access"
    ],
    "lead": "Relieve suitable compacted turf and improve access for air and water.",
-   "scope": "Core aeration of suitable turf, with irrigation components and shallow hazards identified beforehand. We tidy the worked area. Dethatching, seed and topdressing are separate items; availability is coordinated with suitable route or package work."
+   "scope": "Core aeration of suitable turf, with irrigation components and shallow hazards identified beforehand. We tidy the worked area. Dethatching, seed and topdressing are separate items; availability is coordinated with suitable route or package work.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
+   "imgPos": "center"
   },
   {
    "id": "fert",
@@ -42,7 +46,9 @@
    ],
    "lead": "Targeted nutrition for an established lawn, matched to its condition and season.",
    "scope": "Application of the selected fertilizer to the measured lawn area, matched to its condition and the season. The product and application rate are recorded. Lawn renovation, irrigation repairs and other treatments are separate services.",
-   "note": "Per application."
+   "note": "Per application.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_lawn_treatment.jpg",
+   "imgPos": "center"
   },
   {
    "id": "lawnreno",
@@ -61,7 +67,14 @@
     "P": "Dethatch, aerate, overseed and topdress"
    },
    "lead": "Thicken a thin or tired lawn.",
-   "scope": ""
+   "scope": "",
+   "tierImg": {
+    "F": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
+    "S": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
+    "P": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_dethatching.jpg"
+   },
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
+   "imgPos": "center"
   },
   {
    "id": "cleanup",
@@ -86,7 +99,14 @@
     "P": "Includes the seasonal reset plus detailed grooming of the agreed ornamentals and a defined finish for the named bed edges. Shrub shaping is limited to the plants listed in your quote. We record the completed areas. The quote sets the measured work and waste allowance. Major hedge reductions, tree work and additional hauling are scoped separately."
    },
    "lead": "Spring or fall cleanup of beds, edges and hard surfaces.",
-   "scope": ""
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074138_5eb29e65adf76.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074144_7889f9a6962e1.jpg",
+    "P": "https://files.copilotcrm.com/301/1796074150_78f54387a95c1.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074144_7889f9a6962e1.jpg",
+   "imgPos": "right center"
   },
   {
    "id": "leaves",
@@ -101,7 +121,9 @@
     "access"
    ],
    "lead": "A focused visit to clear seasonal leaf and debris buildup.",
-   "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing."
+   "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_leaf_collection.jpg",
+   "imgPos": "center"
   },
   {
    "id": "gardencare",
@@ -126,7 +148,14 @@
     "P": "Includes Signature garden care plus detailed grooming of named ornamentals and edge detailing in the priority beds on your agreed rotation. At each Premier visit we leave a brief plant-condition note for the areas worked. Your quote identifies the beds, visit frequency and work allowance. Initial restoration, major pruning, irrigation repairs and new materials are separate."
    },
    "lead": "Regular weeding and bed care on a schedule.",
-   "scope": ""
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074112_a22d1ee7486f9.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
+    "P": "https://files.copilotcrm.com/301/1796074132_aa987ee0b7f89.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
+   "imgPos": "right center"
   },
   {
    "id": "hedge",
@@ -140,7 +169,9 @@
     "access"
    ],
    "lead": "A clean, consistent finish for your established hedges.",
-   "scope": "Trimming of the agreed hedge lengths, faces and tops to a consistent profile, with clipping collection and cleanup. Height, access and seasonal suitability are checked before pricing. Major reductions, old-wood cuts and unsafe access require further assessment."
+   "scope": "Trimming of the agreed hedge lengths, faces and tops to a consistent profile, with clipping collection and cleanup. Height, access and seasonal suitability are checked before pricing. Major reductions, old-wood cuts and unsafe access require further assessment.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_hedge_trimming.jpg",
+   "imgPos": "center"
   },
   {
    "id": "shrubs",
@@ -154,7 +185,9 @@
     "access"
    ],
    "lead": "Keep selected shrubs balanced, tidy and suited to their space.",
-   "scope": "Species-appropriate trimming and shaping of the named shrubs, with clipping collection and work-area cleanup."
+   "scope": "Species-appropriate trimming and shaping of the named shrubs, with clipping collection and work-area cleanup.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_shrub_shaping.jpg",
+   "imgPos": "center"
   },
   {
    "id": "mulch",
@@ -178,7 +211,13 @@
    },
    "lead": "Fresh mulch for established beds.",
    "scope": "",
-   "note": "Includes mulch at about 3 in depth."
+   "note": "Includes mulch at about 3 in depth.",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074156_d9a6cbcd90e09.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074162_30f2d8e42b05d.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074162_30f2d8e42b05d.jpg",
+   "imgPos": "right center"
   },
   {
    "id": "soil",
@@ -192,7 +231,9 @@
    ],
    "lead": "Replenish suitable garden areas with the agreed soil blend and depth.",
    "scope": "Placement of the specified soil blend on suitable existing growing areas, raked to the agreed depth and grade. The estimate identifies material quantities, delivery and access. Deep excavation and major ground correction are separately scoped.",
-   "note": "Includes garden soil at about 3 in depth."
+   "note": "Includes garden soil at about 3 in depth.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_soil_preparation.jpg",
+   "imgPos": "center"
   },
   {
    "id": "edging",
@@ -216,7 +257,14 @@
     "P": "Installation of the selected brick or paver border, with an appropriate base, restraint and safe transitions. Your proposal defines the alignment, material and finish. Structural retaining walls are a separate service."
    },
    "lead": "A crisp line between lawn and beds.",
-   "scope": ""
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074352_c77c5076973d2.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074367_ed29b3868e3ed.jpg",
+    "P": "https://files.copilotcrm.com/301/1796074381_8b66eec14521d.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074367_ed29b3868e3ed.jpg",
+   "imgPos": "right center"
   },
   {
    "id": "rock",
@@ -230,7 +278,9 @@
    ],
    "lead": "Finish selected landscape areas with decorative stone.",
    "scope": "Preparation and installation of the specified decorative stone in the agreed areas, finished clear of plants and drainage outlets. The estimate defines stone type, depth and preparation. Major excavation and drainage work are quoted separately; routine weed management remains necessary.",
-   "note": "Includes decorative stone at about 3 in depth."
+   "note": "Includes decorative stone at about 3 in depth.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_decorative_river_rock.jpg",
+   "imgPos": "center"
   },
   {
    "id": "gravel",
@@ -244,7 +294,9 @@
    ],
    "lead": "Refresh a suitable existing gravel area with the agreed aggregate.",
    "scope": "Raking or light regrading of a suitable existing gravel surface, with the specified replenishment aggregate and finish. A stable foundation is required. Failed subbase, major drainage work and engineered vehicle-load requirements are separately assessed.",
-   "note": "Includes top-up gravel."
+   "note": "Includes top-up gravel.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_gravel_installation.jpg",
+   "imgPos": "center"
   },
   {
    "id": "startup",
@@ -255,7 +307,9 @@
    "m": "zones",
    "factors": [],
    "lead": "Bring your irrigation system back into service for the growing season.",
-   "scope": "Controlled spring startup of the agreed irrigation system, visible zone-by-zone checks and initial controller programming. Routine adjustments that need no parts are included. Repairs, replacement parts, deeper diagnostics and additional systems are quoted separately."
+   "scope": "Controlled spring startup of the agreed irrigation system, visible zone-by-zone checks and initial controller programming. Routine adjustments that need no parts are included. Repairs, replacement parts, deeper diagnostics and additional systems are quoted separately.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_startup.jpg",
+   "imgPos": "center"
   },
   {
    "id": "winterize",
@@ -266,7 +320,9 @@
    "m": "zones",
    "factors": [],
    "lead": "Prepare your irrigation system for seasonal shutdown.",
-   "scope": "Controlled isolation and manufacturer-suitable winterization of the specified accessible zones, with controller shutdown and a service record. We review the shutoff, backflow, sensors and compressor requirements. Repairs, extra zones and specialist testing are separate items."
+   "scope": "Controlled isolation and manufacturer-suitable winterization of the specified accessible zones, with controller shutdown and a service record. We review the shutoff, backflow, sensors and compressor requirements. Repairs, extra zones and specialist testing are separate items.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_winterization.jpg",
+   "imgPos": "center"
   },
   {
    "id": "tuneup",
@@ -277,7 +333,9 @@
    "m": "zones",
    "factors": [],
    "lead": "Adjust your irrigation to suit summer conditions and plant needs.",
-   "scope": "A summer review of zone coverage, overspray, visible pressure symptoms and seasonal watering requirements. Routine adjustments and controller programming are included. Replacement parts, trenching and extended diagnostics are quoted separately."
+   "scope": "A summer review of zone coverage, overspray, visible pressure symptoms and seasonal watering requirements. Routine adjustments and controller programming are included. Replacement parts, trenching and extended diagnostics are quoted separately.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_summer_tune_up.jpg",
+   "imgPos": "center"
   },
   {
    "id": "irrcare",
@@ -299,7 +357,14 @@
     "P": "One annual plan for one controller and up to six zones: spring startup, two seasonal optimization visits and fall winterization, for four scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately."
    },
    "lead": "Startup, winterization and optional summer visits in one plan.",
-   "scope": ""
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074189_8dbbbdc66344c.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
+    "P": "https://files.copilotcrm.com/301/1796074203_b8580bfc6d75f.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
+   "imgPos": "right center"
   },
   {
    "id": "gutters",
@@ -310,7 +375,9 @@
    "m": "len",
    "factors": [],
    "lead": "Clear suitable accessible gutters and note visible concerns.",
-   "scope": "Removal of organic debris from suitable accessible gutters and visible outlet openings, with work-area cleanup and notes on visible defects. Access is checked before work. Roof repairs, deep drain clearing and unsafe high access are outside this service."
+   "scope": "Removal of organic debris from suitable accessible gutters and visible outlet openings, with work-area cleanup and notes on visible defects. Access is checked before work. Roof repairs, deep drain clearing and unsafe high access are outside this service.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_gutter_cleaning.jpg",
+   "imgPos": "center"
   },
   {
    "id": "wash",
@@ -321,7 +388,9 @@
    "m": "area",
    "factors": [],
    "lead": "Refresh suitable ground-level patios, paths and other hard surfaces.",
-   "scope": "Cleaning of the agreed suitable ground-level patios, paths or driveway surfaces, with sensitive areas tested, runoff managed and the area rinsed and tidied. Roof washing, sealing and hardscape repairs are separate services. Stain removal depends on the surface and condition."
+   "scope": "Cleaning of the agreed suitable ground-level patios, paths or driveway surfaces, with sensitive areas tested, runoff managed and the area rinsed and tidied. Roof washing, sealing and hardscape repairs are separate services. Stain removal depends on the surface and condition.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_pressure_washing.jpg",
+   "imgPos": "center"
   },
   {
    "id": "pavercare",
@@ -332,7 +401,9 @@
    "m": "area",
    "factors": [],
    "lead": "Refresh suitable paving through the agreed cleaning and joint-maintenance work.",
-   "scope": "The agreed cleaning, joint preparation and compatible sand replacement for suitable ground-level paving. Sealing and structural repairs are included only when specifically listed."
+   "scope": "The agreed cleaning, joint preparation and compatible sand replacement for suitable ground-level paving. Sealing and structural repairs are included only when specifically listed.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_joint_sand.jpg",
+   "imgPos": "center"
   },
   {
    "id": "lights",
@@ -351,7 +422,9 @@
    "factors": [],
    "lead": "Seasonal lighting for suitable low-access areas, with removal planned in advance.",
    "scope": "Installation and planned removal of suitable outdoor lights in the agreed low-access locations, using safe attachments and a checked power route. The proposal identifies customer-owned or separately supplied lights, removal timing and customer storage. Roof walking and electrical alterations are excluded.",
-   "note": "Installation with planned removal. Your own lights, or we supply them at extra cost."
+   "note": "Installation with planned removal. Your own lights, or we supply them at extra cost.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_holiday_lighting.jpg",
+   "imgPos": "center"
   },
   {
    "id": "patio",
@@ -378,7 +451,14 @@
     "P": "Excavation, separation fabric, a compacted gravel base and a levelled bedding layer. Hand-fitted 2 in natural flagstone with tight, even joints and polymeric joint fill. Steps, lighting and seat walls are quoted separately."
    },
    "lead": "A new ground-level patio.",
-   "scope": ""
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074004_3d67d164b90f4.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074210_70879f5c19f60.jpg",
+    "P": "https://files.copilotcrm.com/301/1796143027_5f1ca1b120ecb.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074210_70879f5c19f60.jpg",
+   "imgPos": "right center"
   },
   {
    "id": "walkway",
@@ -395,7 +475,9 @@
     "access"
    ],
    "lead": "A continuous paved route with safe transitions and a coordinated finish.",
-   "scope": "A continuous paver path with suitable base preparation, compaction, edge restraints and safe transitions. The route, surface materials and drainage requirements are confirmed before work."
+   "scope": "A continuous paver path with suitable base preparation, compaction, edge restraints and safe transitions. The route, surface materials and drainage requirements are confirmed before work.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_paver_installation.jpg",
+   "imgPos": "center"
   },
   {
    "id": "wall",
@@ -422,7 +504,14 @@
     "P": "Excavation, a compacted base, drain stone and a perforated drain behind the wall. Built to the same standard as our Signature wall; the difference is the finish: smooth SmoothStone units and matching coping for a clean, modern look. Walls over 1.2 m (4 ft) need an engineered design under BC guidelines and are quoted once that design is done."
    },
    "lead": "A low garden retaining wall, about 2 ft high.",
-   "scope": ""
+   "scope": "",
+   "tierImg": {
+    "F": "https://files.copilotcrm.com/301/1796074267_c9aa29e4acc71.jpg",
+    "S": "https://files.copilotcrm.com/301/1796074306_4da070264921e.jpg",
+    "P": "https://files.copilotcrm.com/301/1796143045_442b77179ed54.jpg"
+   },
+   "img": "https://files.copilotcrm.com/301/1796074306_4da070264921e.jpg",
+   "imgPos": "right center"
   },
   {
    "id": "newbed",
@@ -439,7 +528,9 @@
    ],
    "lead": "Turn a defined area into a prepared garden bed.",
    "scope": "Creation of the defined planting area, including the specified surface removal, ground preparation, soil, edges and finish. Your proposal identifies the bed boundaries and materials. Planting, irrigation and raised-bed construction are included only when specifically listed.",
-   "note": "Planting is priced separately."
+   "note": "Planting is priced separately.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_bed_planting.jpg",
+   "imgPos": "center"
   },
   {
    "id": "newlawn",
@@ -455,7 +546,9 @@
     "access"
    ],
    "lead": "Create a new lawn with appropriate preparation and an establishment plan.",
-   "scope": "Installation of the selected sod or seed on a suitably prepared site, with grades, topsoil and finished levels checked."
+   "scope": "Installation of the selected sod or seed on a suitably prepared site, with grades, topsoil and finished levels checked.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_sod_installation.jpg",
+   "imgPos": "center"
   },
   {
    "id": "raised",
@@ -468,7 +561,9 @@
     "access"
    ],
    "lead": "Solid cedar raised beds, built level on site and filled with quality garden soil, ready to plant.",
-   "scope": "Each 4 x 8 ft bed is built from 2 x 6 Western Red Cedar with 4 x 4 cedar corner posts and exterior screws, set level on prepared ground. Beds are filled with garden blend soil to about an inch below the top. Bed height, any critter mesh on the base, and other sizes are confirmed in your estimate."
+   "scope": "Each 4 x 8 ft bed is built from 2 x 6 Western Red Cedar with 4 x 4 cedar corner posts and exterior screws, set level on prepared ground. Beds are filled with garden blend soil to about an inch below the top. Bed height, any critter mesh on the base, and other sizes are confirmed in your estimate.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_bed_planting.jpg",
+   "imgPos": "center"
   }
  ],
  "sizes": {

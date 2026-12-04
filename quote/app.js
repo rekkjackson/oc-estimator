@@ -33,6 +33,15 @@ function add(id, scroll) {
   S.sel.push({ id, tier: o.fam ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[Math.min(1, pre.length - 1)][1], preset: Math.min(1, pre.length - 1) });
   if (scroll) setTimeout(() => { const el = document.getElementById('c-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 30);
 }
+const FROM = {};
+function fromPrice(o) {
+  if (FROM[o.id] == null) {
+    const q = P.sizes[o.size].presets[0][1], t = o.fam ? (o.tiers.F ? 'F' : Object.keys(o.tiers)[0]) : 'X';
+    const l = OCQ.line(E, o, t, q, {});
+    FROM[o.id] = 'from ' + money0(l.range ? l.lo : l.sell) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '');
+  }
+  return FROM[o.id];
+}
 function lines() {
   return S.sel.map(s => { const o = off(s.id); const l = OCQ.line(E, o, s.tier, s.q, S.f); l.o = o; l.s = s; return l; });
 }
@@ -46,7 +55,9 @@ function render() {
   h += `<h2><span class="n">1</span> What do you need?</h2>`;
   const groups = [...new Set(P.offerings.map(o => o.group))];
   groups.forEach(g => {
-    h += `<h3>${esc(g)}</h3><div class="chips">` + P.offerings.filter(o => o.group === g).map(o => `<button class="chip" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}">${esc(o.name)}</button>`).join('') + `</div>`;
+    h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(o => `<button class="tile" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}">
+      <span class="ph">${o.img ? `<img src="${esc(o.img)}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}" onerror="this.remove()">` : ''}<span class="ck" aria-hidden="true">✓</span></span>
+      <span class="nm">${esc(o.name)}</span><span class="fr">${fromPrice(o)}</span></button>`).join('') + `</div>`;
   });
   if (!S.sel.length) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:18px">Tap one or more services to see prices.</p>`; $('#bar').hidden = true; bind(); return; }
   // 2 — property
@@ -60,7 +71,8 @@ function render() {
   L.forEach(l => {
     const o = l.o, s = l.s, Z = P.sizes[o.size];
     const priceTxt = l.range ? `${money0(l.lo)}–${money0(l.hi)}<small>planning range</small>` : `${money(l.sell)}<small>${o.per === 'visit' ? 'per visit' : o.per === 'year' ? 'per year' : 'plus GST'}</small>`;
-    h += `<div class="card" id="c-${o.id}"><div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
+    const ban = o.fam && o.tierImg ? o.tierImg[s.tier] : o.img;
+    h += `<div class="card svc" id="c-${o.id}">${ban ? `<img class="ban" src="${esc(ban)}" alt="${esc(o.name)}${l.tierName ? ' — ' + l.tierName : ''}" loading="lazy" decoding="async" onerror="this.remove()">` : ''}<div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
       <label class="l">${esc(Z.label)}</label>
       <div class="presets">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(Z.unit)}</small></button>`).join('')}
