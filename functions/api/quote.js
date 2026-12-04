@@ -78,13 +78,22 @@ async function put(env, repo, path, message, rec, upsert) {
 }
 // GET /api/quote = health check (no secrets returned): is the token set, and can it reach the leads repo?
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-04b', tokenSet: !!env.GITHUB_TOKEN };
+  const out = { ok: true, filer: '2026-12-04c', tokenSet: !!env.GITHUB_TOKEN };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
     const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' } });
     const j = await r.json().catch(() => ({}));
     out.repo = repo; out.repoStatus = r.status; out.canWrite = !!(j.permissions && j.permissions.push);
+    const t = String(env.GITHUB_TOKEN).trim();
+    out.tokenType = t.startsWith('github_pat_') ? 'fine-grained' : t.startsWith('ghp_') ? 'classic' : 'unknown format';
+    out.tokenEnds = t.slice(-4); out.tokenHasSpaces = t !== String(env.GITHUB_TOKEN);
+    const H = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' };
+    const u = await fetch('https://api.github.com/user', { headers: H }); const uj = await u.json().catch(() => ({}));
+    out.account = uj.login || ('status ' + u.status);
+    const rl = await fetch('https://api.github.com/user/repos?per_page=100&affiliation=owner', { headers: H }); const rj = await rl.json().catch(() => []);
+    out.reposVisible = Array.isArray(rj) ? rj.length : 'status ' + rl.status;
+    out.privateReposVisible = Array.isArray(rj) ? rj.filter(x => x.private).length : null;
     out.hint = r.status === 401 ? 'token invalid or expired' : r.status === 404 ? 'token cannot see the repo (repository access)' : out.canWrite ? 'ok' : 'token needs Contents: Read and write';
   }
   return json(out);
