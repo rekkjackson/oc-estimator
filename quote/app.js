@@ -78,7 +78,7 @@ const onlyBook = () => S.sel.length && S.sel.every(s => off(s.id).book);
 const anyCheck = () => mode() === 'far' && S.sel.some(s => !off(s.id).book);
 const anyBook = () => S.sel.some(s => off(s.id).book);
 
-const FOCUS_KEYS = ['tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg'];
+const FOCUS_KEYS = ['save', 'tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg'];
 function focusSel() {
   const a = document.activeElement; if (!a || !a.dataset || !$('#app').contains(a)) return a && a.id ? '#' + a.id : null;
   const k = FOCUS_KEYS.filter(x => a.dataset[x] != null).map(x => `[data-${x}="${CSS.escape(a.dataset[x])}"]`).join('');
@@ -103,6 +103,8 @@ function renderInner() {
   h += `<h2><span class="n">1</span> Where's the property?</h2><div class="card">
     <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="7" placeholder="V9P 1A1" value="${esc(S.pc)}">
     <div id="area" class="help" aria-live="polite">${areaLine(pcN ? areaOf(pcN) : null, S.pc)}</div></div>`;
+  // services appear once we know the area (one field; decides instant price, quick check or site visit)
+  if (!pcN) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:14px">Enter your postal code to see the services and prices for your area.</p>`; $('#bar').hidden = true; bind(); return; }
   // 2 — services
   h += `<h2><span class="n">2</span> What do you need?</h2>`;
   if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we take a quick look at your property first (send photos or we stop by), then confirm your price. Projects and installs are booked as a site visit as usual.</div>`;
@@ -117,35 +119,39 @@ function renderInner() {
   h += `<div class="projhd"><h3>Projects and installs, ${esc(ON().projectName || '')}</h3><p>Every yard is different, so we price these on site. ${mode() === 'local' ? 'In your area the site visit is free.' : `Book a ${fee()} assessment and we credit it to your project.${mode() === 'unknown' && ON().assessFreeLocal ? ' Free in ' + esc(LOCAL_NAME()) + '.' : ''}`}</p></div>`;
   groups.filter(g => book.includes(g)).forEach(g => { h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`; });
   if (!S.sel.length) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:18px">Tap one or more services${m === 'far' ? '' : ' to see prices'}.</p>`; $('#bar').hidden = true; bind(); return; }
-  // 3 — details
-  h += `<h2><span class="n">3</span> A few details</h2><div class="card">
-    <label class="l" for="em0">Email <span class="muted small">(so we can send you your quote)</span></label><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" value="${esc(S.em)}">
-    <label class="chk"><input type="checkbox" id="mk" ${S.mk ? 'checked' : ''}> <span>Also send me seasonal reminders and offers. Unsubscribe any time.</span></label>
-    <p class="help">If you enter your email, we save it with your choices so we can send you your quote, and we may follow up once if you don't finish. We don't share or sell it.</p>
-    ${factorsNeeded().map(k => { const F = P.factorLabels[k]; return `<div class="q"><label class="l">${esc(F.label)}</label><div class="opts">${F.opts.map(([v, t]) => `<button data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
+  // quick site questions (only when a priced service uses them)
+  const fq = factorsNeeded();
+  if (fq.length) h += `<div class="card"><b>A couple of quick questions about your yard</b>
+    ${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><label class="l">${esc(F.label)}</label><div class="opts">${F.opts.map(([v, t]) => `<button data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
   </div>`;
   // per service
   L.forEach(l => { h += l.book ? bookCard(l) : l.check ? checkCard(l) : priceCard(l); });
   // 4 — quote
   const instant = T.once.lines.length || T.visit.lines.length;
-  h += `<h2><span class="n">4</span> ${instant ? 'Your quote' : onlyBook() ? 'Your site visit' : 'Your request'}</h2><div class="card">${summary(T)}</div>`;
-  // 5 — request
+  h += `<h2><span class="n">3</span> ${instant ? 'Your quote' : onlyBook() ? 'Your site visit' : 'Your request'}</h2><div class="card">${summary(T)}
+    <div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ Saved. We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> (usually the same business day). Ready to go ahead? Book below.</div>` : `
+      <label class="l" for="em0">${instant ? 'Email me this quote' : 'Email me these details'} <span class="muted small">(optional)</span></label>
+      <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1">Email it</button></div>
+      <div class="err small" id="emerr" role="alert"></div>`}
+      <label class="chk"><input type="checkbox" id="mk" ${S.mk ? 'checked' : ''}> <span>Also send me seasonal reminders and offers. Unsubscribe any time.</span></label>
+      <p class="help">We keep your email with these choices to send you your quote, and may follow up once if you don't book. We never share or sell it.</p>
+    </div></div>`;
+  // 4 — book
   const bookIn = T.book.some(l => !l.outside), onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
   const cta = onlyOut ? 'Send my enquiry' : onlyBook() ? (freeVisit() ? 'Book my free site visit' : `Book my ${fee()} assessment`) : !instant ? 'Send my request' : bookIn ? 'Send my quote and book the site visit' : 'Send my quote request';
-  h += `<h2 id="book"><span class="n">5</span> ${onlyBook() ? 'Book your site visit' : instant ? 'Book it or ask a question' : 'Send your request'}</h2><form class="card" id="req" novalidate>
+  h += `<h2 id="book"><span class="n">4</span> ${onlyBook() ? 'Book your site visit' : instant ? 'Book it' : 'Send your request'}</h2><form class="card" id="req" novalidate>
     <div class="grid2"><div><label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required></div>
     <div><label class="l" for="ph">Phone</label><input class="f" id="ph" type="tel" autocomplete="tel" required></div></div>
-    <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" required>
     <div class="grid2"><div><label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required></div>
     <div><label class="l" for="pc2">Postal code</label><input class="f" id="pc2" autocomplete="postal-code" autocapitalize="characters" maxlength="7" required></div></div>
-    <label class="l" for="wh">When would you like it done?</label>
+    <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email">
+    <label class="l" for="wh">When would you like it done? <span class="muted small">(optional)</span></label>
     <select class="f" id="wh"><option>As soon as possible</option><option>Within the next month</option><option>Next season</option><option>Just getting prices for now</option></select>
-    <label class="l" for="nt">Anything we should know? <span class="muted small">(gate codes, dogs, photos to follow, questions)</span></label><textarea class="f" id="nt"></textarea>
+    <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: gate codes, dogs, questions)</span></label><textarea class="f" id="nt"></textarea>
     <input id="hp" name="company_website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
-    <label class="chk"><input type="checkbox" id="ok"> <span>Outside Concepts may contact me by phone, text or email about this quote.</span></label>
     <div class="err" id="err" role="alert"></div>
     <button class="btn" style="width:100%;margin-top:6px">${cta}</button>
-    <p class="help">We use these details to reply to this request and book the work. We don't share or sell them.</p>
+    <p class="help">By sending, you're asking us to contact you by phone, text or email about this request. We don't share or sell your details.</p>
     <p class="help" style="text-align:center;margin-top:10px">Prefer to talk? Call <a href="tel:${TEL}">${PHONE}</a></p>
   </form>`;
   $('#app').innerHTML = h;
@@ -275,19 +281,19 @@ function quoteText(L, T, c) {
 const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'quick check' : 'site visit';
 
 // ---- abandoned quote: if the visitor gave an email and leaves without sending, save it once (max 3 updates)
-function savePartial() {
+function savePartial(wantsCopy) {
   const em = EM_RE.test(S.em) ? S.em : EM_RE.test((S.c.em || '').trim()) ? S.c.em.trim() : '';
   if (!API || S.sent || !S.sel.length || S.partials >= 3 || !em) return;
   const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc) || pcNorm(S.c.pc2), ar = pc ? areaOf(pc) : null;
   const key = [em, pc, S.mk, L.map(l => l.id + l.tier + l.q).join()].join('|');
-  if (key === S.partialKey) return;
+  if (key === S.partialKey && !wantsCopy) return;
   S.partialKey = key; S.partials++;
-  const body = { kind: 'partial', ref: S.ref, email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T),
+  const body = { kind: 'partial', ref: S.ref, wantsCopy: !!(wantsCopy || S.saved), email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T),
     text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
   try { fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}); } catch (x) { /* best effort */ }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') savePartial(); });
-addEventListener('pagehide', savePartial);
+addEventListener('pagehide', () => savePartial());
 
 let sending = false, apiErr = '';
 async function submit(e) {
@@ -300,7 +306,6 @@ async function submit(e) {
   if (c.em && !EM_RE.test(c.em)) return err.textContent = 'That email address doesn’t look right.';
   if (!c.ad) return err.textContent = 'Please add the property address.';
   if (!pcNorm(c.pc)) return err.textContent = 'Please add the property’s postal code (example: V9P 1A1).';
-  if (!$('#ok').checked) return err.textContent = 'Please tick the box so we can contact you about this quote.';
   c.pc = pcNorm(c.pc); apiErr = '';
   if (c.pc !== pcNorm(S.pc)) { const before = mode(); S.pc = c.pc; if (mode() !== before) { render(); const e2 = $('#err'); if (e2) e2.textContent = 'We updated your quote for that postal code. Please check it, then send.'; const b = $('#book'); if (b) b.scrollIntoView({ block: 'start' }); return; } }
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
@@ -369,7 +374,11 @@ function bind() {
   if (pc) pc.oninput = () => { const before = zone(); S.pc = pc.value; const n = pcNorm(S.pc); if (zone() !== before) { if (n) S.pc = n; render(); return; } $('#area').innerHTML = areaLine(n ? areaOf(n) : null, S.pc.trim()); };
   if (pc) pc.onchange = () => { const n = pcNorm(pc.value); if (n && n !== S.pc) { S.pc = n; render(); } };
   const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); const em = $('#em'); if (em && S.c.em == null) em.value = S.em; };
-  const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; };
+  const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; if (S.saved) { S.partialKey = ''; savePartial(true); } };
+  const sv = document.querySelector('[data-save]');
+  if (sv) sv.onclick = () => { const v = ($('#em0').value || '').trim(); if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
+    S.em = v; S.partials = Math.min(S.partials, 2); S.partialKey = ''; savePartial(true); S.saved = v; render(); };
+  if (em0) em0.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (sv) sv.click(); } };
   const f = $('#req');
   if (f) {
     f.onsubmit = submit;
@@ -377,6 +386,6 @@ function bind() {
     ['nm', 'ph', 'em', 'ad', 'wh', 'nt', 'pc2'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, pc2: pcNorm(S.pc) }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;
       el.oninput = el.onchange = () => { S.c[k] = el.value; }; });
-    const ok = $('#ok'); ok.checked = !!S.c.ok; ok.onchange = () => { S.c.ok = ok.checked; };
+
   }
 }

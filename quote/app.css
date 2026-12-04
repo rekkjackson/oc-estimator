@@ -79,3 +79,6 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .pkg b{display:block;color:var(--fir2)}.pkg span{display:block;font-size:14px;color:var(--mut);margin-top:2px}
 .pkg[aria-pressed=true]{border-style:solid;background:var(--moss)}
 .season b{color:var(--ink)}
+.emq{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.emrow{display:flex;gap:8px}.emrow .f{flex:1}.emrow .btn{min-height:48px;padding:0 16px;font-size:16px;white-space:nowrap}
+.ok.small{font-size:15px;margin:0 0 6px}
