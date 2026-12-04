@@ -5,7 +5,7 @@
    token that can reach payroll data). Optional QUOTE_REPO overrides the repo.
    Guards: same-site Origin only, JSON only, 12 KB max, hidden honeypot field, 4 s minimum fill time,
    5 requests per 10 minutes per visitor (per Cloudflare location). No IP address is stored. */
-const MAX = 12000;
+const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const clean = (v, n = 300) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, n);
 const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
@@ -29,8 +29,10 @@ async function limited(request) {
 
 export async function onRequestPost({ request, env }) {
   if (!env.GITHUB_TOKEN) return json({ ok: false, error: 'not configured' }, 503);
+  // browsers always send Origin on a POST; scripts without one, or from another site, are refused
   const origin = request.headers.get('origin');
-  if (origin && new URL(origin).host !== new URL(request.url).host) return json({ ok: false, error: 'forbidden' }, 403);
+  let sameSite = false; try { sameSite = !!origin && new URL(origin).host === new URL(request.url).host; } catch { sameSite = false; }
+  if (!sameSite) return json({ ok: false, error: 'forbidden' }, 403);
   if (!/^application\/json/i.test(request.headers.get('content-type') || '')) return json({ ok: false, error: 'bad request' }, 415);
   if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
   const raw = await request.text();
@@ -82,27 +84,21 @@ async function put(env, repo, path, message, rec, upsert) {
   const body = { message, content: b64(JSON.stringify(rec, null, 1)) };
   if (upsert) { const g = await fetch(url, { headers }); if (g.ok) { const j = await g.json().catch(() => ({})); if (j.sha) body.sha = j.sha; } }
   const r = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
+  // a repeat send of the same quote (already filed under this reference) counts as filed
+  if (!upsert && r.status === 422) { const g = await fetch(url, { headers }); if (g.ok) return true; }
   return r.ok ? true : r.status;
 }
-// GET /api/quote = health check (no secrets returned): is the token set, and can it reach the leads repo?
+// GET /api/quote = health check, safe to be public: ready or not, and with ?check=1 what is wrong (no token details)
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-04c', tokenSet: !!env.GITHUB_TOKEN };
+  const out = { ok: true, filer: '2026-12-04d', ready: !!env.GITHUB_TOKEN };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
-    const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' } });
+    const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { Authorization: 'Bearer ' + String(env.GITHUB_TOKEN).trim(), Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' } });
     const j = await r.json().catch(() => ({}));
-    out.repo = repo; out.repoStatus = r.status; out.canWrite = !!(j.permissions && j.permissions.push);
-    const t = String(env.GITHUB_TOKEN).trim();
-    out.tokenType = t.startsWith('github_pat_') ? 'fine-grained' : t.startsWith('ghp_') ? 'classic' : 'unknown format';
-    out.tokenEnds = t.slice(-4); out.tokenHasSpaces = t !== String(env.GITHUB_TOKEN);
-    const H = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' };
-    const u = await fetch('https://api.github.com/user', { headers: H }); const uj = await u.json().catch(() => ({}));
-    out.account = uj.login || ('status ' + u.status);
-    const rl = await fetch('https://api.github.com/user/repos?per_page=100&affiliation=owner', { headers: H }); const rj = await rl.json().catch(() => []);
-    out.reposVisible = Array.isArray(rj) ? rj.length : 'status ' + rl.status;
-    out.privateReposVisible = Array.isArray(rj) ? rj.filter(x => x.private).length : null;
-    out.hint = r.status === 401 ? 'token invalid or expired' : r.status === 404 ? 'token cannot see the repo (repository access)' : out.canWrite ? 'ok' : 'token needs Contents: Read and write';
+    out.canWrite = !!(j.permissions && j.permissions.push);
+    out.ready = out.ready && r.ok && out.canWrite;
+    out.hint = r.status === 401 ? 'token invalid or expired' : r.status === 404 ? 'token cannot see the leads repo' : !r.ok ? 'GitHub answered ' + r.status : out.canWrite ? 'ok' : 'token needs Contents: Read and write';
   }
   return json(out);
 }

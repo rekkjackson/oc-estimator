@@ -82,3 +82,4 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .emq{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .emrow{display:flex;gap:8px}.emrow .f{flex:1}.emrow .btn{min-height:48px;padding:0 16px;font-size:16px;white-space:nowrap}
 .ok.small{font-size:15px;margin:0 0 6px}
+.priv{max-width:640px;margin:10px auto 0;text-align:left}.priv summary{cursor:pointer;text-align:center}.priv p{margin-top:6px;font-size:13px;line-height:1.5}

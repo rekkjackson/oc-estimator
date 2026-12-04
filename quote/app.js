@@ -26,7 +26,7 @@ const params = new URLSearchParams(location.search);
 const track = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'src', 'gclid'].forEach(k => { if (params.get(k)) track[k] = params.get(k).slice(0, 80); });
 const off = id => P.offerings.find(o => o.id === id);
 const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
-const pcNorm = v => { const m = String(v || '').toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m && PC_RE.test(m[1] + ' ' + m[2]) ? m[1] + ' ' + m[2] : ''; };
+const pcNorm = v => { const m = String(v || '').toUpperCase().replace(/[\s-]+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m && PC_RE.test(m[1] + ' ' + m[2]) ? m[1] + ' ' + m[2] : ''; };
 const AREA_CODES = { 'V0R 2H0': ['Lantzville', true] };
 const areaOf = pc => { const x = AREA_CODES[pc] || AREAS[pc.slice(0, 3)]; return x ? { name: x[0], served: x[1] } : { name: '', served: false }; };
 const fee = () => money0(P.assessFee || 45);
@@ -101,7 +101,7 @@ function renderInner() {
   const m = mode(), pcN = pcNorm(S.pc);
   if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
   h += `<h2><span class="n">1</span> Where's the property?</h2><div class="card">
-    <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="7" placeholder="V9P 1A1" value="${esc(S.pc)}">
+    <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="10" placeholder="V9P 1A1" value="${esc(S.pc)}">
     <div id="area" class="help" aria-live="polite">${areaLine(pcN ? areaOf(pcN) : null, S.pc)}</div></div>`;
   // services appear once we know the area (one field; decides instant price, quick check or site visit)
   if (!pcN) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:14px">Enter your postal code to see the services and prices for your area.</p>`; $('#bar').hidden = true; bind(); return; }
@@ -143,11 +143,11 @@ function renderInner() {
     <div class="grid2"><div><label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required></div>
     <div><label class="l" for="ph">Phone</label><input class="f" id="ph" type="tel" autocomplete="tel" required></div></div>
     <div class="grid2"><div><label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required></div>
-    <div><label class="l" for="pc2">Postal code</label><input class="f" id="pc2" autocomplete="postal-code" autocapitalize="characters" maxlength="7" required></div></div>
+    <div><label class="l" for="pc2">Postal code</label><input class="f" id="pc2" autocomplete="postal-code" autocapitalize="characters" maxlength="10" required></div></div>
     <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email">
     <label class="l" for="wh">When would you like it done? <span class="muted small">(optional)</span></label>
     <select class="f" id="wh"><option>As soon as possible</option><option>Within the next month</option><option>Next season</option><option>Just getting prices for now</option></select>
-    <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: gate codes, dogs, questions)</span></label><textarea class="f" id="nt"></textarea>
+    <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: gate codes, dogs, questions)</span></label><textarea class="f" id="nt" maxlength="1500"></textarea>
     <input id="hp" name="company_website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div class="err" id="err" role="alert"></div>
     <button class="btn" style="width:100%;margin-top:6px">${cta}</button>
@@ -305,7 +305,7 @@ let sending = false, apiErr = '';
 async function submit(e) {
   e.preventDefault();
   if (sending) return;
-  const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: $('#pc2').value.trim(), wh: $('#wh').value, nt: $('#nt').value.trim() };
+  const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: $('#pc2').value.trim(), wh: $('#wh').value, nt: $('#nt').value.trim().slice(0, 1500) };
   const err = $('#err');
   if (!c.nm) return err.textContent = 'Please add your name.';
   if (!/\d{3}.*\d{3}.*\d{4}/.test(c.ph) && !/@/.test(c.em)) return err.textContent = 'Please add a phone number or email so we can reach you.';
@@ -316,7 +316,7 @@ async function submit(e) {
   if (c.pc !== pcNorm(S.pc)) { const before = mode(); S.pc = c.pc; if (mode() !== before) { render(); const e2 = $('#err'); if (e2) e2.textContent = 'We updated your quote for that postal code. Please check it, then send.'; const b = $('#book'); if (b) b.scrollIntoView({ block: 'start' }); return; } }
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — quick check' : ''}${T.book.length ? ' — site visit' : ''}`;
-  const text = quoteText(L, T, c);
+  let text = quoteText(L, T, c);
   sending = true; const btn = $('#req button'); if (btn) btn.disabled = true;
   setTimeout(() => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; }, 8000);
   if (API) {
