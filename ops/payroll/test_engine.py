@@ -192,6 +192,19 @@ class TestP4P(unittest.TestCase):
         with self.assertRaises(SystemExit):
             engine.statement(doc_example().json(), CFG, "2026-12-15")
 
+    def test_to_date_counts_only_through_date(self):
+        s = doc_example(40)  # jobs close Dec 14; work Dec 3-11
+        mid = engine.statement(s.json(), CFG, to_date="2026-12-09")
+        self.assertFalse(mid["period"]["final"])
+        self.assertEqual((mid["period"]["start"], mid["period"]["end"], mid["period"]["through"], mid["period"]["payday"]),
+                         ("2026-12-03", "2026-12-16", "2026-12-09", "2026-12-24"))
+        self.assertEqual(mid["team"]["budgetCompleted"], "0.00")  # nothing closed yet
+        ryan = next(p for p in mid["people"] if p["name"] == "Sam")
+        self.assertEqual((ryan["payroll"]["regularHours"], ryan["payroll"]["ot15Hours"]), ("40.00", "2.00"))  # 7 days x 6 h = 42 in week one
+        end = engine.statement(s.json(), CFG, to_date="2026-12-16")
+        self.assertTrue(end["period"]["final"])
+        self.assertEqual(end["people"], engine.statement(s.json(), CFG, "2026-12-16")["people"])
+
 
 class TestPayroll(unittest.TestCase):
     def test_daily_overtime(self):

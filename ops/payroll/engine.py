@@ -5,6 +5,7 @@ Pure calculation: a Homeworks snapshot (JSON) and a config (JSON, holds wage rat
 go in; exact results come out. No network access. Python 3.9+, standard library only.
 
   python3 engine.py statement --snapshot snap.json --config config.json [--period-end 2026-12-16] > result.json
+  python3 engine.py statement --snapshot snap.json --config config.json --to-date 2026-12-09     > current.json
   python3 engine.py tv        --snapshot snap.json --config config.json --today 2026-12-10      > tv.json
   python3 engine.py csv       --result result.json                                              > quickbooks.csv
 
@@ -22,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-ENGINE_VERSION = "2026.12.04-1"
+ENGINE_VERSION = "2026.12.04-2"
 D = Decimal
 CENT = D("0.01")
 TENTH = D("0.1")
@@ -304,12 +305,18 @@ def near_miss_ticks(cx: Ctx, pstart: date, pend: date):
 
 
 # ---------------------------------------------------------------- commands
-def statement(snap: dict, cfg: dict, period_end: str | None = None) -> dict:
+def statement(snap: dict, cfg: dict, period_end: str | None = None, to_date: str | None = None) -> dict:
+    """Final statement for a period end, or (to_date) the period containing that date, counted through it."""
     cx = Ctx(snap, cfg)
-    pend = date.fromisoformat(period_end or snap["period"]["end"])
-    pstart, pe = cx.period_of(pend)
-    if pe != pend:
-        raise SystemExit(f"{pend} is not a period end (period would end {pe})")
+    if to_date:
+        thru = date.fromisoformat(to_date)
+        pstart, pe = cx.period_of(thru)
+        pend = thru
+    else:
+        pend = date.fromisoformat(period_end or snap["period"]["end"])
+        pstart, pe = cx.period_of(pend)
+        if pe != pend:
+            raise SystemExit(f"{pend} is not a period end (period would end {pe})")
     r = p4p_period(cx, pstart, pend, True)
     people = []
     for u, p in r["people"].items():
@@ -339,7 +346,8 @@ def statement(snap: dict, cfg: dict, period_end: str | None = None) -> dict:
     auto = sorted({(cx.people[x["user"]]["name"], x["day"].isoformat()) for x in cx.entries
                    if cx.auto_closed(x) and pstart <= x["day"] <= pend})
     held = [{"eventId": k, "title": (cx.ev(k) or {}).get("title", ""), "heldHours": str(hrs(v))} for k, v in r["heldJobs"].items()]
-    return {"engine": ENGINE_VERSION, "period": {"start": pstart.isoformat(), "end": pend.isoformat(), "payday": (pend + timedelta(days=8)).isoformat()},
+    return {"engine": ENGINE_VERSION, "period": {"start": pstart.isoformat(), "end": pe.isoformat(), "through": pend.isoformat(), "final": pend == pe,
+                       "payday": (pe + timedelta(days=8)).isoformat()},
             "team": {"budgetCompleted": str(hrs(r["B"])), "hoursCompared": str(hrs(r["H"])), "capped": r["capped"],
                      "budgetPaidOn": str(hrs(r["B_paid"])), "pool": str(money(r["pool"])), "points": str(r["points"].quantize(TENTH, ROUND_HALF_UP)),
                      "safetyIncidents": r["safety"], "totalTopUps": str(money(sum((d(p["topUp"]) for p in people if not p["owner"]), D(0))))},
@@ -407,11 +415,12 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["statement", "tv", "csv"])
     ap.add_argument("--snapshot"); ap.add_argument("--config"); ap.add_argument("--result")
     ap.add_argument("--period-end"); ap.add_argument("--today")
+    ap.add_argument("--to-date", help="statement only: the period containing this date, counted through it (not final)")
     a = ap.parse_args(argv)
     if a.cmd == "csv":
         to_csv(json.load(open(a.result)), sys.stdout); return
     snap, cfg = json.load(open(a.snapshot)), json.load(open(a.config))
-    res = statement(snap, cfg, a.period_end) if a.cmd == "statement" else tv(snap, cfg, a.today or date.today().isoformat())
+    res = statement(snap, cfg, a.period_end, a.to_date) if a.cmd == "statement" else tv(snap, cfg, a.today or date.today().isoformat())
     json.dump(res, sys.stdout, indent=1, default=str)
 
 
