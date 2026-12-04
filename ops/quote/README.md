@@ -39,3 +39,10 @@ Cloudflare Pages project connected to this repo (no build command, no output dir
 - `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`.
 On GitHub Pages there is no function, so the page falls back to the customer's email app. If the function fails, same fallback.
 The hourly lead intake reads `leads/quotes/` and alerts office@, and lists unfinished quotes (`leads/partial/`) for follow-up.
+
+Photos: tiles with "Our work" use real Outside Concepts job photos (quote/img/, optimized from icons/examples/; decorative
+rock uses a Homeworks crew photo). Product/catalogue shots are not used as "our work". Add new real photos to quote/img/
+(about 760 px wide, JPEG quality 70) and set "img", "imgPos", "realPhoto": true in offerings.json.
+Bot check: Cloudflare Turnstile, on when online.turnstileSiteKey (offerings.json) is set AND the Pages secret
+TURNSTILE_SECRET exists. Set the site key first, deploy, then add the secret.
+Analytics: Cloudflare Web Analytics (cookieless), enabled in the Pages project; allowed by the CSP in _headers.

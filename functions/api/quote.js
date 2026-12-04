@@ -53,6 +53,11 @@ export async function onRequestPost({ request, env }) {
     const ok = await put(env, repo, `leads/partial/${rec.savedAt.slice(0, 7)}/${ref}.json`, `Unfinished quote ${ref}`, rec, true);
     return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
   }
+  if (env.TURNSTILE_SECRET) {
+    const fd = new FormData(); fd.append('secret', env.TURNSTILE_SECRET); fd.append('response', String(q.ts || '')); const ipx = request.headers.get('cf-connecting-ip'); if (ipx) fd.append('remoteip', ipx);
+    const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd }).then(r => r.json()).catch(() => ({ success: false }));
+    if (!v.success) return json({ ok: false, error: 'bot check failed' }, 403);
+  }
   const c = q.contact || {};
   const rec = {
     kind: 'quote', ref,
@@ -90,7 +95,7 @@ async function put(env, repo, path, message, rec, upsert) {
 }
 // GET /api/quote = health check, safe to be public: ready or not, and with ?check=1 what is wrong (no token details)
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-04d', ready: !!env.GITHUB_TOKEN };
+  const out = { ok: true, filer: '2026-12-04e', ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

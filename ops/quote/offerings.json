@@ -49,9 +49,10 @@
     "S": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
     "P": "https://files.copilotcrm.com/301/1796074132_aa987ee0b7f89.jpg"
    },
-   "img": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
-   "imgPos": "right center",
-   "note": "Priced per visit on a season agreement, mid-March to end of October. If the beds are overgrown now, we start with a Seasonal cleanup."
+   "img": "img/front-beds.jpg",
+   "imgPos": "center 60%",
+   "note": "Priced per visit on a season agreement, mid-March to end of October. If the beds are overgrown now, we start with a Seasonal cleanup.",
+   "realPhoto": true
   },
   {
    "id": "irrcare",
@@ -145,10 +146,11 @@
     "S": "https://files.copilotcrm.com/301/1796074144_7889f9a6962e1.jpg",
     "P": "https://files.copilotcrm.com/301/1796074150_78f54387a95c1.jpg"
    },
-   "img": "https://files.copilotcrm.com/301/1796074144_7889f9a6962e1.jpg",
-   "imgPos": "right center",
+   "img": "img/courtyard-cleanup.jpg",
+   "imgPos": "center 55%",
    "note": "Priced per visit. Most season-plan customers book spring and fall.",
-   "twice": true
+   "twice": true,
+   "realPhoto": true
   },
   {
    "id": "leaves",
@@ -343,11 +345,12 @@
    "note": "Includes mulch at about 3 in depth.",
    "tierImg": {
     "F": "https://files.copilotcrm.com/301/1796074156_d9a6cbcd90e09.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074162_30f2d8e42b05d.jpg"
+    "S": "img/bed-mulch.jpg"
    },
-   "img": "https://files.copilotcrm.com/301/1796074162_30f2d8e42b05d.jpg",
-   "imgPos": "right center",
-   "book": true
+   "img": "img/bed-mulch.jpg",
+   "imgPos": "center 65%",
+   "book": true,
+   "realPhoto": true
   },
   {
    "id": "soil",
@@ -392,11 +395,12 @@
    "tierImg": {
     "F": "https://files.copilotcrm.com/301/1796074352_c77c5076973d2.jpg",
     "S": "https://files.copilotcrm.com/301/1796074367_ed29b3868e3ed.jpg",
-    "P": "https://files.copilotcrm.com/301/1796074381_8b66eec14521d.jpg"
+    "P": "img/brick-edge.jpg"
    },
-   "img": "https://files.copilotcrm.com/301/1796074367_ed29b3868e3ed.jpg",
-   "imgPos": "right center",
-   "book": true
+   "img": "img/brick-edge.jpg",
+   "imgPos": "center 70%",
+   "book": true,
+   "realPhoto": true
   },
   {
    "id": "rock",
@@ -411,9 +415,10 @@
    "lead": "Finish selected landscape areas with decorative stone.",
    "scope": "Preparation and installation of the specified decorative stone in the agreed areas, finished clear of plants and drainage outlets. The estimate defines stone type, depth and preparation. Major excavation and drainage work are quoted separately; routine weed management remains necessary.",
    "note": "Includes decorative stone at about 3 in depth.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_decorative_river_rock.jpg",
+   "img": "https://files.copilotcrm.com/301/1776699748_1602b50191207.jpg",
    "imgPos": "center",
-   "book": true
+   "book": true,
+   "realPhoto": true
   },
   {
    "id": "gravel",
@@ -526,12 +531,13 @@
    "scope": "",
    "tierImg": {
     "F": "https://files.copilotcrm.com/301/1796074004_3d67d164b90f4.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074210_70879f5c19f60.jpg",
+    "S": "img/paver-patio.jpg",
     "P": "https://files.copilotcrm.com/301/1796143027_5f1ca1b120ecb.jpg"
    },
-   "img": "https://files.copilotcrm.com/301/1796074210_70879f5c19f60.jpg",
-   "imgPos": "right center",
-   "book": true
+   "img": "img/paver-patio.jpg",
+   "imgPos": "center 65%",
+   "book": true,
+   "realPhoto": true
   },
   {
    "id": "walkway",
@@ -580,12 +586,13 @@
    "scope": "",
    "tierImg": {
     "F": "https://files.copilotcrm.com/301/1796074267_c9aa29e4acc71.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074306_4da070264921e.jpg",
+    "S": "img/block-wall.jpg",
     "P": "https://files.copilotcrm.com/301/1796143045_442b77179ed54.jpg"
    },
-   "img": "https://files.copilotcrm.com/301/1796074306_4da070264921e.jpg",
-   "imgPos": "right center",
-   "book": true
+   "img": "img/block-wall.jpg",
+   "imgPos": "center 60%",
+   "book": true,
+   "realPhoto": true
   }
  ],
  "sizes": {
@@ -986,6 +993,7 @@
   "assessFreeLocal": true,
   "projectCodes": [
    "V0R 2H0"
-  ]
+  ],
+  "turnstileSiteKey": ""
  }
 }

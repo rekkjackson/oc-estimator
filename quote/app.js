@@ -47,7 +47,7 @@ const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
 fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).then(d => {
-  P = d; E = OCE.Engine(P);
+  P = d; E = OCE.Engine(P); tsInit();
   (params.get('s') || '').split(',').map(s => s.trim()).filter(off).forEach(id => add(id, false));
   const pc = pcNorm(params.get('pc')); if (pc) S.pc = pc;
   render();
@@ -90,7 +90,7 @@ function render() {
 }
 function tile(o) {
   return `<button class="tile${o.book ? ' bk' : ''}" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}">
-      <span class="ph">${o.img ? `<img src="${esc(sized(o.img, 480))}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">` : ''}<span class="ck" aria-hidden="true">✓</span></span>
+      <span class="ph">${o.img ? `<img src="${esc(sized(o.img, 480))}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">` : ''}${o.realPhoto ? '<span class="ourwork">Our work</span>' : ''}<span class="ck" aria-hidden="true">✓</span></span>
       <span class="nm">${esc(o.name)}</span><span class="fr">${fromPrice(o)}</span></button>`;
 }
 function renderInner() {
@@ -182,7 +182,7 @@ function sizeBlock(o, s, optional) {
         <span class="num"><input inputmode="numeric" data-q="${o.id}" value="${s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span></div>
       ${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
 }
-function banner(o, s, tierName) { const ban = o.fam && o.tierImg ? o.tierImg[s.tier] : o.img; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async">` : ''; }
+function banner(o, s, tierName) { const ban = (o.fam && o.tierImg && o.tierImg[s.tier]) || o.img; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async">` : ''; }
 function included(o, s) { const t = o.fam ? (o.tierScope || {})[s.tier] : o.scope; return t ? `<details><summary>What's included</summary><p>${esc(t)}</p></details>` : ''; }
 function priceCard(l) {
   const o = l.o, s = l.s;
@@ -302,6 +302,19 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('pagehide', () => savePartial());
 
 let sending = false, apiErr = '';
+let tsWidget = null, tsWait = null;
+function tsInit() {
+  const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
+  window.__tsLoading = true;
+  window.ocTsReady = () => { try { tsWidget = turnstile.render('#ts', { sitekey: key, execution: 'execute', appearance: 'interaction-only',
+    callback: t => { if (tsWait) { tsWait(t); tsWait = null; } }, 'error-callback': () => { if (tsWait) { tsWait(''); tsWait = null; } } }); } catch (x) { tsWidget = null; } };
+  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true; document.head.appendChild(sc);
+}
+// a fresh bot-check token for this send ('' if the check is off or didn't load: the filer then decides)
+function tsToken() {
+  if (!ON().turnstileSiteKey || tsWidget == null || typeof turnstile === 'undefined') return Promise.resolve('');
+  return new Promise(res => { tsWait = res; try { turnstile.reset(tsWidget); turnstile.execute(tsWidget); } catch (x) { res(''); } setTimeout(() => { if (tsWait === res) { tsWait = null; res(''); } }, 15000); });
+}
 async function submit(e) {
   e.preventDefault();
   if (sending) return;
@@ -321,8 +334,9 @@ async function submit(e) {
   setTimeout(() => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; }, 8000);
   if (API) {
     err.textContent = 'Sending…';
+    const ts = await tsToken();
     try {
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' }) });
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return; }
       apiErr = r.status + ' ' + (j.error || '');
