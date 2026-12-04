@@ -2,7 +2,8 @@
 /* Parity: every service priced online must cost exactly what the field estimator charges for it, and must not
    trigger any job-level estimator charge (delivery, fuel, dump fees, dump runs) that the website leaves out.
    Run on the full decrypted master.  node parity.js <decrypted master.json> <quote/prices.json>  (exit 1 on any problem)
-   Website rules on purpose: no travel and no job minimum online (clean list prices); see ops/quote/README.md. */
+   One-time totals (job minimum included) must equal the estimator's total for a Parksville job, where travel is $0.
+   Website rules on purpose: instant prices only in the local area (V9P); recurring visits carry no job minimum. */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const OCE = require(path.join(__dirname, '../../engine.js'));
@@ -27,11 +28,18 @@ for (const f of F) for (const o of priced) for (const t of Q.tiersOf(o)) for (co
   for (const town of ['parksville', 'nanaimo', 'coombs']) { const lg = ctx.logistics(job([l], town), null).filter(x => x.key !== 'travel' && x.sell > 0); if (lg.length) fail('LOGISTICS', o.id, t, q, town, lg.map(x => x.label + ' ' + x.sell).join('; ')); }
   if (o.firstCut) { const e1 = EF.priceItem(Q.item(o, q, t, o.firstCut), t, { f: l.f, level: 1, hourly: 'flat' }, {}).sell; if (Math.abs(e1 - l.firstSell) > 0.01) fail('FIRST CUT', o.id, q, e1, l.firstSell); }
 }
-// totals are the plain sum of the lines plus GST
-for (let i = 0; i + 2 < priced.length; i++) {
-  const ls = [0, 1, 2].map(d => Q.line(EP, priced[i + d], Q.tiersOf(priced[i + d])[0], PUB.sizes[priced[i + d].size].presets[1][1], {})); n++;
-  const T = Q.totals(PUB, ls), want = ls.reduce((a, l) => a + l.sell, 0) * (1 + PUB.gst);
-  if (Math.abs(T.once.total + T.visit.total - want) > 0.02) fail('TOTAL', ls.map(l => l.id).join('+'), T.once.total + T.visit.total, want);
+// one-time totals = the estimator's job total for a Parksville job (no travel there), job minimum included
+if ((M.travel || {}).parksville !== 0) fail('SETUP', 'estimator travel for Parksville is not 0; local online prices would differ');
+const estTotal = ls => { const t = EF.jobTotals(job(ls, 'parksville'), {}, null, null, null); const lg = ctx.logistics(job(ls, 'parksville'), null).reduce((a, x) => a + x.sell, 0);
+  const sub = t.sub + lg, top = sub > 0 && sub < M.job_min ? M.job_min - sub : 0; return (sub + top) * (1 + M.gst); };
+const one = priced.filter(o => o.per !== 'visit');
+const combos = [];
+for (const o of one) for (const t of Q.tiersOf(o)) for (const [, q] of PUB.sizes[o.size].presets) combos.push([[o, t, q]]);
+for (let i = 0; i < one.length; i++) for (let k = i + 1; k < one.length; k++) combos.push([[one[i], Q.tiersOf(one[i])[0], PUB.sizes[one[i].size].presets[0][1]], [one[k], Q.tiersOf(one[k]).slice(-1)[0], PUB.sizes[one[k].size].presets[0][1]]]);
+for (const f of F) for (const c of combos) {
+  const ls = c.map(([o, t, q]) => Q.line(EP, o, t, q, f)); n++;
+  const T = Q.totals(PUB, ls), want = estTotal(ls);
+  if (Math.abs(T.once.total - want) > 0.02) fail('TOTAL', ls.map(l => l.id + ':' + l.tier + '@' + l.q).join('+'), JSON.stringify(f), 'estimator', want.toFixed(2), 'quote', T.once.total);
 }
 console.log(JSON.stringify({ checked: n, problems: bad }));
 process.exit(bad ? 1 : 0);

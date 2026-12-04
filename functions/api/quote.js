@@ -52,6 +52,8 @@ export async function onRequestPost({ request, env }) {
     contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
     marketing: q.marketing === true,
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
+    quickCheck: Array.isArray(q.check) ? q.check.slice(0, 20).map(x => clean(x, 20)) : [],
+    local: q.local === true,
     text: clean(q.text, 6000),
     track,
     page: clean(q.page, 200), priceList: clean(q.priceList, 20),

@@ -46,11 +46,11 @@ const families = M.families.filter(f => PRICED.some(o => o.fam === f.id)).map(f 
 
 const out = {
   version: M.version, built: M.built, published: new Date().toISOString().slice(0, 10),
-  gst: M.gst, valid_days: M.valid_days,
+  gst: M.gst, job_min: M.job_min, valid_days: M.valid_days,
   rates: { Standard: M.rates.Standard }, tm_rate: M.tm_rate, custom_rate: M.custom_rate, tm_deposit: M.tm_deposit,
   plan_cost: 0, recurring: (M.recurring || []).filter(i => svcIds.has(i)),
   factors: M.factors, factor_tasks: M.factor_tasks,
   services: pubServices, tasks, materials, rentals: [], families,
-  offerings: OFF.offerings, sizes: OFF.sizes, factorLabels: OFF.factors, assessFee: OFF.assessFee, groupsBook: OFF.groupsBook,
+  offerings: OFF.offerings, sizes: OFF.sizes, factorLabels: OFF.factors, assessFee: OFF.assessFee, groupsBook: OFF.groupsBook, online: OFF.online,
 };
 process.stdout.write(JSON.stringify(out));

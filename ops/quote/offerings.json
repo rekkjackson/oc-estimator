@@ -608,7 +608,7 @@
      15000
     ]
    ],
-   "help": "Mowed grass only. A typical city lot lawn is 3,000–6,000 sq ft."
+   "help": "Mowed grass only. A typical city lot lawn is 3,000\u20136,000 sq ft."
   },
   "garden": {
    "label": "Garden bed area",
@@ -631,7 +631,7 @@
      3000
     ]
    ],
-   "help": "Add up the beds. A 4 × 25 ft bed is 100 sq ft."
+   "help": "Add up the beds. A 4 \u00d7 25 ft bed is 100 sq ft."
   },
   "yard": {
    "label": "Area to clean up",
@@ -673,7 +673,7 @@
      800
     ]
    ],
-   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft."
+   "help": "Length \u00d7 width. A 12 \u00d7 16 ft patio is 192 sq ft."
   },
   "patio": {
    "label": "Patio size",
@@ -692,7 +692,7 @@
      400
     ]
    ],
-   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft."
+   "help": "Length \u00d7 width. A 12 \u00d7 16 ft patio is 192 sq ft."
   },
   "hedge": {
    "label": "Hedge length",
@@ -832,7 +832,7 @@
    "help": "Walls up to 3 ft high. Taller walls need engineering and a site visit."
   },
   "beds": {
-   "label": "Number of 4 × 8 ft beds",
+   "label": "Number of 4 \u00d7 8 ft beds",
    "unit": "beds",
    "presets": [
     [
@@ -871,7 +871,7 @@
      4000
     ]
    ],
-   "help": "Area to turf. A 20 × 25 ft yard is 500 sq ft."
+   "help": "Area to turf. A 20 \u00d7 25 ft yard is 500 sq ft."
   }
  },
  "factors": {
@@ -880,7 +880,7 @@
    "opts": [
     [
      "light",
-     "Light — tidy already"
+     "Light \u2014 tidy already"
     ],
     [
      "normal",
@@ -888,7 +888,7 @@
     ],
     [
      "heavy",
-     "Heavy — overgrown or neglected"
+     "Heavy \u2014 overgrown or neglected"
     ]
    ]
   },
@@ -914,11 +914,11 @@
    "opts": [
     [
      "direct",
-     "Easy — gate 3 ft+ wide, near parking"
+     "Easy \u2014 gate 3 ft+ wide, near parking"
     ],
     [
      "restricted",
-     "Tight — narrow gate, stairs or long carry"
+     "Tight \u2014 narrow gate, stairs or long carry"
     ]
    ]
   },
@@ -944,5 +944,12 @@
  "groupsBook": [
   "Lawn & garden upgrades",
   "Patios, walls & paving"
- ]
+ ],
+ "online": {
+  "localFSA": [
+   "V9P"
+  ],
+  "localName": "Parksville, Nanoose Bay and Fairwinds",
+  "jobMin": true
+ }
 }

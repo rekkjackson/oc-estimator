@@ -15,10 +15,13 @@ and pass campaign tags (`utm_source`, `utm_campaign`, `src`) — they are includ
 - `refresh.sh` — run after the estimating master changes: `OC_PASS=… bash ops/quote/refresh.sh` (builds, verifies, parity),
   then commit `quote/prices.json`.
 
-Online pricing rules (Dec 2026): labour-only maintenance at list price + 5% GST. No travel, fuel, delivery, dump or job-minimum
-charges added online (so fertilizing alone is $80, a spring startup $125). Mowing shows the first cut at 1.5× once.
-Projects and installs: no price online; customer books a $45 site assessment, credited when they go ahead.
-The page asks for postal code (area check by first three characters) and email. If a visitor gives an email and leaves
+Online pricing rules (Dec 2026, set in offerings.json "online"):
+- Instant prices only in the local area: postal codes starting V9P (Parksville, Nanoose Bay, Fairwinds). Labour-only
+  maintenance at list price + 5% GST, no travel/fuel/delivery/dump. Recurring visits: no minimum; mowing shows the first
+  cut at 1.5x once. One-time work: $149.99 job minimum (same total as the estimator for a Parksville job; parity.js).
+- Outside V9P: maintenance shows no price — "quick check first" (photos or a stop-by, no charge), the office prices it.
+- Projects and installs: no price anywhere online; book a $45 site assessment, credited when they go ahead. Any area.
+The page asks for postal code first (decides instant price vs quick check) and email. If a visitor gives an email and leaves
 without sending, the page saves an unfinished quote (`leads/partial/`) for one follow-up; marketing only if they ticked the box.
 
 ## Cloudflare (quote.outsideconcepts.ca)

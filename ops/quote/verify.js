@@ -32,6 +32,6 @@ const fam = Object.fromEntries(M.families.map(f => [f.id, f]));
 const bookedSvcs = new Set(PUB.offerings.filter(o => o.book).flatMap(o => o.svc ? [o.svc] : Object.values(fam[o.fam].tiers).flat()));
 const pricedSvcs = new Set(PUB.services.map(s => s.id));
 for (const id of bookedSvcs) if (pricedSvcs.has(id) && !PUB.offerings.some(o => !o.book && (o.svc === id || (o.fam && Object.values(fam[o.fam].tiers).flat().includes(id))))) { leaks++; console.error('LEAK booked service rate', id); }
-for (const k of ['"travel":', '"zones":{"parksville', '"zones":{"nanaimo', 'BDEL-', 'DSP-0', 'DUMP-RUN', 'job_min']) if (txt.includes(k)) { leaks++; console.error('LEAK', k); }
+for (const k of ['"travel":', '"zones":{"parksville', '"zones":{"nanaimo', 'BDEL-', 'DSP-0', 'DUMP-RUN']) if (txt.includes(k)) { leaks++; console.error('LEAK', k); }
 console.log(JSON.stringify({ checked: n, differences: bad, leaks }));
 process.exit(bad || leaks ? 1 : 0);

@@ -1,7 +1,8 @@
 /* Outside Concepts instant quote: shared pricing logic (browser: window.OCQ, Node: module.exports).
    Only labour-only maintenance services are priced online, each at its list price from the field estimator's
-   engine (engine.js, unchanged). No travel, delivery, fuel, dump or job-minimum add-ons: the online price is the
-   service price plus GST. Projects and installs ("book": true) are shown without a price and booked as an
+   engine (engine.js, unchanged). No travel, delivery, fuel or dump add-ons: the online price is the
+   service price plus GST, and the job minimum on one-time work (P.online.jobMin). Visits outside the local area
+   (P.online.localFSA) are marked check: priced after a quick look, not online. Projects and installs ("book": true) are shown without a price and booked as an
    on-site assessment. ops/quote/parity.js checks every priced service adds no estimator logistics. */
 (function (root) {
   'use strict';
@@ -37,7 +38,7 @@
   }
 
   function totals(P, lines) {
-    const gst = P.gst, priced = lines.filter(l => !l.book);
+    const gst = P.gst, priced = lines.filter(l => !l.book && !l.check);
     const sum = ls => r2(ls.reduce((a, l) => a + l.sell, 0));
     const once = priced.filter(l => l.per !== 'visit');           // one-time and yearly
     const visit = priced.filter(l => l.per === 'visit');
@@ -45,9 +46,11 @@
     const extraFirst = r2(visit.reduce((a, l) => a + (l.first && l.firstSell ? l.firstSell - l.sell : 0), 0));
     const fSub = r2(vSub + extraFirst);
     return {
-      once: { lines: once, sub: oSub, gst: r2(oSub * gst), total: r2(oSub * (1 + gst)) },
+      once: (() => { const minTop = P.online && P.online.jobMin && P.job_min && oSub > 0 && oSub < P.job_min ? r2(P.job_min - oSub) : 0, pre = r2(oSub + minTop);
+        return { lines: once, sub: oSub, minTop, pre, gst: r2(pre * gst), total: r2(pre * (1 + gst)) }; })(),
       visit: { lines: visit, sub: vSub, gst: r2(vSub * gst), total: r2(vSub * (1 + gst)),
         firstExtra: extraFirst, firstSub: fSub, firstTotal: r2(fSub * (1 + gst)) },
+      check: lines.filter(l => !l.book && l.check),
       book: lines.filter(l => l.book),
     };
   }
