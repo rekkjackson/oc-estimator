@@ -17,4 +17,5 @@ PY
 node ops/quote/build_prices.js "$T/master.json" > quote/prices.json
 node ops/quote/verify.js "$T/master.json" quote/prices.json
 node ops/quote/parity.js "$T/master.json" quote/prices.json
+echo "Expected Homeworks catalogue (paste into the Hourly Lead Intake prompt if it changed):"; python3 ops/quote/catalogue_line.py "$T/master.json"
 echo "quote/prices.json rebuilt — commit and push it."
