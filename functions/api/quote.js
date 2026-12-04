@@ -10,6 +10,13 @@ const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, 
 const clean = (v, n = 300) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, n);
 const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
 
+// one chosen service as filed for the office systems; numbers only where numbers belong
+const num = (v, max = 1e6) => { const n = +v; return isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : null; };
+const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['priced', 'quickCheck', 'siteVisit', 'outside'].includes(l.kind) ? l.kind : 'unknown', name: clean(l.name, 80), tier: clean(l.tier, 20), q: num(l.q), unit: clean(l.unit, 20), per: clean(l.per, 10) };
+  if (o.kind === 'priced' || o.kind === 'quickCheck') { o.freq = ['1w', '2w'].includes(l.freq) ? l.freq : null; o.times = l.times === 2 ? 2 : 1; o.price = num(l.price, 100000); o.firstCutExtra = num(l.firstCutExtra, 100000); o.seasonVisits = num(l.seasonVisits, 60);
+    o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
+  return o; };
+
 async function limited(request) {
   // small per-visitor limit using the edge cache (no extra setup needed)
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
@@ -52,6 +59,7 @@ export async function onRequestPost({ request, env }) {
     contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
     marketing: q.marketing === true,
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
+    lines: Array.isArray(q.lines) ? q.lines.slice(0, 30).map(cleanLine) : [],
     quickCheck: Array.isArray(q.check) ? q.check.slice(0, 20).map(x => clean(x, 20)) : [],
     local: q.local === true,
     freeVisit: q.freeVisit === true,

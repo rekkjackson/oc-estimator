@@ -29,13 +29,16 @@
     const t = o.fam ? (o.tiers[tier] ? tier : tiersOf(o)[0]) : 'X';
     const base = { id: o.id, o, name: o.name, tier: t, tierName: TIER_NAME[t], q, per: o.per || null, book: !!o.book };
     if (o.book) return base;
-    const f = pickFactors(o, fAll), it = item(o, q, t);
-    const r = E.priceItem(it, t, { f, level: 1, hourly: 'flat' }, {});
-    const out = Object.assign(base, { sell: r2(r.sell), it, f, flags: r.flags.filter(x => !/Measurement missing/.test(x)) });
+    const f = pickFactors(o, fAll);
     // every two weeks: the estimator's long-grass factor on every visit (no extra first-cut charge on top)
-    if (o.biweekly && opt && opt.freq === '2w') { out.freq = '2w'; out.sell = sellOf(E, item(o, q, t, o.biweekly), t, f); }
+    const biw = !!(o.biweekly && opt && opt.freq === '2w'), it = item(o, q, t, biw ? o.biweekly : 0);
+    const r = E.priceItem(it, t, { f, level: 1, hourly: 'flat' }, {});
+    const out = Object.assign(base, { sell: r2(r.sell), it, f, flags: r.flags.filter(x => !/Measurement missing/.test(x)),
+      // per Homeworks item (service id = Homeworks item id): price and budgeted hours for one visit
+      parts: r.parts.map(p => ({ itemId: p.sid, price: r2(p.sell), hours: Math.round((p.ph || 0) * 100) / 100 })) });
+    if (biw) out.freq = '2w';
     // weekly: first cut of the season = the estimator's "Long (first cut)" answer, a 1.5x factor on that visit only
-    else if (o.firstCut) { out.freq = o.biweekly ? '1w' : null; out.firstSell = sellOf(E, item(o, q, t, o.firstCut), t, f); out.first = !opt || opt.first !== false; }
+    if (!biw && o.firstCut) { out.freq = o.biweekly ? '1w' : null; out.firstSell = sellOf(E, item(o, q, t, o.firstCut), t, f); out.first = !opt || opt.first !== false; }
     // services booked more than once (spring and fall cleanup): price per visit x visits
     if (o.twice && opt && opt.times === 2) { out.unit = out.sell; out.times = 2; out.sell = r2(out.sell * 2); }
     return out;
