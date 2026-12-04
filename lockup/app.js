@@ -69,10 +69,14 @@ const STAGENAME = Object.fromEntries(STAGES.map(s => [s[0], s[1]]));
 const PROBLEMS = ['Won’t start', 'Runs rough', 'Leaking', 'Damaged / broken', 'Flat / tire', 'Lights', 'Brakes', 'Noise / vibration', 'Missing parts', 'Other'];
 const VEH_CHECK = ['Tires & lug nuts', 'Lights & signals', 'Brakes', 'Fluids — no leaks', 'Mirrors, glass & wipers', 'Load secured / tie-downs', 'First aid & fire extinguisher'];
 const TRL_CHECK = ['Hitch, pin & safety chains', 'Plug & lights', 'Tires & lug nuts', 'Deck, gate & ramps', 'Load secured / tie-downs'];
+const MAT_CATS = [['Wall block', 'block', 'each'], ['Pavers & slabs', 'paver', 'ft²'], ['Edging', 'edging', 'ft'], ['Stakes & lumber', 'stake', 'each'], ['Aggregate & soil', 'pile', 'yd³'], ['Bagged product', 'bag', 'bag'], ['Fabric & membrane', 'roll', 'roll'], ['Pipe & drainage', 'pipe', 'ft'], ['Plants', 'plant', 'each'], ['Other', 'generic', 'each']];
+const MAT_UNITS = ['each', 'pallet', 'bag', 'yd³', 'tonne', 'ft²', 'm²', 'ft', 'm', 'roll', 'bundle', 'box'];
+const MAT_COND = ['New', 'Good', 'Used', 'Damaged'];
+const matIcon = m => (MAT_CATS.find(c => c[0] === m.cat) || MAT_CATS[MAT_CATS.length - 1])[1];
 const STOCK_CATS = ['Trimmer line', 'Lubricants & fluids', 'Fuel & mix', 'Filters', 'Spark plugs', 'Blades & chains', 'Spare parts', 'Irrigation fittings', 'Fasteners', 'PPE', 'Other'];
 
 function blankState() {
-  const S0 = { v: 1, updatedAt: now(), crew: ['Shaun', 'Ryan', 'Derek'], assets: [], orders: [], stock: [], checks: [], logs: [] };
+  const S0 = { v: 1, updatedAt: now(), crew: ['Shaun', 'Ryan', 'Derek'], assets: [], orders: [], stock: [], materials: [], checks: [], logs: [] };
   const seed = [
     ['Ford Ranger', 'vehicle', 'pickup', 'Ford', '', 'From Notion: "Service Due"; legacy note "Needs Repair" (Nov 15). Inspect and confirm.'],
     ['Chevy 1500', 'vehicle', 'pickup', 'Chevrolet', '1500', 'From Notion. VIN, km and service history to verify.'],
@@ -126,7 +130,7 @@ function nextTask(a) {
 
 /* ---------- UI shell ---------- */
 let VIEW = 'fleet', FILTER = null, WHO = null, WHO_AT = 0;
-const NAV = [['fleet', 'Fleet'], ['board', 'Board'], ['checkin', 'Check-in'], ['stock', 'Stock'], ['setup', 'Audit & setup']];
+const NAV = [['fleet', 'Fleet'], ['board', 'Board'], ['checkin', 'Check-in'], ['stock', 'Stock'], ['materials', 'Materials'], ['setup', 'Audit & setup']];
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
 function go(v) { VIEW = v; FILTER = null; location.hash = v === 'fleet' ? '' : v; render(); window.scrollTo(0, 0); }
 function render() {
@@ -138,7 +142,7 @@ function render() {
   renderSync();
   if (tv) return renderTV();
   const m = $('#main');
-  m.innerHTML = VIEW === 'board' ? viewBoard() : VIEW === 'checkin' ? viewCheckin() : VIEW === 'stock' ? viewStock() : VIEW === 'setup' ? viewSetup() : viewFleet();
+  m.innerHTML = VIEW === 'board' ? viewBoard() : VIEW === 'checkin' ? viewCheckin() : VIEW === 'stock' ? viewStock() : VIEW === 'materials' ? viewMaterials() : VIEW === 'setup' ? viewSetup() : viewFleet();
 }
 
 /* ---------- Fleet ---------- */
@@ -227,6 +231,67 @@ function viewStock() {
     h += '<tr class="' + (out ? 'out' : lo ? 'low' : '') + '"><td><button class="btn sm ghost" data-stock="' + i.id + '" style="font-weight:700">' + esc(i.name) + '</button></td><td>' + esc(i.cat || '') + '</td><td>' + esc(i.bin || '') + '</td><td class="n">' + (i.min ?? '—') + ' ' + esc(i.unit || '') + '</td><td><div class="bar lvl ' + (out ? 's-down' : lo ? 's-due' : 's-ready') + '"><i style="width:' + pct + '%"></i></div></td><td class="n"><span class="step"><button data-take="' + i.id + '" aria-label="Took one">−</button><b>' + fmtN(i.onHand) + '</b><button data-add="' + i.id + '" aria-label="Added one">+</button></span></td></tr>';
   });
   return h + '</tbody></table>';
+}
+
+/* ---------- Materials on hand ---------- */
+let MATLOC = null, MATUSED = false;
+function viewMaterials() {
+  const all = live(S.materials);
+  const onHand = all.filter(m => m.qty > 0);
+  const locs = [...new Set(onHand.map(m => m.location || 'Unassigned'))].sort();
+  const list = (MATUSED ? all.filter(m => !(m.qty > 0)) : onHand).filter(m => !MATLOC || (m.location || 'Unassigned') === MATLOC).sort((a, b) => (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name));
+  const value = onHand.reduce((s, m) => s + (m.cost ? m.cost * m.qty : 0), 0);
+  const reserved = onHand.filter(m => m.reservedFor).length;
+  let h = '<div class="row"><div><h1>Materials on hand</h1><p class="lede">Leftover and stored project materials — block, pavers, stakes, edging, aggregate, fabric. Check here before you buy.</p></div><div class="sp"></div><button class="btn pri" data-act="addMat">+ Add material</button></div>';
+  h += '<div class="summary" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="s-ready" data-matloc=""><b>' + onHand.length + '</b><span>Items stored</span></button><button class="s-due" disabled><b>' + (value ? '$' + Math.round(value).toLocaleString('en-CA') : '—') + '</b><span>Stored value (where cost known)</span></button><button class="s-release" disabled><b>' + reserved + '</b><span>Reserved for a job</span></button></div>';
+  h += '<div class="opts" style="margin:12px 0">' + ['All locations'].concat(locs).map(l => { const v = l === 'All locations' ? '' : l; return '<button data-matloc="' + esc(v) + '" aria-pressed="' + ((MATLOC || '') === v && !MATUSED) + '">' + esc(l) + '</button>'; }).join('') + '<button data-act="matUsed" aria-pressed="' + MATUSED + '">Used up</button></div>';
+  if (!list.length) return h + '<div class="empty">' + (MATUSED ? 'Nothing used up yet.' : 'No materials stored yet. Add leftovers when a job wraps: Allan Block, caps, pavers, stakes, edging, gravel, fabric.') + '</div>';
+  const groups = {};
+  list.forEach(m => (groups[m.cat || 'Other'] = groups[m.cat || 'Other'] || []).push(m));
+  Object.keys(groups).forEach(g => {
+    h += '<h2>' + esc(g) + ' <small>' + groups[g].length + '</small></h2><div class="tiles">' + groups[g].map(m => {
+      const pic = m.photo && PHOTO[m.photo] ? '<img src="' + PHOTO[m.photo] + '" alt="">' : icon(matIcon(m));
+      const st = !(m.qty > 0) ? 's-retired' : m.reservedFor ? 's-release' : m.condition === 'Damaged' ? 's-due' : 's-ready';
+      return '<button class="tile ' + st + '" data-mat="' + m.id + '" style="min-height:0"><div class="band"></div><div class="pic" style="height:100px">' + pic + '<span class="qty">' + fmtQ(m.qty) + ' ' + esc(m.unit || '') + '</span></div><div class="body"><div class="nm">' + esc(m.name) + '</div><div class="meta">' + esc([m.colour, m.condition].filter(Boolean).join(' · ')) + '</div><div class="row" style="gap:6px"><span class="chip">' + esc(m.location || 'Unassigned') + '</span>' + (m.reservedFor ? '<span class="chip s-release">For ' + esc(m.reservedFor) + '</span>' : '') + '</div>' + (m.fromJob ? '<div class="nx"><span>Left from ' + esc(m.fromJob) + '</span></div>' : '') + '</div></button>';
+    }).join('') + '</div>';
+  });
+  return h;
+}
+const fmtQ = n => n == null ? '0' : (Math.round(n * 100) / 100).toLocaleString('en-CA');
+function matSheet(id) {
+  const m = id ? S.materials.find(x => x.id === id) : { name: '', cat: 'Wall block', unit: 'each', qty: 1, location: 'Yard', fromJob: '', reservedFor: '', condition: 'Good', colour: '', cost: null, notes: '' };
+  const locs = [...new Set(['Lockup', 'Yard', 'Trailer', 'Client site'].concat(live(S.materials).map(x => x.location).filter(Boolean)))];
+  let h = '<h1>' + (id ? esc(m.name) : 'Add material') + '</h1>';
+  if (id) {
+    h += '<div class="row"><span class="chip">' + fmtQ(m.qty) + ' ' + esc(m.unit) + ' on hand</span><span class="chip">' + esc(m.location || 'Unassigned') + '</span>' + (m.reservedFor ? '<span class="chip s-release">Reserved: ' + esc(m.reservedFor) + '</span>' : '') + '</div>';
+    if (m.photo && PHOTO[m.photo]) h += '<img src="' + PHOTO[m.photo] + '" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px;margin-top:10px">';
+    h += '<div class="box"><h4>Use on a job</h4><div class="grid2"><div><label for="uQty">How many (' + esc(m.unit) + ')</label><input id="uQty" inputmode="decimal" value="' + fmtQ(m.qty) + '"></div><div><label for="uJob">Which job / client</label><input id="uJob" placeholder="e.g. Smith patio"></div></div><button class="btn pri" data-usemat="' + m.id + '" style="margin-top:10px">Take it</button></div>';
+    const hist = S.logs.filter(l => l.matId === m.id).slice(-12).reverse();
+    if (hist.length) h += '<div class="box"><h4>History</h4>' + hist.map(l => '<div class="log">' + fmtDate(l.at) + ' · <b>' + esc(l.by || '') + '</b> ' + esc(l.text) + '</div>').join('') + '</div>';
+    h += '<h2>Details</h2>';
+  }
+  h += '<form id="matForm" data-id="' + (id || '') + '"><label for="mName">Material</label><input id="mName" name="name" required value="' + esc(m.name) + '" placeholder="e.g. Allan Block Classic, Pewter"><div class="grid2"><div><label for="mCat">Type</label><select id="mCat" name="cat">' + MAT_CATS.map(c => '<option' + (c[0] === m.cat ? ' selected' : '') + '>' + c[0] + '</option>').join('') + '</select></div><div><label for="mColour">Colour / size</label><input id="mColour" name="colour" value="' + esc(m.colour) + '"></div><div><label for="mQty">Quantity</label><input id="mQty" name="qty" inputmode="decimal" value="' + fmtQ(m.qty) + '"></div><div><label for="mUnit">Unit</label><select id="mUnit" name="unit">' + MAT_UNITS.map(u => '<option' + (u === m.unit ? ' selected' : '') + '>' + u + '</option>').join('') + '</select></div><div><label for="mLoc">Where it is</label><input id="mLoc" name="location" list="locList" value="' + esc(m.location) + '"><datalist id="locList">' + locs.map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div><div><label for="mCond">Condition</label><select id="mCond" name="condition">' + MAT_COND.map(c => '<option' + (c === m.condition ? ' selected' : '') + '>' + c + '</option>').join('') + '</select></div><div><label for="mFrom">Left over from (job)</label><input id="mFrom" name="fromJob" value="' + esc(m.fromJob) + '"></div><div><label for="mRes">Reserved for (optional)</label><input id="mRes" name="reservedFor" value="' + esc(m.reservedFor) + '"></div><div><label for="mCost">Cost per unit $ (optional)</label><input id="mCost" name="cost" inputmode="decimal" value="' + (m.cost ?? '') + '"></div></div><label for="mPhoto">Photo</label><input id="mPhoto" type="file" accept="image/*" capture="environment"><label for="mNotes">Notes</label><textarea id="mNotes" name="notes">' + esc(m.notes) + '</textarea><div class="row" style="margin-top:16px"><button class="btn pri" type="submit">Save</button><button class="btn ghost" type="button" data-act="close">Cancel</button>' + (id ? '<span class="sp"></span><button class="btn ghost" type="button" data-delmat="' + id + '">Delete</button>' : '') + '</div></form>';
+  sheet(h);
+}
+async function submitMat(form) {
+  const id = form.dataset.id, fd = new FormData(form);
+  const m = id ? S.materials.find(x => x.id === id) : { id: uid(), at: now(), by: WHO || '' };
+  const before = m.qty;
+  m.name = fd.get('name').trim() || 'Material'; m.cat = fd.get('cat'); m.colour = fd.get('colour').trim(); m.qty = Math.max(0, num(fd.get('qty')) ?? 0); m.unit = fd.get('unit');
+  m.location = fd.get('location').trim(); m.condition = fd.get('condition'); m.fromJob = fd.get('fromJob').trim(); m.reservedFor = fd.get('reservedFor').trim(); m.cost = num(fd.get('cost')); m.notes = fd.get('notes').trim();
+  const file = form.querySelector('#mPhoto').files[0]; if (file) m.photo = await savePhoto(file);
+  touch(m); if (!id) S.materials.push(m);
+  S.logs.push({ id: uid(), matId: m.id, text: id ? (before !== m.qty ? 'count changed ' + fmtQ(before) + ' → ' + fmtQ(m.qty) + ' ' + m.unit : 'details updated') : 'stored ' + fmtQ(m.qty) + ' ' + m.unit + (m.fromJob ? ' left from ' + m.fromJob : ''), by: WHO || '', at: now(), updatedAt: now() });
+  sheetClose(); save(id ? 'Saved' : 'Added ' + m.name);
+}
+function useMat(id) {
+  const m = S.materials.find(x => x.id === id), q = num($('#uQty').value), job = $('#uJob').value.trim();
+  if (!q || q <= 0) return toast('Enter how many');
+  if (q > m.qty + 1e-9) return toast('Only ' + fmtQ(m.qty) + ' ' + m.unit + ' on hand');
+  m.qty = Math.round((m.qty - q) * 1000) / 1000; if (m.qty <= 0) { m.qty = 0; m.usedUpAt = now(); }
+  if (m.reservedFor && job && job.toLowerCase() === m.reservedFor.toLowerCase() && m.qty === 0) m.reservedFor = '';
+  touch(m); S.logs.push({ id: uid(), matId: m.id, text: 'took ' + fmtQ(q) + ' ' + m.unit + (job ? ' for ' + job : ''), by: WHO || '', at: now(), updatedAt: now() });
+  sheetClose(); save('Took ' + fmtQ(q) + ' ' + m.unit + ' ' + m.name + (m.qty === 0 ? ' — used up' : ''));
 }
 
 /* ---------- Setup ---------- */
@@ -442,9 +507,14 @@ function renderTV() {
   const clock = new Date().toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   if (p === 'fleet') {
     const list = live(S.assets).filter(a => !a.retired).sort((x, y) => ['down', 'release', 'due', 'unverified', 'ready'].indexOf(status(x)) - ['down', 'release', 'due', 'unverified', 'ready'].indexOf(status(y)) || x.name.localeCompare(y.name));
-    m.innerHTML = '<h1>Lockup · Fleet status <small>' + list.length + ' items</small></h1>' + summaryHTML() + '<div class="tiles" style="margin-top:1.4vh">' + list.map(tileHTML).join('') + '</div><div class="tvfoot"><span>Outside Concepts · OC Lockup</span><span>' + clock + '</span></div>';
+    m.innerHTML = '<h1>Lockup · Fleet status <small>' + list.length + ' items</small></h1>' + summaryHTML() + '<div class="tiles" id="tvTiles" style="margin-top:1.4vh">' + list.slice(0, 60).map(tileHTML).join('') + '</div><p class="note" id="tvMore" style="color:#9fbfab;font-size:2vh;margin-top:1vh"></p><div class="tvfoot"><span>Outside Concepts · OC Lockup</span><span>' + clock + '</span></div>';
+    // drop tiles from the end (healthiest first) until everything fits on one screen
+    const box = $('#tvTiles'), more = $('#tvMore'); let hidden = list.length - box.children.length;
+    while (m.scrollHeight > innerHeight && box.lastElementChild) { box.lastElementChild.remove(); hidden++; }
+    if (hidden > 0) { more.textContent = '+ ' + hidden + ' more item' + (hidden === 1 ? '' : 's') + ' not shown (healthiest last) — see the laptop for the full list'; while (m.scrollHeight > innerHeight && box.lastElementChild) { box.lastElementChild.remove(); hidden++; more.textContent = '+ ' + hidden + ' more items not shown (healthiest last) — see the laptop for the full list'; } }
   } else {
     m.innerHTML = '<h1>Lockup · Operations board</h1>' + boardHTML() + '<div class="tvfoot"><span>Report problems at the laptop · Check-in</span><span>' + clock + '</span></div>';
+    m.querySelectorAll('.col').forEach(col => { const cards = [...col.querySelectorAll('.card')]; const room = Math.max(1, Math.floor((innerHeight * 0.62) / 110)); if (cards.length > room) { cards.slice(room).forEach(c => c.remove()); const p = document.createElement('div'); p.className = 'hint'; p.style.fontSize = '1.8vh'; p.textContent = '+ ' + (cards.length - room) + ' more'; col.append(p); } });
   }
   m.querySelectorAll('[draggable]').forEach(e => e.removeAttribute('draggable'));
 }
@@ -470,6 +540,10 @@ document.addEventListener('click', async e => {
   if (d.take) return adjustStock(d.take, -1);
   if (d.add) return adjustStock(d.add, 1);
   if (d.stock) return stockSheet(d.stock);
+  if (d.mat) return matSheet(d.mat);
+  if (d.usemat) return useMat(d.usemat);
+  if (d.matloc != null) { MATLOC = d.matloc || null; MATUSED = false; return render(); }
+  if (d.delmat) { if (!confirm('Delete this material record?')) return; const m = S.materials.find(x => x.id === d.delmat); m.del = true; touch(m); sheetClose(); return save('Deleted'); }
   if (d.prob) { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); return; }
   if (d.v && b.parentElement.dataset.ck != null) { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return; }
   if (d.cat) { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); const u = METER[d.cat]; $('#meterWrap').hidden = u === 'none'; return; }
@@ -490,6 +564,8 @@ document.addEventListener('click', async e => {
     case 'meter': return meterSheet(d.id);
     case 'took': return tookSheet();
     case 'addStock': return stockSheet();
+    case 'addMat': return matSheet();
+    case 'matUsed': MATUSED = !MATUSED; MATLOC = null; return render();
     case 'shopping': return shoppingSheet();
     case 'copyShop': try { await navigator.clipboard.writeText($('#shopTxt').value); toast('Copied'); } catch (err) { $('#shopTxt').select(); } return;
     case 'addTaskRow': { const u = meterUnit(editAssetSheet.draft); $('#taskRows').insertAdjacentHTML('beforeend', taskRow({ id: uid(), name: '', every: {} }, u)); return; }
@@ -507,11 +583,12 @@ document.addEventListener('submit', e => {
   if (f.id === 'repForm') return submitReport(f);
   if (f.id === 'ckForm') return submitCheck(f);
   if (f.id === 'meterForm') { const a = assetById(f.dataset.id), v = num(f.v.value); if (v == null) return toast('Enter a number'); if (a.meter != null && v < a.meter && !confirm('That’s lower than the last reading (' + fmtN(a.meter) + '). Save anyway?')) return; a.meter = v; touch(a); log(a.id, (meterUnit(a) === 'km' ? 'odometer ' : 'hours ') + fmtN(v), WHO); sheetClose(); return save('Saved ' + fmtN(v) + ' ' + meterUnit(a)); }
+  if (f.id === 'matForm') return submitMat(f);
   if (f.id === 'stockForm') { const fd = new FormData(f); const id = f.dataset.id; const i = id ? S.stock.find(x => x.id === id) : { id: uid(), at: now() }; i.name = fd.get('name').trim(); i.cat = fd.get('cat'); i.unit = fd.get('unit'); i.onHand = num(fd.get('onHand')) ?? 0; i.min = num(fd.get('min')); i.bin = fd.get('bin').trim(); i.supplier = fd.get('supplier').trim(); touch(i); if (!id) S.stock.push(i); sheetClose(); return save('Saved ' + i.name); }
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 'importFile' && e.target.files[0]) {
-    try { const data = JSON.parse(await e.target.files[0].text()); if (!data.assets) throw new Error('not a backup'); if (!confirm('Replace everything on this device with this backup?')) return; S = data; await DB.put('kv', 'state', S); render(); toast('Backup restored'); } catch (err) { toast('That file is not an OC Lockup backup'); }
+    try { const data = JSON.parse(await e.target.files[0].text()); if (!data.assets) throw new Error('not a backup'); if (!confirm('Replace everything on this device with this backup?')) return; S = data; if (!S.materials) S.materials = []; await DB.put('kv', 'state', S); render(); toast('Backup restored'); } catch (err) { toast('That file is not an OC Lockup backup'); }
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#sheet').hidden) sheetClose(); else if (location.hash === '#tv') { location.hash = ''; render(); } } });
@@ -581,7 +658,7 @@ async function syncNow(manual) {
       if (meta.status === 404) { const repo = await gh(''); if (repo.status === 404) throw new Error('Repo not found: ' + L.repo); }
       else if (meta.ok) { const j = await meta.json(); sha = j.sha; if (j.content) remote = JSON.parse(dec64(j.content)); else { const raw = await gh('/contents/lockup.json', { headers: { Accept: 'application/vnd.github.raw' } }); remote = await raw.json(); } }
       else throw new Error('GitHub error ' + meta.status);
-      const merged = Object.assign({}, S, { assets: mergeArr(S.assets, remote && remote.assets), orders: mergeArr(S.orders, remote && remote.orders), stock: mergeArr(S.stock, remote && remote.stock), checks: mergeArr(S.checks, remote && remote.checks), logs: mergeArr(S.logs, remote && remote.logs).sort((a, b) => a.at.localeCompare(b.at)).slice(-3000) });
+      const merged = Object.assign({}, S, { assets: mergeArr(S.assets, remote && remote.assets), orders: mergeArr(S.orders, remote && remote.orders), stock: mergeArr(S.stock, remote && remote.stock), materials: mergeArr(S.materials, remote && remote.materials), checks: mergeArr(S.checks, remote && remote.checks), logs: mergeArr(S.logs, remote && remote.logs).sort((a, b) => a.at.localeCompare(b.at)).slice(-3000) });
       if (remote && remote.crew && (remote.updatedAt || '') > (S.updatedAt || '')) merged.crew = remote.crew;
       merged.syncedAt = now();
       const body = JSON.stringify(merged);
@@ -600,7 +677,7 @@ async function syncNow(manual) {
 async function syncPhotos() {
   const keys = await DB.keys('photos');
   for (const k of keys) { const p = await DB.get('photos', k); if (p && !p.pushed && p.data) { const r = await gh('/contents/photos/' + k + '.jpg', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Photo ' + k, content: p.data.split(',')[1] }) }); if (r.ok || r.status === 422) { p.pushed = true; await DB.put('photos', k, p); } } }
-  const need = new Set(); live(S.assets).forEach(a => a.photo && need.add(a.photo)); live(S.orders).forEach(o => o.photo && need.add(o.photo));
+  const need = new Set(); live(S.assets).forEach(a => a.photo && need.add(a.photo)); live(S.orders).forEach(o => o.photo && need.add(o.photo)); live(S.materials || []).forEach(m => m.photo && need.add(m.photo));
   for (const id of need) { if (keys.includes(id)) continue; const r = await gh('/contents/photos/' + id + '.jpg'); if (r.ok) { const j = await r.json(); if (j.content) { const data = 'data:image/jpeg;base64,' + j.content.replace(/\s/g, ''); await DB.put('photos', id, { data, pushed: true }); PHOTO[id] = data; } } }
 }
 window.addEventListener('online', () => { renderSync(); syncNow(false); });
@@ -608,13 +685,14 @@ window.addEventListener('offline', renderSync);
 setInterval(() => { if (navigator.onLine) syncNow(false); }, 10 * 6e4);
 
 /* ---------- boot ---------- */
-const APPV = '2026.12.03-1';
+const APPV = '2026.12.03-2';
 (async function boot() {
   try {
     await DB.open();
     S = await DB.get('kv', 'state');
     L = (await DB.get('kv', 'local')) || {};
     if (!S) { S = blankState(); await DB.put('kv', 'state', S); }
+    if (!S.materials) S.materials = [];
     for (const k of await DB.keys('photos')) { const p = await DB.get('photos', k); if (p) PHOTO[k] = p.data; }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     const h = location.hash.slice(1); if (NAV.some(n => n[0] === h)) VIEW = h;

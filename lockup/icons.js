@@ -20,6 +20,15 @@ const ICONS = {
   ladder: '<path d="M30 6l-8 54M66 6l8 54M28 18h40M26 30h44M24 42h48M22 54h52"/>',
   pump: '<rect x="16" y="22" width="40" height="28" rx="4"/><path d="M56 30h14v12H56M70 36h14M24 22v-8h24v8"/><circle cx="36" cy="36" r="6"/>',
   battery: '<rect x="18" y="16" width="56" height="34" rx="4"/><path d="M74 26h6v14h-6M30 33h12M36 27v12M52 33h12"/>',
+  block: '<rect x="12" y="38" width="34" height="16" rx="2"/><rect x="50" y="38" width="34" height="16" rx="2"/><rect x="30" y="20" width="34" height="16" rx="2"/><path d="M18 46h22M56 46h22M36 28h22"/>',
+  paver: '<path d="M10 44 34 32l26 8-24 14z"/><path d="M36 30 60 18l26 8-24 14z"/><path d="M10 44v6l26 10v-6M60 40v6l26-12v-6"/>',
+  edging: '<path d="M8 46c14-14 26-14 40 0s26 14 40 0"/><path d="M8 54c14-14 26-14 40 0s26 14 40 0"/>',
+  stake: '<path d="M22 8h10v40l-5 10-5-10zM44 8h10v40l-5 10-5-10zM66 8h10v40l-5 10-5-10z"/>',
+  pile: '<path d="M6 56c8-22 22-36 42-36s34 14 42 36z"/><path d="M30 44h6M50 36h6M60 48h6M40 52h4"/>',
+  bag: '<path d="M26 16h44l6 42H20z"/><path d="M26 16l6-8h32l6 8M36 32h24M36 42h24"/>',
+  roll: '<ellipse cx="22" cy="32" rx="10" ry="20"/><path d="M22 12h52M22 52h52"/><ellipse cx="74" cy="32" rx="10" ry="20"/><circle cx="22" cy="32" r="4"/>',
+  pipe: '<path d="M6 26h60a10 10 0 0 1 0 20H6"/><path d="M6 26v20M66 26v20M76 30h14v12H76"/>',
+  plant: '<path d="M34 40h28l-4 18H38z"/><path d="M48 40V22M48 26c-10 0-16-6-18-14 10 0 16 4 18 14zM48 30c10 0 16-6 18-14-10 0-16 4-18 14z"/>',
   generic: '<rect x="14" y="14" width="64" height="40" rx="8"/><path d="M30 34h32M46 22v24"/>'
 };
 const ICON_LIST = [['pickup','Pickup'],['truck','Truck'],['trailer','Trailer'],['dump','Dump trailer'],['mower','Push mower'],['rider','Ride-on'],['trimmer','Trimmer'],['blower','Blower'],['hedger','Hedge trimmer'],['saw','Chainsaw'],['drill','Drill / driver'],['grinder','Grinder'],['compactor','Compactor'],['pump','Pump / pressure washer'],['battery','Batteries / chargers'],['barrow','Wheelbarrow'],['shovel','Shovels'],['rake','Rakes'],['ladder','Ladder'],['tools','Tool kit'],['generic','Other']];
