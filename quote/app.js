@@ -23,6 +23,8 @@ const track = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 's
 const off = id => P.offerings.find(o => o.id === id);
 const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
 
+// a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
+document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
 fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).then(d => {
   P = d; E = OCE.Engine(P);
   (params.get('s') || '').split(',').map(s => s.trim()).filter(off).forEach(id => add(id, false));
@@ -50,8 +52,18 @@ function lines() {
 }
 function factorsNeeded() { const k = new Set(); S.sel.forEach(s => (off(s.id).factors || []).forEach(x => k.add(x))); return ['condition', 'slope', 'ground', 'access'].filter(x => k.has(x)); }
 
+const FOCUS_KEYS = ['tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q'];
+function focusSel() {
+  const a = document.activeElement; if (!a || !a.dataset || !$('#app').contains(a)) return a && a.id ? '#' + a.id : null;
+  const k = FOCUS_KEYS.filter(x => a.dataset[x] != null).map(x => `[data-${x}="${CSS.escape(a.dataset[x])}"]`).join('');
+  return k || (a.id ? '#' + a.id : null);
+}
 function render() {
-  const L = lines(), T = OCQ.totals(P, L, S.town === 'other' ? '' : S.town);
+  const fsel = focusSel(); renderInner();
+  if (fsel) { const el = document.querySelector(fsel); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
+}
+function renderInner() {
+  const L = lines(), T = OCQ.totals(E, P, L, S.town === 'other' ? '' : S.town);
   if (S.sent) { renderSent(L, T); return; }
   let h = '';
   // 1 — services
@@ -59,7 +71,7 @@ function render() {
   const groups = [...new Set(P.offerings.map(o => o.group))];
   groups.forEach(g => {
     h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(o => `<button class="tile" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}">
-      <span class="ph">${o.img ? `<img src="${esc(o.img)}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}" onerror="this.remove()">` : ''}<span class="ck" aria-hidden="true">✓</span></span>
+      <span class="ph">${o.img ? `<img src="${esc(o.img)}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">` : ''}<span class="ck" aria-hidden="true">✓</span></span>
       <span class="nm">${esc(o.name)}</span><span class="fr">${fromPrice(o)}</span></button>`).join('') + `</div>`;
   });
   if (!S.sel.length) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:18px">Tap one or more services to see prices.</p>`; $('#bar').hidden = true; bind(); return; }
@@ -75,7 +87,7 @@ function render() {
     const o = l.o, s = l.s, Z = P.sizes[o.size];
     const priceTxt = l.range ? `${money0(l.lo)}–${money0(l.hi)}<small>planning range</small>` : `${money(l.sell)}<small>${o.per === 'visit' ? 'per visit' : o.per === 'year' ? 'per year' : 'plus GST'}</small>`;
     const ban = o.fam && o.tierImg ? o.tierImg[s.tier] : o.img;
-    h += `<div class="card svc" id="c-${o.id}">${ban ? `<img class="ban" src="${esc(ban)}" alt="${esc(o.name)}${l.tierName ? ' — ' + l.tierName : ''}" loading="lazy" decoding="async" onerror="this.remove()">` : ''}<div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
+    h += `<div class="card svc" id="c-${o.id}">${ban ? `<img class="ban" src="${esc(ban)}" alt="${esc(o.name)}${l.tierName ? ' — ' + l.tierName : ''}" loading="lazy" decoding="async">` : ''}<div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
       <label class="l">${esc(Z.label)}</label>
       <div class="presets">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(Z.unit)}</small></button>`).join('')}
@@ -101,6 +113,7 @@ function render() {
     <label class="chk"><input type="checkbox" id="ok"> <span>Outside Concepts may contact me by phone, text or email about this quote.</span></label>
     <div class="err" id="err" role="alert"></div>
     <button class="btn" style="width:100%;margin-top:6px">Send my quote request</button>
+    <p class="help">We use these details only to reply to this quote request and book the work. We don't share or sell them.</p>
     <p class="help" style="text-align:center;margin-top:10px">Prefer to talk? Call <a href="tel:${TEL}">${PHONE}</a></p>
   </form>`;
   $('#app').innerHTML = h;
@@ -119,8 +132,9 @@ function summary(T) {
   if (T.once.lines.length) {
     h += row('<b>One-time work</b>', '');
     T.once.lines.forEach(l => { h += row(desc(l), money(l.sell)); });
+    if (T.once.logiSum) h += row('Material delivery and disposal', money(T.once.logiSum), 's');
+    if (T.once.travel) h += row('Travel to your area' + (T.once.appts > 1 ? ` <span class="muted small">(${T.once.appts} crew days)</span>` : ''), money(T.once.travel), 's');
     if (T.once.minTop) h += row(`Minimum job charge <span class="muted small">(jobs under ${money(P.job_min)})</span>`, money(T.once.minTop), 's');
-    if (T.once.travel) h += row('Travel to your area', money(T.once.travel), 's');
     h += row('GST (5%)', money(T.once.gst), 's') + row('Total', money(T.once.total), 't');
   }
   if (T.visit.lines.length) {
@@ -132,6 +146,7 @@ function summary(T) {
   if (T.range.lines.length) {
     h += row('<b>Projects</b> <span class="muted small">(planning range)</span>', '');
     T.range.lines.forEach(l => { h += row(desc(l), money0(l.lo) + '–' + money0(l.hi)); });
+    if (T.range.logiSum || T.range.travel) h += row('Delivery, disposal and travel <span class="muted small">(about)</span>', money0(T.range.logiSum + T.range.travel), 's');
     h += row('Range incl. GST', money0(T.range.loGst) + '–' + money0(T.range.hiGst), 't');
   }
   h += '</table>';
@@ -149,7 +164,7 @@ function quoteText(L, T, c) {
   const fk = factorsNeeded(); if (fk.length) out.push('Site: ' + fk.map(k => k + ' ' + S.f[k]).join(', '));
   out.push('');
   L.forEach(l => out.push('- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + P.sizes[l.o.size].unit + ' = ' + (l.range ? money0(l.lo) + '–' + money0(l.hi) + ' range' : money(l.sell) + (l.per === 'visit' ? '/visit' : l.per === 'year' ? '/year' : ''))));
-  if (T.once.total) out.push('One-time total incl. GST: ' + money(T.once.total) + (T.once.minTop ? ' (includes minimum charge)' : '') + (T.once.travel ? ' (includes travel ' + money(T.once.travel) + ')' : ''));
+  if (T.once.total) out.push('One-time total incl. GST: ' + money(T.once.total) + (T.once.logiSum ? ' (includes delivery/disposal ' + money(T.once.logiSum) + ')' : '') + (T.once.travel ? ' (includes travel ' + money(T.once.travel) + (T.once.appts > 1 ? ', ' + T.once.appts + ' crew days' : '') + ')' : '') + (T.once.minTop ? ' (includes minimum charge)' : ''));
   if (T.visit.total) out.push('Per visit incl. GST: ' + money(T.visit.total));
   if (T.range.lines.length) out.push('Project range incl. GST: ' + money0(T.range.loGst) + '–' + money0(T.range.hiGst) + ' — needs $45 site assessment (credited)');
   out.push('', 'Price list ' + P.built + ' · page ' + location.pathname);
@@ -157,8 +172,10 @@ function quoteText(L, T, c) {
   return out.join('\n');
 }
 
+let sending = false;
 async function submit(e) {
   e.preventDefault();
+  if (sending) return;
   const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), wh: $('#wh').value, nt: $('#nt').value.trim() };
   const err = $('#err');
   if (!c.nm) return err.textContent = 'Please add your name.';
@@ -167,10 +184,12 @@ async function submit(e) {
   if (!c.ad) return err.textContent = 'Please add the property address.';
   if (!$('#ok').checked) return err.textContent = 'Please tick the box so we can contact you about this quote.';
   S.ref = 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-  const L = lines(), T = OCQ.totals(P, L, S.town === 'other' ? '' : S.town);
+  const L = lines(), T = OCQ.totals(E, P, L, S.town === 'other' ? '' : S.town);
   const total = T.once.total ? money0(T.once.total) : T.visit.total ? money0(T.visit.total) + '/visit' : money0(T.range.loGst) + '–' + money0(T.range.hiGst);
   const subject = `Instant quote — ${c.nm} — ${(TOWNS.find(t => t[0] === S.town) || [, 'area not given'])[1]} — ${total}`;
   const text = quoteText(L, T, c);
+  sending = true; const btn = $('#req button'); if (btn) btn.disabled = true;
+  setTimeout(() => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; }, 8000);
   if (API) {
     err.textContent = 'Sending…';
     try {
@@ -192,7 +211,7 @@ async function submit(e) {
   location.href = mailto(subject, text);
   S.sent = { how: 'mail', c, subject, text }; render(); scrollTo(0, 0);
 }
-const mailto = (subject, text) => 'mailto:' + OFFICE + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text);
+const mailto = (subject, text) => 'mailto:' + OFFICE + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text.length > 1800 ? text.slice(0, 1800) + '\n…' : text);
 
 function renderSent(L, T) {
   $('#bar').hidden = true;
@@ -201,8 +220,9 @@ function renderSent(L, T) {
     ? `<div class="ok"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your quote request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day to confirm and book.</div>`
     : `<div class="ok"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
-  $('#app').innerHTML += `<div class="card" style="margin-top:14px">${summary(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" onclick="print()">Print</button></p>`;
+  $('#app').innerHTML += `<div class="card" style="margin-top:14px">${summary(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#again').onclick = () => { S.sent = null; S.sel = []; render(); scrollTo(0, 0); };
+  $('#prt').onclick = () => print();
 }
 
 function bind() {

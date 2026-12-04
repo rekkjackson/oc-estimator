@@ -17,7 +17,7 @@ for (const o of PUB.offerings) {
   const combos = [{}].concat(o.factors.flatMap(k => Object.keys(PUB.factors[k]).map(v => ({ [k]: v }))));
   for (const t of tiers) for (const q of sizes) for (const f of combos) {
     const it = Q.item(o, q);
-    const a = full.priceItem(it, t, { f, level: 1 }, {}).sell, b = pub.priceItem(it, t, { f, level: 1 }, {}).sell;
+    const a = full.priceItem(it, t, { f, level: 1, hourly: 'flat' }, {}).sell, b = pub.priceItem(it, t, { f, level: 1, hourly: 'flat' }, {}).sell;
     n++;
     if (Math.abs(a - b) > 0.01) { bad++; if (bad < 10) console.error('DIFF', o.id, t, q, JSON.stringify(f), a, b); }
   }

@@ -467,7 +467,6 @@
    "svc": 474973,
    "size": "surface",
    "m": "area",
-   "lenFromArea": 2.5,
    "range": true,
    "factors": [
     "ground",
@@ -477,7 +476,9 @@
    "lead": "A continuous paved route with safe transitions and a coordinated finish.",
    "scope": "A continuous paver path with suitable base preparation, compaction, edge restraints and safe transitions. The route, surface materials and drainage requirements are confirmed before work.",
    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_paver_installation.jpg",
-   "imgPos": "center"
+   "imgPos": "center",
+   "lenRatio": 0.5,
+   "note": "Edges assume a walkway about 4 ft wide."
   },
   {
    "id": "wall",
@@ -537,7 +538,7 @@
    "group": "Projects",
    "name": "New lawn (sod)",
    "svc": 474937,
-   "size": "lawn",
+   "size": "sod",
    "m": "area",
    "range": true,
    "factors": [
@@ -829,6 +830,29 @@
     ]
    ],
    "help": ""
+  },
+  "sod": {
+   "label": "New lawn area",
+   "unit": "sq ft",
+   "presets": [
+    [
+     "Small",
+     500
+    ],
+    [
+     "Medium",
+     1000
+    ],
+    [
+     "Large",
+     2000
+    ],
+    [
+     "Extra large",
+     4000
+    ]
+   ],
+   "help": "Area to turf. A 20 \u00d7 25 ft yard is 500 sq ft."
   }
  },
  "factors": {

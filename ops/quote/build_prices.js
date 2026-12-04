@@ -22,13 +22,16 @@ for (const o of OFF.offerings) {
 const services = M.services.filter(s => svcIds.has(s.id));
 if (services.length !== svcIds.size) throw new Error('missing services: ' + [...svcIds].filter(i => !services.some(s => s.id === i)));
 
-const taskIds = new Set(), matIds = new Set();
+// job-level logistics the estimator adds (delivery, fuel, dump fees, dump runs) — see quote/quote.js logistics()
+const LOGI_MATS = ['BDEL-048', 'BDEL-049', 'BDEL-051', 'BDEL-052', 'BDEL-054', 'BDEL-055', 'FUEL-057', 'FUEL-058', 'DEL-010', 'DEL-011', 'DSP-001', 'DSP-002', 'DSP-003'];
+const ZONES = { nanaimo: 1, lantzville: 1, 'nanoose bay': 1, nanoose: 1, fairwinds: 1, parksville: 2, 'qualicum beach': 2, qualicum: 2, errington: 2, coombs: 2, 'french creek': 2, bowser: 3, 'deep bay': 3 }; // = app.js ZONE_BY_TOWN
+const taskIds = new Set(['DUMP-RUN']), matIds = new Set(LOGI_MATS);
 const pubServices = services.map(s => {
   (s.tasks || []).forEach(t => taskIds.add(t));
   const slots = (s.slots || []).map(sl => { if (sl.def) matIds.add(sl.def); return { slot: sl.slot, label: sl.label, def: sl.def, on: sl.on, tasks: sl.tasks, depth: sl.depth }; });
   const keep = ['id', 'name', 'unit', 'kind', 'min', 'base', 'above', 'inc', 'inc_price', 'above2', 'inc2_price', 'tasks', 'on', 'custom_on', 'tm', 'tm_rate', 'fee'];
   const o = {}; for (const k of keep) if (s[k] !== undefined) o[k] = s[k];
-  o.base_ph = 0; o.inc_ph = 0; o.inc2_ph = 0; o.fee_hrs = 0;  // hours are not shown to customers
+  for (const k of ['base_ph', 'inc_ph', 'inc2_ph', 'fee_hrs']) if (s[k] !== undefined) o[k] = s[k];  // budget hours: needed for crew-days (travel per appointment); never shown
   o.slots = slots;
   return o;
 });
@@ -46,7 +49,7 @@ const out = {
   version: M.version, built: M.built, published: new Date().toISOString().slice(0, 10),
   gst: M.gst, job_min: M.job_min, travel: M.travel, valid_days: M.valid_days,
   rates: { Standard: M.rates.Standard }, tm_rate: M.tm_rate, custom_rate: M.custom_rate, tm_deposit: M.tm_deposit,
-  plan_cost: 0, day_bh: M.day_bh, recurring: (M.recurring || []).filter(i => svcIds.has(i)),
+  plan_cost: 0, day_bh: M.day_bh, crew: 2, zones: ZONES, recurring: (M.recurring || []).filter(i => svcIds.has(i)),
   factors: M.factors, factor_tasks: M.factor_tasks,
   services: pubServices, tasks, materials, rentals: [], families,
   offerings: OFF.offerings, sizes: OFF.sizes, factorLabels: OFF.factors, rangePct: OFF.rangePct,
