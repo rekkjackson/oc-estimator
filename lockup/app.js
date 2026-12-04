@@ -76,7 +76,7 @@ const matIcon = m => (MAT_CATS.find(c => c[0] === m.cat) || MAT_CATS[MAT_CATS.le
 const STOCK_CATS = ['Trimmer line', 'Lubricants & fluids', 'Fuel & mix', 'Filters', 'Spark plugs', 'Blades & chains', 'Spare parts', 'Irrigation fittings', 'Fasteners', 'PPE', 'Other'];
 
 function blankState() {
-  const S0 = { v: 1, updatedAt: now(), crew: ['Shaun', 'Ryan', 'Derek'], assets: [], orders: [], stock: [], materials: [], checks: [], logs: [] };
+  const S0 = { v: 1, updatedAt: now(), crew: ['Shaun', 'Derek'], assets: [], orders: [], stock: [], materials: [], checks: [], logs: [] };
   const seed = [
     ['Ford Ranger', 'vehicle', 'pickup', 'Ford', '', 'From Notion: "Service Due"; legacy note "Needs Repair" (Nov 15). Inspect and confirm.'],
     ['Chevy 1500', 'vehicle', 'pickup', 'Chevrolet', '1500', 'From Notion. VIN, km and service history to verify.'],
