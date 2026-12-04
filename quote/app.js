@@ -4,6 +4,9 @@
 // Paste a Web3Forms access key (free, made for office@outsideconcepts.ca at web3forms.com) to send requests straight
 // to the office inbox. Left empty, "Send" opens the customer's own email app with the quote filled in.
 const WEB3FORMS_KEY = '';
+// On Cloudflare Pages (quote.outsideconcepts.ca / *.pages.dev) requests go to /api/quote, which files them for the office.
+const API = /\.github\.io$/.test(location.hostname) ? '' : '/api/quote';
+const T0 = Date.now();
 const OFFICE = 'office@outsideconcepts.ca', PHONE = '(778) 909-1136', TEL = '+17789091136';
 const ASSESS_FEE = 45;
 const TOWNS = [['parksville', 'Parksville'], ['qualicum beach', 'Qualicum Beach'], ['nanoose bay', 'Nanoose Bay'], ['fairwinds', 'Fairwinds'], ['lantzville', 'Lantzville'], ['nanaimo', 'Nanaimo'], ['errington', 'Errington'], ['coombs', 'Coombs'], ['other', 'Somewhere else']];
@@ -94,6 +97,7 @@ function render() {
     <label class="l" for="wh">When would you like it done?</label>
     <select class="f" id="wh"><option>As soon as possible</option><option>Within the next month</option><option>Next season</option><option>Just getting prices for now</option></select>
     <label class="l" for="nt">Anything we should know? <span class="muted small">(gate codes, dogs, photos to follow, questions)</span></label><textarea class="f" id="nt"></textarea>
+    <input id="hp" name="company_website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <label class="chk"><input type="checkbox" id="ok"> <span>Outside Concepts may contact me by phone, text or email about this quote.</span></label>
     <div class="err" id="err" role="alert"></div>
     <button class="btn" style="width:100%;margin-top:6px">Send my quote request</button>
@@ -167,6 +171,14 @@ async function submit(e) {
   const total = T.once.total ? money0(T.once.total) : T.visit.total ? money0(T.visit.total) + '/visit' : money0(T.range.loGst) + '–' + money0(T.range.hiGst);
   const subject = `Instant quote — ${c.nm} — ${(TOWNS.find(t => t[0] === S.town) || [, 'area not given'])[1]} — ${total}`;
   const text = quoteText(L, T, c);
+  if (API) {
+    err.textContent = 'Sending…';
+    try {
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: S.ref, subject, text, contact: c, town: S.town, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) { S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return; }
+    } catch (x) { /* fall through to email */ }
+  }
   if (WEB3FORMS_KEY) {
     err.textContent = 'Sending…';
     try {

@@ -12,3 +12,12 @@ and pass campaign tags (`utm_source`, `utm_campaign`, `src`) — they are includ
 Rules (same as the estimator): matrix prices, site factors, $149.99 job minimum on one-time work, travel per appointment by town,
 5% GST, 14-day validity. Projects show a ±15% planning range and need the $45 site assessment (credited when booked).
 Requests go to office@ by Web3Forms when `WEB3FORMS_KEY` is set in `quote/app.js`, otherwise through the customer's email app.
+
+## Cloudflare (quote.outsideconcepts.ca)
+
+Cloudflare Pages project connected to this repo (no build command, no output directory) serves the whole repo; `functions/` adds:
+- `POST /api/quote` (`functions/api/quote.js`) — files each request in the PRIVATE repo as `leads/quotes/<YYYY-MM>/<ref>.json`.
+  Secret `GITHUB_TOKEN` (fine-grained, Contents read/write on rekkjackson/oc-office-data only). Spam guards: hidden field + 4 s minimum.
+- `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`.
+On GitHub Pages there is no function, so the page falls back to the customer's email app. If the function fails, same fallback.
+The hourly lead intake reads `leads/quotes/` and alerts office@.
