@@ -22,3 +22,10 @@ Rules: "Crew Performance Bonus Plan" doc. Change the rules there first, then her
 - `engine.py statement --to-date YYYY-MM-DD` — the period containing that date, counted through it (`period.final` is false until the period end).
 - `publish.py --data-dir <clone of the PRIVATE oc-office-data repo>` — writes `payroll/current.json`, `payroll/statements/<end>.json|.csv`, `payroll/index.json` and `status.json`. It refuses to write into this public repo.
 - The app at `/payroll/` (GitHub Pages) reads those files with the owner's token. Token and data are stored on the device encrypted with a PIN (PBKDF2 + AES-GCM). No payroll data is ever committed here.
+
+## Data checks (build_snapshot.py)
+
+Every run stops (exit 2, no snapshot) if Homeworks returned errors, a list hit its take limit, a time entry points at a job that wasn't fetched,
+or `--check` (an independent `timeEntries { id totalSeconds }` query) disagrees with entries.json. The run's counts and file hashes go into
+`snapshot.manifest`, and `publish.py --snapshot` records them in status.json (shown in the app under Settings → Automation).
+Tests: `python3 -m unittest ops/payroll/test_engine.py ops/payroll/test_snapshot.py`

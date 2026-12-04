@@ -43,6 +43,7 @@ def main(argv=None):
     ap.add_argument("--current"); ap.add_argument("--final"); ap.add_argument("--csv")
     ap.add_argument("--status-only", action="store_true"); ap.add_argument("--error")
     ap.add_argument("--task", default="payroll")
+    ap.add_argument("--snapshot", help="snapshot used for this run; its data-check manifest is recorded in status.json")
     a = ap.parse_args(argv)
     root = pathlib.Path(a.data_dir)
     if (root / "ops" / "payroll" / "engine.py").exists():
@@ -72,6 +73,10 @@ def main(argv=None):
         (pay / "index.json").write_text(json.dumps(idx, indent=1))
     st = load(root / "status.json") or {"tasks": {}}
     st["tasks"][a.task] = {"at": now, "result": ("Error: " + a.error) if a.error else "OK", "engine": engine, "mode": a.mode}
+    if a.snapshot:
+        m = (load(a.snapshot) or {}).get("manifest")
+        if m:
+            st["tasks"][a.task]["dataCheck"] = {k: m.get(k) for k in ("entries", "entrySeconds", "events", "checked")}
     (root / "status.json").write_text(json.dumps(st, indent=1))
     readme = root / "README.md"
     if not readme.exists():

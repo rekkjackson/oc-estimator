@@ -1,5 +1,5 @@
 /* OC Payroll Manager offline cache (app files only — payroll data is stored encrypted in IndexedDB, never in this cache). Bump VERSION on every release. */
-const VERSION = 'ocp-2026.12.04-2';
+const VERSION = 'ocp-2026.12.04-3';
 const CORE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', '../icons/logo-white.png',
   '../fonts/barlow-latin-400-normal.woff2', '../fonts/barlow-latin-500-normal.woff2', '../fonts/barlow-latin-600-normal.woff2', '../fonts/barlow-semi-condensed-latin-600-normal.woff2', '../fonts/barlow-semi-condensed-latin-700-normal.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

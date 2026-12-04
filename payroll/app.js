@@ -2,7 +2,7 @@
    Data lives in the PRIVATE repo (default rekkjackson/oc-office-data), written by the scheduled payroll task.
    On this device everything (token included) is stored encrypted with a key derived from the PIN. Nothing here is sent anywhere but api.github.com. */
 'use strict';
-const APP_VERSION = '2026.12.04-2';
+const APP_VERSION = '2026.12.04-3';
 const DEFAULT_REPO = 'rekkjackson/oc-office-data';
 const LOCK_AFTER_MS = 5 * 60 * 1000, SYNC_EVERY_MS = 15 * 60 * 1000, KDF_ITER = 250000;
 
@@ -47,7 +47,9 @@ async function gh(path, opts = {}, repo = S.repo, token = S.token) {
   const r = await fetch('https://api.github.com/repos/' + repo + path, Object.assign({ cache: 'no-store' }, opts, {
     headers: Object.assign({ Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opts.headers || {})
   }));
-  if (r.status === 401) throw new Error('Token rejected — replace it in Settings');
+  const te = r.headers.get('github-authentication-token-expiration');
+  if (te && S && token === S.token) { const d = new Date(te.replace(' UTC', 'Z').replace(' ', 'T')); if (!isNaN(d)) S.tokenExpires = d.toISOString().slice(0, 10); }
+  if (r.status === 401) throw new Error('Token rejected or expired — make a new one and use Settings → Replace token');
   if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub rate limit — try again in a few minutes');
   return r;
 }
@@ -119,8 +121,9 @@ function showSetup(msg) {
     <form id="setup" style="text-align:left">
       <label class="f" for="repo">Private repo</label><input class="f" id="repo" value="${esc(DEFAULT_REPO)}" autocomplete="off" spellcheck="false">
       <label class="f" for="tok">GitHub token (Contents read/write on that repo only)</label><input class="f" id="tok" type="password" autocomplete="off" spellcheck="false">
-      <label class="f" for="p1">Choose a PIN (4–8 digits)</label><input class="f pin" id="p1" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="new-password">
-      <label class="f" for="p2">PIN again</label><input class="f pin" id="p2" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="new-password">
+      <label class="f" for="exp">Token expires on (GitHub shows this when you make it)</label><input class="f" id="exp" type="date">
+      <label class="f" for="p1">Choose a PIN (6–8 digits)</label><input class="f pin" id="p1" type="password" inputmode="numeric" pattern="[0-9]{6,8}" autocomplete="new-password">
+      <label class="f" for="p2">PIN again</label><input class="f pin" id="p2" type="password" inputmode="numeric" pattern="[0-9]{6,8}" autocomplete="new-password">
       <div class="err" id="err">${esc(msg || '')}</div>
       <button class="btn pri" style="width:100%;margin-top:6px">Connect</button>
     </form>
@@ -130,7 +133,7 @@ function showSetup(msg) {
     const repo = $('#repo').value.trim().replace(/^https:\/\/github.com\//, '').replace(/\/$/, ''), token = $('#tok').value.trim(), p1 = $('#p1').value, p2 = $('#p2').value, err = $('#err');
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return err.textContent = 'Repo should look like owner/name';
     if (!token) return err.textContent = 'Paste the token';
-    if (!/^\d{4,8}$/.test(p1)) return err.textContent = 'PIN must be 4–8 digits';
+    if (!/^\d{6,8}$/.test(p1)) return err.textContent = 'PIN must be 6–8 digits';
     if (p1 !== p2) return err.textContent = 'PINs don’t match';
     err.textContent = 'Checking…';
     try {
@@ -142,7 +145,7 @@ function showSetup(msg) {
       if (info.permissions && !info.permissions.push) err.textContent = 'Note: token is read-only — “Entered/Paid” ticks will stay on this device.';
     } catch (x) { return err.textContent = x.message || 'Could not reach GitHub — are you online?'; }
     SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await deriveKey(p1, SALT);
-    S = { repo, token, statements: {}, csv: {}, marks: {}, created: new Date().toISOString() };
+    S = { repo, token, tokenExpires: $('#exp').value || null, statements: {}, csv: {}, marks: {}, created: new Date().toISOString() };
     await save(); startApp();
   };
 }
@@ -158,13 +161,38 @@ function showLock() {
     const err = $('#err');
     if (Date.now() < lockUntil) return err.textContent = 'Too many tries — wait ' + Math.ceil((lockUntil - Date.now()) / 1000) + ' s';
     err.textContent = 'Unlocking…';
-    try { await unlock($('#pin').value); fails = 0; startApp(); }
+    const entered = $('#pin').value;
+    try { await unlock(entered); fails = 0; if (entered.length < 6) return showPinUpgrade(); startApp(); }
     catch { fails++; $('#pin').value = ''; if (fails >= 5) { lockUntil = Date.now() + 30000 * (fails - 4); err.textContent = 'Wrong PIN — locked for ' + 30 * (fails - 4) + ' s'; } else err.textContent = 'Wrong PIN'; }
   };
   $('#forgot').onclick = async () => {
     if (!confirm('Erase everything saved on this device? Your payroll data stays safe in GitHub; you will reconnect with your token and a new PIN.')) return;
     await kvSet('vault', undefined); showSetup('Erased. Reconnect with your token.');
   };
+}
+
+function showPinUpgrade() {
+  shell(false);
+  $('#main').innerHTML = `<div class="lock"><img src="icons/icon-192.png" alt=""><h1>Choose a longer PIN</h1>
+    <p class="lede">Payroll PINs are now 6–8 digits — a 4-digit PIN can be guessed if this device is lost.</p>
+    <form id="up"><input class="f pin" id="n1" type="password" inputmode="numeric" autocomplete="new-password" aria-label="New PIN" placeholder="new PIN">
+    <input class="f pin" id="n2" type="password" inputmode="numeric" autocomplete="new-password" aria-label="New PIN again" placeholder="again" style="margin-top:10px">
+    <div class="err" id="err"></div><button class="btn pri" style="width:100%">Save PIN</button></form></div>`;
+  $('#n1').focus();
+  $('#up').onsubmit = async e => {
+    e.preventDefault();
+    const a = $('#n1').value, b = $('#n2').value, err = $('#err');
+    if (!/^\d{6,8}$/.test(a)) return err.textContent = 'PIN must be 6–8 digits';
+    if (a !== b) return err.textContent = 'PINs don’t match';
+    SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await deriveKey(a, SALT); await save(); startApp(); toast('PIN updated');
+  };
+}
+function tokenBanner() {
+  if (!S.tokenExpires) return `<div class="call gry"><b>Token expiry date not set</b>Add it in Settings so the app can warn you before syncing stops.</div>`;
+  const days = Math.round((dObj(S.tokenExpires) - dObj(new Date().toLocaleDateString('en-CA'))) / 86400000);
+  if (days < 0) return `<div class="call red"><b>GitHub token expired ${fd(S.tokenExpires)}</b>The app can’t sync. Make a new token (Contents read/write on ${esc(S.repo)} only) and use Settings → Replace token.</div>`;
+  if (days <= 14) return `<div class="call amb"><b>GitHub token expires in ${days} day${days === 1 ? '' : 's'} (${fd(S.tokenExpires, 1)})</b>Make a new one before then and use Settings → Replace token. Payroll updates keep running either way — only this app’s sync stops.</div>`;
+  return '';
 }
 
 /* ------------------------------------------------------------ app */
@@ -199,11 +227,11 @@ function statusLine() {
 
 function viewPeriod() {
   const r = S.current;
-  if (!r) return `<h1>This period</h1>${statusLine()}<div class="empty">No data yet. ${S.lastSync ? 'The first daily update hasn’t run.' : 'Tap sync at the top right.'}</div>`;
+  if (!r) return `<h1>This period</h1>${tokenBanner()}${statusLine()}<div class="empty">No data yet. ${S.lastSync ? 'The first daily update hasn’t run.' : 'Tap sync at the top right.'}</div>`;
   const daysToPay = Math.round((dObj(r.period.payday) - dObj(new Date().toLocaleDateString('en-CA'))) / 86400000);
   return `<h1>This period ${r.period.final ? '<span class="badge live">COMPLETE</span>' : '<span class="badge part">IN PROGRESS</span>'} ${modeBadge(r)}</h1>
     <p class="lede">${range(r.period.start, r.period.end)} · counted through ${fd(r.period.through, 1)} · payday ${fd(r.period.payday, 1)}${daysToPay >= 0 ? ' (' + daysToPay + ' d)' : ''}</p>
-    ${statusLine()}${body(r, false)}`;
+    ${tokenBanner()}${statusLine()}${body(r, false)}`;
 }
 function viewStatements() {
   const list = ((S.index && S.index.statements) || []);
@@ -299,10 +327,10 @@ function viewPeople() {
 function viewSettings() {
   const tasks = (S.status && S.status.tasks) || {};
   return `<h1>Settings</h1>
-    <h2>Automation</h2>${Object.keys(tasks).length ? '<div class="tw"><table><thead><tr><th>Task</th><th>Last run</th><th>Result</th><th>Mode</th><th>Engine</th></tr></thead><tbody>' +
-      Object.entries(tasks).map(([k, t]) => `<tr><td>${esc(k)}</td><td>${ago(t.at)}</td><td class="${t.result === 'OK' ? 'win' : ''}" style="${t.result === 'OK' ? '' : 'color:var(--red)'}">${esc(t.result)}</td><td>${esc(t.mode || '')}</td><td>${esc(t.engine || '')}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">No automatic runs recorded yet.</div>'}
-    <h2>This device</h2><div class="card">
-      <p>Repo <b>${esc(S.repo)}</b> · last sync ${ago(S.lastSync)}${S.lastError ? ' · <span style="color:var(--red)">' + esc(S.lastError) + '</span>' : ''}</p>
+    <h2>Automation</h2>${Object.keys(tasks).length ? '<div class="tw"><table><thead><tr><th>Task</th><th>Last run</th><th>Result</th><th>Data check</th><th>Mode</th><th>Engine</th></tr></thead><tbody>' +
+      Object.entries(tasks).map(([k, t]) => `<tr><td>${esc(k)}</td><td>${ago(t.at)}</td><td class="${t.result === 'OK' ? 'win' : ''}" style="${t.result === 'OK' ? '' : 'color:var(--red)'}">${esc(t.result)}</td><td>${t.dataCheck ? (t.dataCheck.checked ? '✓ ' : '') + t.dataCheck.entries + ' entries · ' + h(t.dataCheck.entrySeconds / 3600) + ' h' : '—'}</td><td>${esc(t.mode || '')}</td><td>${esc(t.engine || '')}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">No automatic runs recorded yet.</div>'}
+    <h2>This device</h2>${tokenBanner()}<div class="card">
+      <p>Repo <b>${esc(S.repo)}</b> · token expires <b>${S.tokenExpires ? fd(S.tokenExpires, 1) + ', ' + S.tokenExpires.slice(0, 4) : 'not set'}</b> · last sync ${ago(S.lastSync)}${S.lastError ? ' · <span style="color:var(--red)">' + esc(S.lastError) + '</span>' : ''}</p>
       <p class="dim">Data and token are encrypted on this device with your PIN. Locks after 5 minutes away. App ${APP_VERSION}.</p>
       <div class="row" style="margin-top:12px"><button class="btn pri" data-sync>Sync now</button><button class="btn" data-lock>Lock now</button><button class="btn" data-token>Replace token</button><button class="btn" data-pin>Change PIN</button><span class="sp"></span><button class="btn warn" data-erase>Erase this device</button></div></div>`;
 }
@@ -318,9 +346,11 @@ function bind() {
   m.querySelectorAll('[data-mark]').forEach(c => c.onchange = () => setMark(sel, c.dataset.mark, c.checked));
   if (q('[data-sync]')) q('[data-sync]').onclick = () => sync(false);
   if (q('[data-lock]')) q('[data-lock]').onclick = lock;
-  if (q('[data-token]')) q('[data-token]').onclick = async () => { const t = prompt('Paste the new GitHub token'); if (!t) return; S.token = t.trim(); await save(); sync(false); };
+  if (q('[data-token]')) q('[data-token]').onclick = async () => { const t = prompt('Paste the new GitHub token'); if (!t) return;
+    const ex = prompt('Its expiry date (YYYY-MM-DD) — GitHub shows it on the token page', S.tokenExpires || '');
+    S.token = t.trim(); if (ex && /^\d{4}-\d{2}-\d{2}$/.test(ex.trim())) S.tokenExpires = ex.trim(); await save(); sync(false); };
   if (q('[data-pin]')) q('[data-pin]').onclick = async () => {
-    const p1 = prompt('New PIN (4–8 digits)'); if (!p1) return; if (!/^\d{4,8}$/.test(p1)) return toast('PIN must be 4–8 digits');
+    const p1 = prompt('New PIN (6–8 digits)'); if (!p1) return; if (!/^\d{6,8}$/.test(p1)) return toast('PIN must be 6–8 digits');
     if (prompt('New PIN again') !== p1) return toast('PINs don’t match');
     SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await deriveKey(p1, SALT); await save(); toast('PIN changed');
   };
