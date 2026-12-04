@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-ENGINE_VERSION = "2026.12.04-2"
+ENGINE_VERSION = "2026.12.04-3"
 D = Decimal
 CENT = D("0.01")
 TENTH = D("0.1")
@@ -338,7 +338,11 @@ def statement(snap: dict, cfg: dict, period_end: str | None = None, to_date: str
                                     "hourlyGross": str(money(gross)), "topUp": str(money(p["topUp"])), "otPremiumOnTopUp": str(money(otp)),
                                     "statHolidays": [{**s, "averageDayPay": str(s["averageDayPay"]), "premiumIfWorked": str(s["premiumIfWorked"]), "hoursWorkedOnStat": str(s["hoursWorkedOnStat"])} for s in stats],
                                     "statPay": str(money(stat_total)), "vacationPay4pct": str(money(vac)),
-                                    "totalGross": str(money(gross + p["topUp"] + otp + stat_total + vac))}})
+                                    "totalGross": str(money(gross + p["topUp"] + otp + stat_total + vac)),
+                                    # what to type into QuickBooks: hours at the employee's rate, stat pay, one bonus amount.
+                                    # QuickBooks adds the 4% vacation itself (the Bonus pay type must count toward vacation).
+                                    "enter": {"regularHours": str(hrs(reg)), "overtimeHours": str(hrs(o15)), "doubleTimeHours": str(hrs(o2)),
+                                              "statPay": str(money(stat_total)), "bonus": str(money(p["topUp"]) + money(otp))}}})
         people.append(row)
     pm = [{"eventId": j["eventId"], "title": j["title"], "customer": j["customer"], "budget": j["budget"],
            "bonus": str(money(d(j["budget"]) * cx.pm_rate))}
@@ -400,14 +404,17 @@ def tv(snap: dict, cfg: dict, today: str) -> dict:
 
 
 def to_csv(result: dict, out):
+    """QuickBooks entry sheet: hours, stat pay and one bonus amount per person. Vacation is NOT a column — QuickBooks adds 4%."""
     w = csv.writer(out)
-    w.writerow(["Period", "Person", "Regular h", "OT 1.5x h", "OT 2x h", "Hourly gross", "P4P top-up (bonus)", "OT premium on top-up", "Stat pay", "Vacation 4%", "Total gross"])
+    w.writerow(["Period", "Person", "Regular hours", "Overtime hours (1.5x)", "Double-time hours (2x)", "Stat holiday pay $", "Bonus $ (P4P top-up + OT premium)",
+                "Check: hourly gross $", "Check: est. vacation 4% $ (QuickBooks adds)", "Check: est. total gross $"])
     per = result["period"]["start"] + " to " + result["period"]["end"]
     for p in result["people"]:
         q = p.get("payroll")
         if not q:
             continue
-        w.writerow([per, p["name"], q["regularHours"], q["ot15Hours"], q["ot2Hours"], q["hourlyGross"], q["topUp"], q["otPremiumOnTopUp"], q["statPay"], q["vacationPay4pct"], q["totalGross"]])
+        e = q["enter"]
+        w.writerow([per, p["name"], e["regularHours"], e["overtimeHours"], e["doubleTimeHours"], e["statPay"], e["bonus"], q["hourlyGross"], q["vacationPay4pct"], q["totalGross"]])
 
 
 def main(argv=None):

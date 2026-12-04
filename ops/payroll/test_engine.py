@@ -273,7 +273,12 @@ class TestTV(unittest.TestCase):
         import io
         r = engine.statement(doc_example(40).json(), CFG, "2026-12-16")
         buf = io.StringIO(); engine.to_csv(r, buf)
-        self.assertIn("Alex", buf.getvalue()); self.assertIn("265.78", buf.getvalue())
+        rows = list(__import__("csv").reader(io.StringIO(buf.getvalue())))
+        self.assertNotIn("Vacation", rows[0][6]); self.assertTrue(all("vacation" not in h.lower() or h.startswith("Check") for h in rows[0]))
+        alex = next(x for x in rows if x[1] == "Alex")
+        # Alex: 52 reg, 2 OT, 0 DT, no stat, bonus = 265.78 top-up + 4.92 OT premium
+        self.assertEqual(alex[2:7], ["52.00", "2.00", "0.00", "0.00", "270.70"])
+        self.assertEqual(alex[9], "1883.13")
 
 
 if __name__ == "__main__":

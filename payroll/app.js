@@ -2,7 +2,7 @@
    Data lives in the PRIVATE repo (default rekkjackson/oc-office-data), written by the scheduled payroll task.
    On this device everything (token included) is stored encrypted with a key derived from the PIN. Nothing here is sent anywhere but api.github.com. */
 'use strict';
-const APP_VERSION = '2026.12.04-1';
+const APP_VERSION = '2026.12.04-2';
 const DEFAULT_REPO = 'rekkjackson/oc-office-data';
 const LOCK_AFTER_MS = 5 * 60 * 1000, SYNC_EVERY_MS = 15 * 60 * 1000, KDF_ITER = 250000;
 
@@ -235,7 +235,7 @@ function viewStatement(end) {
 function body(r, final) {
   const t = r.team, emps = employees(r);
   let o = `<div class="tiles">
-    <div class="tile"><small>${final ? 'Total gross pay' : 'Gross pay so far'}</small><b>${money0(sumP(r, 'totalGross'))}</b><span>incl. 4% vacation</span></div>
+    <div class="tile"><small>${final ? 'Total gross pay' : 'Gross pay so far'}</small><b>${money0(sumP(r, 'totalGross'))}</b><span>est. incl. 4% vacation (QuickBooks adds)</span></div>
     <div class="tile"><small>P4P top-ups</small><b>${money(t.totalTopUps)}</b><span>${emps.filter(p => num(p.topUp) > 0).length} of ${emps.length} crew</span></div>
     <div class="tile"><small>Team points</small><b>${num(t.points) >= 0 ? '+' : ''}${t.points} h</b><span>${h(t.budgetCompleted)} budget · ${h(t.hoursCompared)} worked</span></div>
     <div class="tile"><small>Team pool</small><b>${money0(t.pool)}</b><span>⅓ of labour revenue${t.capped ? ' · capped' : ''}</span></div></div>`;
@@ -246,12 +246,18 @@ function body(r, final) {
       <td>${p.owner ? '—' : money(p.topUp)}</td><td class="${p.winner === 'P4P' ? 'win' : 'dim'}">${p.winner}</td></tr>`).join('') + `</tbody></table></div>`;
   if (r.people.some(p => num(p.heldHours) || num(p.carriedInHours))) o += `<p class="dim" style="margin-top:6px">Held = hours on jobs still open (counted when they close). ` +
     r.people.filter(p => num(p.heldHours) || num(p.carriedInHours)).map(p => `${esc(p.name)}: ${h(p.heldHours)} h held, ${h(p.carriedInHours)} h carried in`).join(' · ') + '</p>';
-  o += `<h2>Payroll lines ${final ? '' : '<small class="dim" style="font:500 14px var(--body)">so far</small>'}</h2><div class="tw"><table><thead><tr><th>Person</th><th>Regular h</th><th>OT 1.5×</th><th>OT 2×</th><th>Hourly gross</th><th>Top-up</th><th>OT prem.</th><th>Stat</th><th>Vacation 4%</th><th>Total gross</th></tr></thead><tbody>` +
-    emps.map(p => { const q = p.payroll; return `<tr><td>${esc(p.name)}</td><td>${h(q.regularHours)}</td><td>${h(q.ot15Hours)}</td><td>${h(q.ot2Hours)}</td><td>${money(q.hourlyGross)}</td><td>${money(q.topUp)}</td><td>${money(q.otPremiumOnTopUp)}</td><td>${money(q.statPay)}</td><td>${money(q.vacationPay4pct)}</td><td><b>${money(q.totalGross)}</b></td></tr>`; }).join('') +
-    `<tr class="tot"><td>Total</td><td>${h(sumP(r, 'regularHours'))}</td><td>${h(sumP(r, 'ot15Hours'))}</td><td>${h(sumP(r, 'ot2Hours'))}</td><td>${money(sumP(r, 'hourlyGross'))}</td><td>${money(sumP(r, 'topUp'))}</td><td>${money(sumP(r, 'otPremiumOnTopUp'))}</td><td>${money(sumP(r, 'statPay'))}</td><td>${money(sumP(r, 'vacationPay4pct'))}</td><td>${money(sumP(r, 'totalGross'))}</td></tr></tbody></table></div>`;
+  const en = (p, k) => num((p.payroll.enter || {})[k] ?? ({ regularHours: p.payroll.regularHours, overtimeHours: p.payroll.ot15Hours, doubleTimeHours: p.payroll.ot2Hours, statPay: p.payroll.statPay, bonus: num(p.payroll.topUp) + num(p.payroll.otPremiumOnTopUp) })[k]);
+  const sumE = k => emps.reduce((a, p) => a + en(p, k), 0);
+  o += `<h2>Enter in QuickBooks ${final ? '' : '<small class="dim" style="font:500 14px var(--body)">so far</small>'}</h2><div class="tw"><table><thead><tr><th>Person</th><th>Regular h</th><th>Overtime h (1.5×)</th><th>Double-time h (2×)</th><th>Stat holiday $</th><th>Bonus $</th></tr></thead><tbody>` +
+    emps.map(p => `<tr><td>${esc(p.name)}</td><td><b>${h(en(p, 'regularHours'))}</b></td><td><b>${h(en(p, 'overtimeHours'))}</b></td><td><b>${h(en(p, 'doubleTimeHours'))}</b></td><td><b>${money(en(p, 'statPay'))}</b></td><td><b>${money(en(p, 'bonus'))}</b>${en(p, 'bonus') ? '<br><small class="dim">top-up ' + money(p.payroll.topUp) + ' + OT prem. ' + money(p.payroll.otPremiumOnTopUp) + '</small>' : ''}</td></tr>`).join('') +
+    `<tr class="tot"><td>Total</td><td>${h(sumE('regularHours'))}</td><td>${h(sumE('overtimeHours'))}</td><td>${h(sumE('doubleTimeHours'))}</td><td>${money(sumE('statPay'))}</td><td>${money(sumE('bonus'))}</td></tr></tbody></table></div>
+    <p class="dim" style="margin-top:6px">Vacation isn’t entered — QuickBooks adds 4% on its own.</p>`;
+  o += `<h2>Cost check <small class="dim" style="font:500 14px var(--body)">compare with the QuickBooks paycheque preview</small></h2><div class="tw"><table><thead><tr><th>Person</th><th>Hourly gross</th><th>Bonus</th><th>Stat</th><th>Vacation 4% (QuickBooks)</th><th>Est. total gross</th></tr></thead><tbody>` +
+    emps.map(p => { const q = p.payroll; return `<tr><td>${esc(p.name)}</td><td>${money(q.hourlyGross)}</td><td>${money(en(p, 'bonus'))}</td><td>${money(q.statPay)}</td><td class="dim">${money(q.vacationPay4pct)}</td><td><b>${money(q.totalGross)}</b></td></tr>`; }).join('') +
+    `<tr class="tot"><td>Total</td><td>${money(sumP(r, 'hourlyGross'))}</td><td>${money(sumE('bonus'))}</td><td>${money(sumP(r, 'statPay'))}</td><td>${money(sumP(r, 'vacationPay4pct'))}</td><td>${money(sumP(r, 'totalGross'))}</td></tr></tbody></table></div>`;
   const stats = emps.flatMap(p => p.payroll.statHolidays.map(s => ({ name: p.name, ...s })));
   if (stats.length) o += `<div class="call gry"><b>Stat holidays</b><ul>` + stats.map(s => `<li>${esc(s.name)} · ${fd(s.date)}: ${s.eligible ? 'eligible — average day ' + money(s.averageDayPay) + (num(s.premiumIfWorked) ? ' + worked ' + h(s.hoursWorkedOnStat) + ' h at premium ' + money(s.premiumIfWorked) : '') : 'not eligible'} (${s.daysWorkedIn30} days worked in last 30)${(s.notes || []).length ? '<br><small>' + s.notes.map(esc).join('; ') + '</small>' : ''}</li>`).join('') + '</ul></div>';
-  o += `<div class="call amb"><b>How to enter it</b>Regular hourly runs as usual. Add each top-up and OT premium as separate bonus lines that count toward vacation pay. Confirm overtime-on-top-up and the owner share with your accountant before the first live payroll.</div>`;
+  o += `<div class="call amb"><b>How to enter it</b>Type the hours as usual, plus one Bonus amount per person (and stat pay if any). QuickBooks adds the 4% vacation — make sure your Bonus pay type counts toward vacation pay, because BC vacation pay applies to bonuses too. Confirm overtime-on-top-up and the owner share with your accountant before the first live payroll.</div>`;
   if (r.jobs.length) o += `<h2>Jobs</h2><div class="tw"><table><thead><tr><th>Job</th><th>Closed</th><th>Budget h</th><th>Labour rev.</th><th>Job timer h</th><th>Status</th></tr></thead><tbody>` +
     r.jobs.map(j => `<tr><td>${esc(j.title)}${j.customer ? ' <span class="dim">– ' + esc(j.customer) + '</span>' : ''}</td><td>${fd(j.closed)}</td><td>${h(j.budget)}</td><td>${money0(j.laborRevenue)}</td><td>${h(j.jobTimerHours)}</td><td class="${j.status === 'Credited' ? 'win' : 'dim'}">${esc(j.status)}</td></tr>`).join('') + '</tbody></table></div>';
   if ((r.pmBonus || []).length) o += `<h2>Project manager bonus <small class="dim" style="font:500 14px var(--body)">owner to allocate</small></h2><div class="tw"><table><thead><tr><th>Job</th><th>Budget h</th><th>Bonus</th></tr></thead><tbody>` +
@@ -281,8 +287,8 @@ function viewPeople() {
   }
   const preview = sts.some(r => r.mode !== 'LIVE');
   return `<h1>People</h1><p class="lede">${year} season · ${sts.length} final period${sts.length > 1 ? 's' : ''}${preview ? ' · includes PREVIEW periods (top-ups not actually paid)' : ''}</p>
-    <div class="tw"><table><thead><tr><th>Person</th><th>Hours</th><th>Hourly gross</th><th>Top-ups</th><th>OT prem.</th><th>Stat</th><th>Vacation</th><th>Total gross</th><th>Effective $/h</th><th>P4P won</th></tr></thead><tbody>` +
-    Object.values(acc).filter(a => !a.owner).map(a => `<tr><td>${esc(a.name)}</td><td>${h(a.hours)}</td><td>${money0(a.gross)}</td><td>${money0(a.topUp)}</td><td>${money0(a.otp)}</td><td>${money0(a.stat)}</td><td>${money0(a.vac)}</td><td><b>${money0(a.total)}</b></td><td>${a.hours ? money((a.total - a.vac) / a.hours) : '—'}</td><td>${a.wins} / ${a.periods}</td></tr>`).join('') +
+    <div class="tw"><table><thead><tr><th>Person</th><th>Hours</th><th>Hourly gross</th><th>Top-ups</th><th>OT prem.</th><th>Stat</th><th>Vacation (QB)</th><th>Total gross</th><th>Effective $/h</th><th>P4P won</th></tr></thead><tbody>` +
+    Object.values(acc).filter(a => !a.owner).map(a => `<tr><td>${esc(a.name)}</td><td>${h(a.hours)}</td><td>${money0(a.gross)}</td><td>${money0(a.topUp)}</td><td>${money0(a.otp)}</td><td>${money0(a.stat)}</td><td class="dim">${money0(a.vac)}</td><td><b>${money0(a.total)}</b></td><td>${a.hours ? money((a.total - a.vac) / a.hours) : '—'}</td><td>${a.wins} / ${a.periods}</td></tr>`).join('') +
     `</tbody></table></div>` + Object.values(acc).map(a => {
       const mx = Math.max(1, ...a.series.map(s => s.v));
       return `<div class="card" style="margin-top:12px"><b>${esc(a.name)}</b> <span class="dim">${a.owner ? 'owner share above hourly (notional, not payroll)' : 'top-up per period'}</span>
