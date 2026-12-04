@@ -959,9 +959,10 @@
    "V9R",
    "V9S",
    "V9T",
-   "V9V"
+   "V9V",
+   "V9X"
   ],
-  "projectName": "Nanaimo to Qualicum Beach",
+  "projectName": "Nanaimo and Cedar to Qualicum Beach",
   "season": {
    "label": "mid-March to the end of October",
    "visits": {
@@ -982,6 +983,9 @@
    ],
    "text": "Mowing, garden care visits, and a spring and fall cleanup, added in one tap. Same prices, one season agreement."
   },
-  "assessFreeLocal": true
+  "assessFreeLocal": true,
+  "projectCodes": [
+   "V0R 2H0"
+  ]
  }
 }

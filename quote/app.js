@@ -10,7 +10,7 @@ const T0 = Date.now();
 const OFFICE = 'office@outsideconcepts.ca', PHONE = '(778) 909-1136', TEL = '+17789091136';
 // postal code area (first three characters). Served = in our regular area; others we confirm.
 const AREAS = { V9P: ['Parksville, Nanoose Bay and Fairwinds', true], V9K: ['Qualicum Beach', true], V9T: ['North Nanaimo and Lantzville', true], V9V: ['North Nanaimo and Lantzville', true],
-  V9R: ['Nanaimo', true], V9S: ['Nanaimo', true], V9X: ['South Nanaimo and Cedar', false], V0R: ['Errington, Coombs, Lantzville and rural areas', false] };
+  V9R: ['Nanaimo', true], V9S: ['Nanaimo', true], V9X: ['South Nanaimo and Cedar', true], V0R: ['Errington, Coombs, Lantzville and rural areas', false] };
 const PC_RE = /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]) ?(\d[ABCEGHJ-NPRSTV-Z]\d)$/;
 const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 
@@ -27,7 +27,8 @@ const track = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 's
 const off = id => P.offerings.find(o => o.id === id);
 const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
 const pcNorm = v => { const m = String(v || '').toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m && PC_RE.test(m[1] + ' ' + m[2]) ? m[1] + ' ' + m[2] : ''; };
-const areaOf = pc => { const k = pc.slice(0, 3); return AREAS[k] ? { name: AREAS[k][0], served: AREAS[k][1] } : { name: '', served: false }; };
+const AREA_CODES = { 'V0R 2H0': ['Lantzville', true] };
+const areaOf = pc => { const x = AREA_CODES[pc] || AREAS[pc.slice(0, 3)]; return x ? { name: x[0], served: x[1] } : { name: '', served: false }; };
 const fee = () => money0(P.assessFee || 45);
 // instant prices only in the local area; elsewhere maintenance is priced after a quick check (photos or a visit)
 const LOCAL = () => (P.online && P.online.localFSA) || ['V9P'];
@@ -35,7 +36,7 @@ const LOCAL_NAME = () => (P.online && P.online.localName) || 'Parksville and Nan
 function mode() { const pc = pcNorm(S.pc); return !pc ? 'unknown' : LOCAL().includes(pc.slice(0, 3)) ? 'local' : 'far'; }
 const ON = () => P.online || {};
 // project area (Nanaimo to Qualicum Beach); unknown postal code = not decided yet
-const projOK = () => { const pc = pcNorm(S.pc); return !pc || (ON().projectFSA || []).includes(pc.slice(0, 3)); };
+const projOK = () => { const pc = pcNorm(S.pc); return !pc || (ON().projectFSA || []).includes(pc.slice(0, 3)) || (ON().projectCodes || []).includes(pc); };
 // site visit: free in the local area, $45 credited elsewhere
 const freeVisit = () => mode() === 'local' && ON().assessFreeLocal;
 const visitShort = () => freeVisit() ? 'Free site visit' : fee() + ' assessment, credited';
