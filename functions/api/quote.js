@@ -3,8 +3,13 @@
    and alerts the office. An unfinished quote where the visitor gave an email (kind "partial") is filed as
    leads/partial/<YYYY-MM>/<ref>.json (updated in place, at most a few times) for follow-up. Needs the secret GITHUB_TOKEN: fine-grained, Contents read/write on oc-leads ONLY (never a
    token that can reach payroll data). Optional QUOTE_REPO overrides the repo.
-   Guards: same-site Origin only, JSON only, 12 KB max, hidden honeypot field (flagged, not dropped), 4 s minimum fill time,
-   5 requests per 10 minutes per visitor (per Cloudflare location). No IP address is stored. */
+   Guards: same-site Origin only, JSON only, 32 KB max, hidden honeypot field (flagged, not dropped), 4 s minimum fill time,
+   8 quote requests and 6 unfinished-quote saves per 10 minutes per visitor (per Cloudflare location). No IP address is stored.
+   Prices are never taken on trust: every priced line is recomputed here from quote/prices.json with the same engine the
+   page uses (verifyPrices). The server figure is what gets filed; a difference is flagged for the office, the lead is still kept. */
+import OCE from '../../engine.js';
+import OCQ from '../../quote/quote.js';
+import PRICES from '../../quote/prices.json';
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const clean = (v, n = 300) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, n);
@@ -17,14 +22,15 @@ const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['p
     o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
   return o; };
 
-async function limited(request) {
-  // small per-visitor limit using the edge cache (no extra setup needed)
+async function limited(request, bucket = 'quote', max = 8) {
+  // small per-visitor limit using the edge cache (no extra setup needed); unfinished-quote saves have their own
+  // bucket so they can never use up a customer's real sends
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-  const key = new Request('https://rate.limit/quote/' + encodeURIComponent(ip));
+  const key = new Request('https://rate.limit/' + bucket + '/' + encodeURIComponent(ip));
   const cache = caches.default, hit = await cache.match(key);
   const n = hit ? (+(await hit.text()) || 0) + 1 : 1;
   await cache.put(key, new Response(String(n), { headers: { 'cache-control': 'max-age=600' } }));
-  return n > 5;
+  return n > max;
 }
 
 export async function onRequestPost({ request, env }) {
@@ -34,10 +40,13 @@ export async function onRequestPost({ request, env }) {
   let sameSite = false; try { sameSite = !!origin && new URL(origin).host === new URL(request.url).host; } catch { sameSite = false; }
   if (!sameSite) return json({ ok: false, error: 'forbidden' }, 403);
   if (!/^application\/json/i.test(request.headers.get('content-type') || '')) return json({ ok: false, error: 'bad request' }, 415);
-  if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
+  if (+(request.headers.get('content-length') || 0) > MAX * 4) return json({ ok: false, error: 'too large' }, 413);
   const raw = await request.text();
   if (raw.length > MAX) return json({ ok: false, error: 'too large' }, 413);
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
+  if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
+  const partial = q.kind === 'partial';
+  if (typeof caches !== 'undefined' && await limited(request, partial ? 'partial' : 'quote', partial ? 6 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
   const hp = !!q.botcheck;
@@ -46,7 +55,7 @@ export async function onRequestPost({ request, env }) {
   const postal = v => { const m = clean(v, 10).toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m ? m[1] + ' ' + m[2] : ''; };
   const track = Object.fromEntries(Object.entries(q.track || {}).slice(0, 8).map(([k, v]) => [clean(k, 30), clean(v, 80)]));
   const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
-  if (q.kind === 'partial') {
+  if (partial) {
     const email = clean(q.email, 160);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return json({ ok: false, error: 'missing email' }, 400);
     const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: q.wantsCopy === true, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
@@ -85,9 +94,58 @@ export async function onRequestPost({ request, env }) {
     country: (request.cf && request.cf.country) || '',
   };
   if (!rec.contact.name || !(rec.contact.phone || rec.contact.email)) return json({ ok: false, error: 'missing contact' }, 400);
+  // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
+  try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+  if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
+  rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   const ok = await put(env, repo, `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Instant quote ${rec.ref} — ${rec.contact.name}`, rec, false);
   if (ok !== true) return json({ ok: false, error: 'store failed ' + ok }, 502);
   return json({ ok: true, ref: rec.ref });
+}
+
+// Recompute every priced line from the published price list and compare with what the page sent.
+// Files the server's figures (price, hours per Homeworks item, first-cut extra, totals incl. GST) and sets rec.priceCheck:
+// "ok", "MISMATCH: …" (page and server disagree: tampered page, stale price list or a bug) or "unverified: …".
+const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
+const TIER_CODE = Object.fromEntries(Object.entries(OCQ.TIER_NAME).map(([k, v]) => [v, k]));
+const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+export function verifyPrices(q, rec, P = PRICES) {
+  const raw = Array.isArray(q.lines) ? q.lines.slice(0, 30) : [];
+  const on = P.online || {}, fsa = rec.contact.postal.slice(0, 3);
+  const local = !!fsa && (on.localFSA || ['V9P']).includes(fsa);
+  const issues = [];
+  if (rec.local !== local) issues.push('page said ' + (rec.local ? 'local' : 'not local') + ' for ' + (rec.contact.postal || 'no postal code'));
+  rec.local = local; rec.freeVisit = local && !!on.assessFreeLocal;
+  if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
+  if (!q.f || typeof q.f !== 'object') { rec.priceCheck = 'unverified: sent from an older copy of the page'; return rec; }
+  const E = OCE.Engine(P), f = {};
+  for (const k of Object.keys(P.factors || {})) if (typeof q.f[k] === 'string' && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k])) f[k] = q.f[k];
+  if (clean(q.priceList, 20) !== P.built) issues.push('page used price list ' + (clean(q.priceList, 20) || '?') + ', current is ' + P.built);
+  const lines = [];
+  raw.forEach((l, i) => {
+    const out = rec.lines[i]; l = l || {};
+    if (out.kind !== 'priced' && out.kind !== 'quickCheck') return;
+    const o = P.offerings.find(x => x.id === out.id);
+    if (!o || o.book) { issues.push(out.id + ': not a service priced online'); out.price = null; out.parts = []; return; }
+    if (out.kind === 'priced' && !local) issues.push(o.id + ': instant price outside the local area');
+    const t = o.fam ? (o.tiers[l.t] ? l.t : TIER_CODE[out.tier]) : 'X';
+    if (o.fam && !o.tiers[t]) { issues.push(o.id + ': unknown level'); out.price = null; out.parts = []; return; }
+    const qty = Math.round(+l.q);
+    if (!(qty >= 1 && qty <= (LIMIT[o.m] || 100000))) { issues.push(o.id + ': size out of range'); out.price = null; out.parts = []; return; }
+    const first = l.first === true || (l.first == null && +l.firstCutExtra > 0);
+    const s = OCQ.line(E, o, t, qty, f, { first, freq: out.freq === '2w' ? '2w' : '1w', times: out.times });
+    const price = s.unit != null ? s.unit : s.sell, extra = s.first && s.firstSell ? r2(s.firstSell - s.sell) : null;
+    if (out.price == null || Math.abs(out.price - price) > 0.01) { issues.push(o.id + ': page ' + (out.price == null ? 'sent no price' : '$' + out.price.toFixed(2)) + ', price list $' + price.toFixed(2)); out.pagePrice = out.price; }
+    if (Math.abs((out.firstCutExtra || 0) - (extra || 0)) > 0.01) issues.push(o.id + ': first-cut extra differs');
+    Object.assign(out, { q: qty, tier: OCQ.TIER_NAME[t] || '', price, firstCutExtra: extra, parts: s.parts });
+    if (out.kind === 'quickCheck') s.check = true;
+    lines.push(s);
+  });
+  const T = OCQ.totals(P, lines);
+  // totals incl. GST as the customer saw them (only instant-priced lines count)
+  rec.totals = { perVisit: T.visit.total || null, firstVisit: T.visit.firstExtra ? T.visit.firstTotal : null, oneTime: T.once.total || null, minimumTopUp: T.once.minTop || null };
+  rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ').slice(0, 600) : 'ok';
+  return rec;
 }
 
 // write one file to the leads repo; upsert replaces an existing file (needs its sha)
@@ -103,9 +161,9 @@ async function put(env, repo, path, message, rec, upsert) {
 }
 // GET /api/quote = health check, safe to be public: ready or not, and with ?check=1 what is wrong (no token details)
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-05a', ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-05b', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
-    if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
+    if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
     const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { Authorization: 'Bearer ' + String(env.GITHUB_TOKEN).trim(), Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' } });
     const j = await r.json().catch(() => ({}));

@@ -32,10 +32,10 @@ h3{font:600 15px var(--body);color:var(--mut);margin:16px 0 8px;text-transform:u
 .chip[aria-pressed=true]{background:var(--fir2);border-color:var(--fir2);color:#fff}
 .card{background:#fff;border-radius:var(--r);box-shadow:var(--sh);padding:16px;margin-bottom:12px}
 .card .hd{display:flex;align-items:flex-start;gap:10px}.card .hd b{font:700 19px var(--head);flex:1}
-.card .x{border:0;background:none;color:var(--mut);font-size:22px;line-height:1;padding:4px 8px}
+.card .x{border:0;background:none;color:var(--mut);font-size:22px;line-height:1;min-width:44px;min-height:44px;margin:-8px -10px 0 0;border-radius:10px}
 .card .lead{color:var(--mut);margin:2px 0 10px}
 .price{font:700 22px var(--head);white-space:nowrap;text-align:right}.price small{display:block;font:500 13px var(--body);color:var(--mut)}
-label.l{display:block;font-weight:600;margin:12px 0 6px}
+.l{display:block;font-weight:600;margin:12px 0 6px}
 .presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .presets button{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;min-height:44px}
 .presets button[aria-pressed=true]{border-color:var(--fir2);background:var(--moss);font-weight:600}
@@ -90,3 +90,6 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 #ts.on{left:0;right:0;top:0;bottom:0;width:auto;display:flex;align-items:center;justify-content:center;background:rgba(10,30,10,.45);z-index:60}
 #ts .tsin{background:#fff;border-radius:14px;padding:18px 18px 14px;max-width:340px;box-shadow:0 10px 40px rgba(0,0,0,.25);text-align:center}
 #ts .tsin p{font-size:14px;margin:6px 0 10px;color:var(--mut)}
+.tier em small{font:500 13px var(--body);color:var(--mut)}
+.tier .dl{display:block;font-style:normal;font-size:13px;color:var(--mut);margin-top:2px}.tier .dl.on{color:var(--fir2);font-weight:600}
+[aria-invalid=true]{border-color:#b42318!important}

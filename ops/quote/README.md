@@ -34,7 +34,12 @@ Cloudflare Pages project connected to this repo (no build command, no output dir
 - `POST /api/quote` (`functions/api/quote.js`) — files each request in the PRIVATE repo rekkjackson/oc-leads as `leads/quotes/<YYYY-MM>/<ref>.json`,
   and unfinished quotes with an email as `leads/partial/<YYYY-MM>/<ref>.json` (same ref if they later send it).
   Secret `GITHUB_TOKEN`: fine-grained, Contents read/write on oc-leads ONLY (keeps the public-facing function away from payroll data).
-  Guards: same-site Origin, JSON only, 12 KB max, honeypot, 4 s minimum, 5 per 10 min per visitor, no IP stored.
+  Guards: same-site Origin, JSON only, 32 KB max, honeypot, 4 s minimum, 8 sends and 6 unfinished-quote saves per 10 min per visitor, no IP stored.
+  Price check: the function recomputes every priced line from `quote/prices.json` with the page's own engine and files ITS figures
+  (`lines[].price`, `parts`, `totals` incl. GST). `priceCheck` is `ok`, `MISMATCH: …` (subject gets `[CHECK PRICE]`, text says do not
+  confirm yet) or `unverified: …`. A lead is never dropped over it. The same reference sent twice is filed once.
+  Test before deploying a change to the function or the price logic:
+  `npx esbuild functions/api/quote.js --bundle --format=esm --outfile=/tmp/filer.mjs && node ops/quote/test_filer.mjs /tmp/filer.mjs`
 - `_headers` — strict Content-Security-Policy and other headers for /quote/* and /api/*.
 - `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`.
 On GitHub Pages there is no function, so the page falls back to the customer's email app. If the function fails, same fallback.
