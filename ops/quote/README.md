@@ -58,3 +58,14 @@ office copy. Dec 2026: seasonal cleanup and leaf & debris cleanup include haulin
 Proof strip: `online.proof` = Google rating and review count (with the date checked, `asOf`; update by hand when it moves),
 plus short facts the owner has confirmed ("Insured", "In business since 2020"). Review text is not copied onto the page.
 No season agreement on the page (owner decision, Dec 2026: keep it frictionless; season terms go on the official estimate if needed).
+
+Follow-up and drop-off (Dec 2026):
+- Unfinished quotes (`leads/partial`) now carry the same server-checked `lines`, `totals` and `priceCheck` as sent quotes, with service
+  names taken from the price list (nothing a visitor typed can appear in a service name).
+- `resume` on both record kinds is a link back to the same choices (`/quote/?r=…&f=…&src=followup`): service, level, size, frequency,
+  visits, first cut and the site answers. Nothing personal. The page remembers the postal code on the device, so the link opens
+  straight to prices on the same phone and asks only for the postal code on another one.
+- Anonymous visit steps go to `leads/visits/<YYYY-MM>/<id>.json` (postal -> service -> form -> sent; area, services, device size,
+  campaign tags; no name, email, address or postal code). Report: `node ops/quote/funnel.js <oc-leads checkout> [days]`.
+- Local visitors see projects folded into one row under the priced services; elsewhere the row starts open.
+- Wording: "billed per visit. Change or cancel any time with 14 days' notice." and "No payment now" under the send button (owner approved).

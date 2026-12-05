@@ -99,3 +99,14 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .proof.sm{justify-content:center;margin-top:12px}.proof.sm>*{box-shadow:none;background:var(--sky)}
 .inc{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--moss);color:var(--fir);font-weight:600;font-size:15px}
 @media print{.proof{display:none!important}}
+.proj{margin-top:18px;border-radius:var(--r);background:#fff;box-shadow:var(--sh)}
+.proj>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;min-height:44px;border-radius:var(--r)}
+.proj>summary::-webkit-details-marker{display:none}
+.proj>summary::after{content:"";flex:none;width:10px;height:10px;border-right:2px solid var(--fir2);border-bottom:2px solid var(--fir2);transform:rotate(45deg);margin-right:6px;transition:transform .15s}
+.proj[open]>summary::after{transform:rotate(-135deg)}
+.proj>summary:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
+.proj .pt b{display:block;font:700 19px var(--head)}.proj .pt small{display:block;color:var(--mut);font-size:14px;margin-top:2px}
+.proj[open]{background:none;box-shadow:none}.proj[open]>summary{background:#fff;box-shadow:var(--sh)}
+.nopay{text-align:center;margin:10px 0 0;font-size:15px;color:var(--ink)}
+.note.back{margin-top:12px}
+@media print{.proj>summary{display:none}}

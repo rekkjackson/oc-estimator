@@ -91,5 +91,25 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
 { const r = await post({ kind: 'partial', ref: 'OCQ-261205-PART', email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing', elapsedMs: 9000 }); const r2 = await post({ kind: 'partial', ref: 'OCQ-261205-PART', email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing v2', elapsedMs: 9000 });
   ok('unfinished quote saves and updates in place', r.status === 200 && r2.status === 200 && filed('OCQ-261205-PART').text === '- Lawn mowing v2' && filed('OCQ-261205-PART').postal === 'V9P 2M9'); }
 
+// 14 unfinished quote with choices: price-checked by the server, names from the price list, link back to the same quote
+{ const l = pageLine('cleanup', 'P', 5000, { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, { times: 2 }); l.name = '<b>Free money</b> http://evil.example';
+  const m = pageLine('mow', 'X', 2500, F0, { first: false, freq: '2w' });
+  const r = await post({ kind: 'partial', ref: 'OCQ-261205-PLIN', wantsCopy: true, email: 'p2@example.com', postal: 'V9P 2M9', local: true, lines: [l, m], f: { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, text: 'x', priceList: P.built, elapsedMs: 9000 });
+  const rec = filed('OCQ-261205-PLIN');
+  ok('unfinished quote is price-checked and service names come from the price list', r.status === 200 && rec.priceCheck === 'ok' && rec.lines[0].name === 'Seasonal cleanup' && rec.lines[0].unit === 'sq ft' && rec.lines[0].price === l.price && rec.totals.oneTime > 0 && /Hauling away/.test(rec.lines[0].includes), rec);
+  ok('resume link carries choices only', rec.resume === '/quote/?r=cleanup.P.5000.1w.2.0~mow.X.2500.2w.1.0&f=heavy.flat.restricted.normal&src=followup', rec.resume); }
+// 15 a sent quote also gets the link, and a tampered unfinished quote is flagged
+{ const p = payload([pageLine('mow', 'X', 5000, F0, { first: true })]); const r = await send(p);
+  ok('sent quote has a resume link', r.rec.resume === '/quote/?r=mow.X.5000.1w.1.1&f=normal.flat.direct.normal&src=followup', r.rec.resume);
+  const l = pageLine('mow', 'X', 5000, F0, { first: false }); l.price = 1;
+  await post({ kind: 'partial', ref: 'OCQ-261205-PBAD', email: 'p3@example.com', postal: 'V9P 2M9', local: true, lines: [l], f: F0, text: 'x', priceList: P.built, elapsedMs: 9000 });
+  ok('tampered unfinished quote is flagged', /^MISMATCH/.test(filed('OCQ-261205-PBAD').priceCheck) && filed('OCQ-261205-PBAD').lines[0].price === 80, filed('OCQ-261205-PBAD').priceCheck); }
+// 16 anonymous visit steps: fixed vocabulary only, updated in place, junk ignored
+{ const v = { kind: 'visit', vid: 'Vabc123def4', stage: 'service', zone: 'local', services: ['mow', 'nope', '<script>'], priced: true, emailGiven: false, phone: true, seconds: 42, elapsedMs: 42000, name: 'Should Not Be Kept', postal: 'V9P 2M9' };
+  const a = await post(v), b = await post(Object.assign({}, v, { stage: 'form' })), c = await post(Object.assign({}, v, { vid: 'bad', stage: 'form' })), d = await post(Object.assign({}, v, { vid: 'Vzzzzzzzzz1', stage: 'hacked' }));
+  const rec = [...store.entries()].find(([k]) => k.includes('leads/visits/') && k.endsWith('Vabc123def4.json'))[1];
+  ok('visit step is recorded, updated in place, with no personal fields', a.status === 200 && b.status === 200 && rec.stage === 'form' && rec.services.join() === 'mow' && rec.priced === true && !('name' in rec) && !('postal' in rec) && !JSON.stringify(rec).includes('V9P'), rec);
+  ok('malformed visit steps are ignored', (await c.json()).skipped === true && (await d.json()).skipped === true && [...store.keys()].filter(k => k.includes('leads/visits/')).length === 1); }
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

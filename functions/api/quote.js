@@ -5,6 +5,10 @@
    token that can reach payroll data). Optional QUOTE_REPO overrides the repo.
    Guards: same-site Origin only, JSON only, 32 KB max, hidden honeypot field (flagged, not dropped), 4 s minimum fill time,
    8 quote requests and 6 unfinished-quote saves per 10 minutes per visitor (per Cloudflare location). No IP address is stored.
+   Anonymous visit steps (kind "visit": how far a visitor got, which services, no name, email, address or postal code) go to
+   leads/visits/<YYYY-MM>/<id>.json so the office can see where people drop off (ops/quote/funnel.js). Capped per visitor and per hour;
+   a failed visit write never affects a quote.
+   Records carry `resume`: a link back to the same choices (services, sizes, site answers; nothing personal) for follow-up emails.
    Prices are never taken on trust: every priced line is recomputed here from quote/prices.json with the same engine the
    page uses (verifyPrices). The server figure is what gets filed; a difference is flagged for the office, the lead is still kept. */
 import OCE from '../../engine.js';
@@ -22,14 +26,36 @@ const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['p
     o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
   return o; };
 
-async function limited(request, bucket = 'quote', max = 8) {
+// service names, units and billing period are taken from the price list by id: nothing the visitor typed can end up in a
+// service name (these lines are later shown to the office and used in customer emails)
+function normalizeLines(lines, P = PRICES) {
+  return lines.map(l => { const o = P.offerings.find(x => x.id === l.id);
+    if (!o) return { id: '', kind: 'unknown', name: '', tier: '', q: null, unit: '', per: '' };
+    l.name = o.name; l.unit = (P.sizes[o.size] || {}).unit || ''; l.per = o.per || 'once';
+    l.tier = o.fam && TIER_CODE[l.tier] && o.tiers[TIER_CODE[l.tier]] ? l.tier : '';
+    if (o.includes && l.kind === 'priced') l.includes = o.includes;
+    return l; });
+}
+// link back to the same quote: service ids, level, size, frequency, visits, first cut, and the site answers. No personal data.
+export function resumeLink(q, rec, P = PRICES) {
+  const raw = Array.isArray(q.lines) ? q.lines : [], parts = [];
+  rec.lines.forEach((l, i) => { const o = P.offerings.find(x => x.id === l.id), r = raw[i] || {}; if (!o || !(l.q >= 1)) return;
+    const t = o.fam ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.fam && !o.tiers[t]) return;
+    parts.push([o.id, t, Math.round(l.q), l.freq === '2w' ? '2w' : '1w', l.times === 2 ? 2 : 1, r.first === false ? 0 : 1].join('.')); });
+  if (!parts.length) return '';
+  const f = ['condition', 'slope', 'access', 'ground'].map(k => q.f && typeof q.f[k] === 'string' && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k]) ? q.f[k] : '').join('.');
+  const link = '/quote/?r=' + parts.join('~') + (/[a-z]/.test(f) ? '&f=' + f : '') + '&src=followup';
+  return /^\/quote\/\?r=[A-Za-z0-9.~_-]+(&f=[a-z.]+)?&src=followup$/.test(link) && link.length < 900 ? link : '';
+}
+
+async function limited(request, bucket = 'quote', max = 8, all = false) {
   // small per-visitor limit using the edge cache (no extra setup needed); unfinished-quote saves have their own
   // bucket so they can never use up a customer's real sends
-  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const ip = all ? 'everyone' : request.headers.get('cf-connecting-ip') || 'unknown';
   const key = new Request('https://rate.limit/' + bucket + '/' + encodeURIComponent(ip));
   const cache = caches.default, hit = await cache.match(key);
   const n = hit ? (+(await hit.text()) || 0) + 1 : 1;
-  await cache.put(key, new Response(String(n), { headers: { 'cache-control': 'max-age=600' } }));
+  await cache.put(key, new Response(String(n), { headers: { 'cache-control': 'max-age=' + (all ? 3600 : 600) } }));
   return n > max;
 }
 
@@ -45,8 +71,8 @@ export async function onRequestPost({ request, env }) {
   if (raw.length > MAX) return json({ ok: false, error: 'too large' }, 413);
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
-  const partial = q.kind === 'partial';
-  if (typeof caches !== 'undefined' && await limited(request, partial ? 'partial' : 'quote', partial ? 6 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
+  const partial = q.kind === 'partial', visit = q.kind === 'visit';
+  if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : partial ? 'partial' : 'quote', partial || visit ? 6 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
   const hp = !!q.botcheck;
@@ -55,11 +81,30 @@ export async function onRequestPost({ request, env }) {
   const postal = v => { const m = clean(v, 10).toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m ? m[1] + ' ' + m[2] : ''; };
   const track = Object.fromEntries(Object.entries(q.track || {}).slice(0, 8).map(([k, v]) => [clean(k, 30), clean(v, 80)]));
   const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
+  if (visit) {
+    // anonymous step counter: fixed vocabulary only, nothing typed by the visitor is stored
+    const vid = /^V[a-z0-9]{10}$/.test(q.vid || '') ? q.vid : '';
+    const stage = ['postal', 'service', 'form', 'sent'].includes(q.stage) ? q.stage : '';
+    if (!vid || !stage || hp) return json({ ok: true, skipped: true });
+    if (typeof caches !== 'undefined' && await limited(request, 'visit-all', 60, true)) return json({ ok: true, skipped: true });
+    const now = new Date().toISOString();
+    const rec = { kind: 'visit', vid, at: now, stage, zone: ['local', 'far', 'outside'].includes(q.zone) ? q.zone : '',
+      services: (Array.isArray(q.services) ? q.services : []).slice(0, 12).map(x => clean(x, 20)).filter(id => PRICES.offerings.some(o => o.id === id)),
+      priced: q.priced === true, emailGiven: q.emailGiven === true, returning: q.returning === true, phone: q.phone === true, seconds: num(q.seconds, 86400), ref: /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : '', track, priceList: PRICES.built };
+    const ok = await put(env, repo, `leads/visits/${now.slice(0, 7)}/${vid}.json`, `Visit ${vid} ${stage}`, rec, true);
+    return json({ ok: ok === true });
+  }
   if (partial) {
     const email = clean(q.email, 160);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return json({ ok: false, error: 'missing email' }, 400);
     const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: q.wantsCopy === true, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
       total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
+    // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
+    if (Array.isArray(q.lines)) {
+      rec.local = q.local === true; rec.lines = normalizeLines(q.lines.slice(0, 30).map(cleanLine));
+      try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+      rec.resume = resumeLink(q, rec);
+    }
     const ok = await put(env, repo, `leads/partial/${rec.savedAt.slice(0, 7)}/${ref}.json`, `Unfinished quote ${ref}`, rec, true);
     return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
   }
@@ -83,7 +128,7 @@ export async function onRequestPost({ request, env }) {
     contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
     marketing: q.marketing === true,
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
-    lines: Array.isArray(q.lines) ? q.lines.slice(0, 30).map(cleanLine) : [],
+    lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine)) : [],
     quickCheck: Array.isArray(q.check) ? q.check.slice(0, 20).map(x => clean(x, 20)) : [],
     local: q.local === true,
     freeVisit: q.freeVisit === true,
@@ -97,6 +142,7 @@ export async function onRequestPost({ request, env }) {
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
   try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
+  rec.resume = resumeLink(q, rec);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   const ok = await put(env, repo, `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Instant quote ${rec.ref} — ${rec.contact.name}`, rec, false);
   if (ok !== true) return json({ ok: false, error: 'store failed ' + ok }, 502);
@@ -111,10 +157,11 @@ const TIER_CODE = Object.fromEntries(Object.entries(OCQ.TIER_NAME).map(([k, v]) 
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 export function verifyPrices(q, rec, P = PRICES) {
   const raw = Array.isArray(q.lines) ? q.lines.slice(0, 30) : [];
-  const on = P.online || {}, fsa = rec.contact.postal.slice(0, 3);
+  const pcode = rec.contact ? rec.contact.postal : rec.postal || '';
+  const on = P.online || {}, fsa = pcode.slice(0, 3);
   const local = !!fsa && (on.localFSA || ['V9P']).includes(fsa);
   const issues = [];
-  if (rec.local !== local) issues.push('page said ' + (rec.local ? 'local' : 'not local') + ' for ' + (rec.contact.postal || 'no postal code'));
+  if (rec.local !== local) issues.push('page said ' + (rec.local ? 'local' : 'not local') + ' for ' + (pcode || 'no postal code'));
   rec.local = local; rec.freeVisit = local && !!on.assessFreeLocal;
   if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
   if (!q.f || typeof q.f !== 'object') { rec.priceCheck = 'unverified: sent from an older copy of the page'; return rec; }
@@ -124,6 +171,7 @@ export function verifyPrices(q, rec, P = PRICES) {
   const lines = [];
   raw.forEach((l, i) => {
     const out = rec.lines[i]; l = l || {};
+    if (out.kind === 'unknown' && (l.kind === 'priced' || l.kind === 'quickCheck')) { issues.push('a service the price list does not have was dropped'); return; }
     if (out.kind !== 'priced' && out.kind !== 'quickCheck') return;
     const o = P.offerings.find(x => x.id === out.id);
     if (!o || o.book) { issues.push(out.id + ': not a service priced online'); out.price = null; out.parts = []; return; }
@@ -161,7 +209,7 @@ async function put(env, repo, path, message, rec, upsert) {
 }
 // GET /api/quote = health check, safe to be public: ready or not, and with ?check=1 what is wrong (no token details)
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-05b', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-05c', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
