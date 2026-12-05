@@ -3,7 +3,7 @@
    and alerts the office. An unfinished quote where the visitor gave an email (kind "partial") is filed as
    leads/partial/<YYYY-MM>/<ref>.json (updated in place, at most a few times) for follow-up. Needs the secret GITHUB_TOKEN: fine-grained, Contents read/write on oc-leads ONLY (never a
    token that can reach payroll data). Optional QUOTE_REPO overrides the repo.
-   Guards: same-site Origin only, JSON only, 12 KB max, hidden honeypot field, 4 s minimum fill time,
+   Guards: same-site Origin only, JSON only, 12 KB max, hidden honeypot field (flagged, not dropped), 4 s minimum fill time,
    5 requests per 10 minutes per visitor (per Cloudflare location). No IP address is stored. */
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -39,7 +39,8 @@ export async function onRequestPost({ request, env }) {
   if (raw.length > MAX) return json({ ok: false, error: 'too large' }, 413);
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
-  if (q.botcheck) return json({ ok: true, ref: 'OCQ-0' });
+  // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
+  const hp = !!q.botcheck;
   if (typeof q.elapsedMs === 'number' && q.elapsedMs < 4000) return json({ ok: false, error: 'too fast' }, 429);
   const ref = /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
   const postal = v => { const m = clean(v, 10).toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m ? m[1] + ' ' + m[2] : ''; };
@@ -48,7 +49,7 @@ export async function onRequestPost({ request, env }) {
   if (q.kind === 'partial') {
     const email = clean(q.email, 160);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return json({ ok: false, error: 'missing email' }, 400);
-    const rec = { kind: 'partial', ref, wantsCopy: q.wantsCopy === true, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
+    const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: q.wantsCopy === true, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
       total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
     const ok = await put(env, repo, `leads/partial/${rec.savedAt.slice(0, 7)}/${ref}.json`, `Unfinished quote ${ref}`, rec, true);
     return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
@@ -67,7 +68,7 @@ export async function onRequestPost({ request, env }) {
   }
   const c = q.contact || {};
   const rec = {
-    kind: 'quote', ref, botCheck,
+    kind: 'quote', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck,
     receivedAt: new Date().toISOString(),
     subject: clean(q.subject, 200),
     contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
@@ -102,7 +103,7 @@ async function put(env, repo, path, message, rec, upsert) {
 }
 // GET /api/quote = health check, safe to be public: ready or not, and with ?check=1 what is wrong (no token details)
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-04f', ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-05a', ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
