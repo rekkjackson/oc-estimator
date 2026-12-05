@@ -54,6 +54,13 @@ const freeVisit = () => mode() === 'local' && ON().assessFreeLocal;
 const visitShort = () => freeVisit() ? 'Free site visit' : fee() + ' assessment, credited';
 const visitLong = () => freeVisit() ? 'a free site visit' : `a ${fee()} assessment, credited to your project`;
 const springOn = () => ON().spring && new Date().toISOString().slice(0, 10) < ON().spring.until;
+function proof(cls) {
+  const pr = ON().proof; if (!pr) return '';
+  const g = pr.google, bits = [];
+  if (g && g.rating && g.count) bits.push(`<a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="st" aria-hidden="true">★</span> ${esc(g.rating)} on Google <span class="muted">(${esc(g.count)} reviews)</span></a>`);
+  (pr.items || []).forEach(t => bits.push(`<span>${esc(t)}</span>`));
+  return bits.length ? `<div class="proof${cls ? ' ' + cls : ''}">${bits.join('')}</div>` : '';
+}
 const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w': 32, '2w': 16 } };
 
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
@@ -110,7 +117,7 @@ function tile(o) {
 function renderInner() {
   const L = lines(), T = OCQ.totals(P, L);
   if (S.sent) { renderSent(T); return; }
-  let h = '';
+  let h = proof();
   // 1 — where (decides instant price vs quick check)
   const m = mode(), pcN = pcNorm(S.pc);
   if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
@@ -165,6 +172,7 @@ function renderInner() {
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div class="err" id="err" role="alert"></div>
     <button class="btn" style="width:100%;margin-top:6px">${cta}</button>
+    ${proof('sm')}
     <p class="help">By sending, you're asking us to contact you by phone, text or email about this request. We don't share or sell your details.</p>
     <p class="help" style="text-align:center;margin-top:10px">Prefer to talk? Call <a href="tel:${TEL}">${PHONE}</a></p>
   </form>`;
@@ -203,6 +211,7 @@ function priceCard(l) {
   const priceTxt = `${money(l.sell)}<small>${o.per === 'visit' ? 'per visit' : o.per === 'year' ? 'per year' : l.times === 2 ? '2 visits, plus GST' : 'plus GST'}</small>`;
   return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
+      ${o.includes ? `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>` : ''}
       ${sizeBlock(o, s, false)}
       ${o.fam ? `<span class="l">Choose a level</span><div class="tiers" role="group" aria-label="Level">${(() => { const cur = OCQ.line(E, o, s.tier, s.q, S.f).sell, each = l.times === 2 ? ' each visit' : '';
         return Object.keys(o.tiers).map(t => { const p = OCQ.line(E, o, t, s.q, S.f), d = Math.round((p.sell - cur) * 100) / 100;
@@ -242,7 +251,7 @@ function bookCard(l) {
 function summary(T) {
   let h = '<table class="sum">';
   const row = (a, b, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${a}</td><td>${b}</td></tr>`;
-  const desc = l => `${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.per === 'year' ? ' · yearly plan' : ''}${l.freq === '2w' ? ' · every 2 weeks' : l.freq === '1w' ? ' · weekly' : ''}${l.times === 2 ? ' · spring and fall, ' + money(l.unit) + ' each' : ''}</span>`;
+  const desc = l => `${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.o.includes ? ' · haul-away included' : ''}${l.per === 'year' ? ' · yearly plan' : ''}${l.freq === '2w' ? ' · every 2 weeks' : l.freq === '1w' ? ' · weekly' : ''}${l.times === 2 ? ' · spring and fall, ' + money(l.unit) + ' each' : ''}</span>`;
   if (T.visit.lines.length) {
     h += row('<b>Regular visits</b>', '');
     T.visit.lines.forEach(l => { h += row(desc(l), money(l.sell) + '<br><span class="muted small">per visit</span>'); });
@@ -275,7 +284,8 @@ function summary(T) {
 
 function chosen(L) {
   return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + P.sizes[l.o.size].unit + ' = '
-    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'QUICK CHECK (outside local area) — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : '')));
+    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'QUICK CHECK (outside local area) — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
+    + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : ''));
 }
 function quoteText(L, T, c) {
   const pc = pcNorm(c.pc), ar = pc ? areaOf(pc) : null;

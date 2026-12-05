@@ -41,7 +41,8 @@ Cloudflare Pages project connected to this repo (no build command, no output dir
   Test before deploying a change to the function or the price logic:
   `npx esbuild functions/api/quote.js --bundle --format=esm --outfile=/tmp/filer.mjs && node ops/quote/test_filer.mjs /tmp/filer.mjs`
 - `_headers` — strict Content-Security-Policy and other headers for /quote/* and /api/*.
-- `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`.
+- `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`, and only the instant quote's own files are served
+  (`/quote/`, `/api/`, `/engine.js`, `/icons/`, `/fonts/`). The estimator, crew apps, price data and ops scripts answer 404 there.
 On GitHub Pages there is no function, so the page falls back to the customer's email app. If the function fails, same fallback.
 The hourly lead intake reads `leads/quotes/` and alerts office@, and lists unfinished quotes (`leads/partial/`) for follow-up.
 
@@ -51,3 +52,9 @@ rock uses a Homeworks crew photo). Product/catalogue shots are not used as "our 
 Bot check: Cloudflare Turnstile, on when online.turnstileSiteKey (offerings.json) is set AND the Pages secret
 TURNSTILE_SECRET exists. Set the site key first, deploy, then add the secret.
 Analytics: Cloudflare Web Analytics (cookieless), enabled in the Pages project; allowed by the CSP in _headers.
+
+What the price includes: `"includes"` on an offering (offerings.json) is shown beside the price, in the quote summary and in the
+office copy. Dec 2026: seasonal cleanup and leaf & debris cleanup include hauling away the green waste (owner confirmed).
+Proof strip: `online.proof` = Google rating and review count (with the date checked, `asOf`; update by hand when it moves),
+plus short facts the owner has confirmed ("Insured", "In business since 2020"). Review text is not copied onto the page.
+No season agreement on the page (owner decision, Dec 2026: keep it frictionless; season terms go on the official estimate if needed).
