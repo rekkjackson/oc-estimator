@@ -15,10 +15,11 @@
    "lead": "Mow, trim, edge and blow, every week or every two weeks through the growing season.",
    "scope": "Mowing, trimming, lawn edging and blowing off hard surfaces, weekly or every two weeks, from mid-March to the end of October on a season agreement, billed per visit. Weekly: the first cut of the season (or a lawn that has gone more than two weeks) is a recovery cut charged once at 1.5 times a regular visit. Every two weeks: each visit is 1.5 times the weekly price, because the grass is longer every time. Treatments, renovation and heavy debris are separate services.",
    "note": "Priced per visit. Every two weeks costs 1.5\u00d7 a weekly visit because the grass is longer. Weekly service: the first cut of the season is a one-time recovery cut.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_lawn_mowing.jpg",
+   "img": "img/mowing.jpg",
    "imgPos": "center",
    "firstCut": 1.5,
-   "biweekly": 1.5
+   "biweekly": 1.5,
+   "realPhoto": true
   },
   {
    "id": "gardencare",
@@ -70,7 +71,7 @@
    },
    "lead": "Startup, winterization and optional summer visits in one yearly plan.",
    "scope": "",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_startup.jpg",
+   "img": "img/sprinkler.jpg",
    "imgPos": "center",
    "note": "Priced per year: startup in spring, winterization in fall."
   },
@@ -87,7 +88,7 @@
    ],
    "lead": "Pull cores from compacted turf so air, water and feed reach the roots.",
    "scope": "Core aeration of the lawn, with sprinkler heads and shallow hazards marked first. We tidy the worked area. Dethatching, seed and topdressing are separate services.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
+   "img": "img/aeration-plug.jpg",
    "imgPos": "center",
    "note": "Best in spring or early fall."
   },
@@ -104,7 +105,7 @@
    "lead": "Feed an established lawn with the right product for the season.",
    "scope": "Application of the selected fertilizer to the measured lawn area, matched to its condition and the season. The product and application rate are recorded. Lawn renovation, irrigation repairs and other treatments are separate services.",
    "note": "Priced per application.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_lawn_treatment.jpg",
+   "img": "img/fertilizer.jpg",
    "imgPos": "center"
   },
   {
@@ -335,7 +336,7 @@
    "factors": [],
    "lead": "Turn your sprinklers back on, check every zone and set the controller.",
    "scope": "Controlled spring startup of the agreed irrigation system, visible zone-by-zone checks and initial controller programming. Routine adjustments that need no parts are included. Repairs, replacement parts, deeper diagnostics and additional systems are quoted separately.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_startup.jpg",
+   "img": "img/sprinkler.jpg",
    "imgPos": "center",
    "note": "Parts and repairs are extra."
   },
@@ -349,7 +350,7 @@
    "factors": [],
    "lead": "Shut down and blow out your sprinklers before the first freeze.",
    "scope": "Controlled isolation and manufacturer-suitable winterization of the specified accessible zones, with controller shutdown and a service record. We review the shutoff, backflow, sensors and compressor requirements. Repairs, extra zones and specialist testing are separate items.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_winterization.jpg",
+   "img": "img/sprinkler.jpg",
    "imgPos": "center",
    "note": "Parts and repairs are extra."
   },
@@ -363,7 +364,7 @@
    "factors": [],
    "lead": "Adjust coverage and watering times for summer heat.",
    "scope": "A summer review of zone coverage, overspray, visible pressure symptoms and seasonal watering requirements. Routine adjustments and controller programming are included. Replacement parts, trenching and extended diagnostics are quoted separately.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_summer_tune_up.jpg",
+   "img": "img/sprinkler.jpg",
    "imgPos": "center",
    "note": "Parts and repairs are extra."
   },
@@ -420,7 +421,7 @@
    },
    "lead": "Thicken a thin or tired lawn.",
    "scope": "",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
+   "img": "img/aeration-plug.jpg",
    "imgPos": "center",
    "book": true
   },
@@ -458,7 +459,7 @@
    ],
    "lead": "Create a new lawn with appropriate preparation and an establishment plan.",
    "scope": "Installation of the selected sod or seed on a suitably prepared site, with grades, topsoil and finished levels checked.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_sod_installation.jpg",
+   "img": "img/sod.jpg",
    "imgPos": "center",
    "book": true
   },
@@ -474,7 +475,7 @@
    ],
    "lead": "Solid cedar raised beds, built level on site and filled with quality garden soil, ready to plant.",
    "scope": "Each 4 x 8 ft bed is built from 2 x 6 Western Red Cedar with 4 x 4 cedar corner posts and exterior screws, set level on prepared ground. Beds are filled with garden blend soil to about an inch below the top. Bed height, any critter mesh on the base, and other sizes are confirmed in your estimate.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_bed_planting.jpg",
+   "img": "img/raised-beds.jpg",
    "imgPos": "center",
    "book": true
   },
@@ -526,7 +527,7 @@
    ],
    "lead": "A continuous paved route with safe transitions and a coordinated finish.",
    "scope": "A continuous paver path with suitable base preparation, compaction, edge restraints and safe transitions. The route, surface materials and drainage requirements are confirmed before work.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_paver_installation.jpg",
+   "img": "img/brick-walkway.jpg",
    "imgPos": "center",
    "lenRatio": 0.5,
    "note": "Edges assume a walkway about 4 ft wide.",
@@ -1024,7 +1025,7 @@
     "id": "lawn",
     "title": "My lawn needs help",
     "sub": "Patchy, thin, mossy or compacted",
-    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
+    "img": "img/aeration-plug.jpg",
     "ids": [
      "aerate",
      "fert",
@@ -1062,7 +1063,7 @@
     "id": "irrigation",
     "title": "Sprinklers and irrigation",
     "sub": "Start up, tune up, winterize, repairs",
-    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_startup.jpg",
+    "img": "img/sprinkler.jpg",
     "ids": [
      "irrcare",
      "startup",

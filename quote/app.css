@@ -12,7 +12,7 @@ a{color:var(--fir2)}
 .top{display:flex;align-items:center;justify-content:space-between;padding:10px 18px;background:var(--fir)}
 .top img{height:34px;display:block}.top .call{color:#fff;font-weight:600;text-decoration:none;padding:10px 0}
 main{max-width:860px;margin:0 auto;padding:0 16px 140px}
-.hero{margin:16px 0 4px;border-radius:var(--r);padding:34px 22px;color:#fff;background:linear-gradient(90deg,rgba(15,40,14,.88) 0%,rgba(15,40,14,.62) 55%,rgba(15,40,14,.15) 100%),url(https://secure.copilotcrm.com/userfiles/301/redactors/oc_lawn_mowing.jpg) center/cover,#1f4d1b}
+.hero{margin:16px 0 4px;border-radius:var(--r);padding:34px 22px;color:#fff;background:linear-gradient(90deg,rgba(15,40,14,.88) 0%,rgba(15,40,14,.62) 55%,rgba(15,40,14,.15) 100%),url(img/hero.jpg) center 60%/cover,#1f4d1b}
 .hero h1{font:700 38px/1.05 var(--head)}.hero p{margin-top:8px;max-width:30em;color:#e6f1e4}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 .tile{position:relative;display:flex;flex-direction:column;text-align:left;background:#fff;border:2px solid transparent;border-radius:var(--r);box-shadow:var(--sh);overflow:hidden;padding:0}
