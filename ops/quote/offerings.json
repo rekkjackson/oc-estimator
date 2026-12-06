@@ -70,10 +70,9 @@
    },
    "lead": "Startup, winterization and optional summer visits in one yearly plan.",
    "scope": "",
-   "img": "https://files.copilotcrm.com/301/1716829888_6654bec0b78ff.jpg",
-   "imgPos": "center 55%",
-   "note": "Priced per year: startup in spring, winterization in fall.",
-   "realPhoto": true
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_startup.jpg",
+   "imgPos": "center",
+   "note": "Priced per year: startup in spring, winterization in fall."
   },
   {
    "id": "aerate",
@@ -153,11 +152,10 @@
    ],
    "lead": "A one-time visit to clear fallen leaves and light debris.",
    "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing.",
-   "img": "https://files.copilotcrm.com/301/1762556466_1fb3109a7b0ec.jpg",
-   "imgPos": "center 75%",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_leaf_collection.jpg",
+   "imgPos": "center",
    "note": "One visit, finished with blowing.",
-   "includes": "Hauling away the green waste is included in this price.",
-   "realPhoto": true
+   "includes": "Hauling away the green waste is included in this price."
   },
   {
    "id": "hedge",
@@ -172,11 +170,10 @@
    ],
    "lead": "A clean, even trim for established hedges, with clippings removed.",
    "scope": "Trimming of the agreed hedge lengths, faces and tops to a consistent profile, with clipping collection and cleanup. Height, access and seasonal suitability are checked before pricing. Major reductions, old-wood cuts and unsafe access require further assessment.",
-   "img": "https://files.copilotcrm.com/301/vs9SQ6cM2RpR344UU9Q9.jpg",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_hedge_trimming.jpg",
    "imgPos": "center",
    "note": "Hedges up to about 8 ft. Taller or overgrown hedges are confirmed on site.",
-   "photo": true,
-   "realPhoto": true
+   "photo": true
   },
   {
    "id": "shrubs",
@@ -191,10 +188,9 @@
    ],
    "lead": "Trim and shape shrubs so they stay tidy and suit their space.",
    "scope": "Species-appropriate trimming and shaping of the named shrubs, with clipping collection and work-area cleanup.",
-   "img": "https://files.copilotcrm.com/301/1717703906_666214e2927ba.jpg",
-   "imgPos": "center 40%",
-   "photo": true,
-   "realPhoto": true
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_shrub_shaping.jpg",
+   "imgPos": "center",
+   "photo": true
   },
   {
    "id": "mulch",
@@ -310,11 +306,10 @@
    "lead": "Refresh a suitable existing gravel area with the agreed aggregate.",
    "scope": "Raking or light regrading of a suitable existing gravel surface, with the specified replenishment aggregate and finish. A stable foundation is required. Failed subbase, major drainage work and engineered vehicle-load requirements are separately assessed.",
    "note": "Includes top-up gravel.",
-   "img": "https://files.copilotcrm.com/301/1776699737_f9af805ffe0be.jpg",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_gravel_installation.jpg",
    "imgPos": "center",
    "book": true,
-   "photo": true,
-   "realPhoto": true
+   "photo": true
   },
   {
    "id": "pavercare",
@@ -369,10 +364,9 @@
    "factors": [],
    "lead": "Adjust coverage and watering times for summer heat.",
    "scope": "A summer review of zone coverage, overspray, visible pressure symptoms and seasonal watering requirements. Routine adjustments and controller programming are included. Replacement parts, trenching and extended diagnostics are quoted separately.",
-   "img": "https://files.copilotcrm.com/301/1716829888_6654bec0b78ff.jpg",
-   "imgPos": "center 55%",
-   "note": "Parts and repairs are extra.",
-   "realPhoto": true
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_summer_tune_up.jpg",
+   "imgPos": "center",
+   "note": "Parts and repairs are extra."
   },
   {
    "id": "wash",
@@ -427,10 +421,9 @@
    },
    "lead": "Thicken a thin or tired lawn.",
    "scope": "",
-   "img": "https://files.copilotcrm.com/301/3mmFmPYCgMuJ342yzLcr.jpg",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
    "imgPos": "center",
-   "book": true,
-   "realPhoto": true
+   "book": true
   },
   {
    "id": "newbed",
@@ -1031,7 +1024,7 @@
     "id": "lawn",
     "title": "My lawn needs help",
     "sub": "Patchy, thin, mossy or compacted",
-    "img": "https://files.copilotcrm.com/301/3mmFmPYCgMuJ342yzLcr.jpg",
+    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
     "ids": [
      "aerate",
      "fert",
@@ -1069,7 +1062,7 @@
     "id": "irrigation",
     "title": "Sprinklers and irrigation",
     "sub": "Start up, tune up, winterize, repairs",
-    "img": "https://files.copilotcrm.com/301/1716829888_6654bec0b78ff.jpg",
+    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_irrigation_startup.jpg",
     "ids": [
      "irrcare",
      "startup",
