@@ -19,6 +19,9 @@ const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g
 const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-1', KEEP_PC = 'ocq-postal-1';
+// The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
+// its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
+try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
 function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, c: S.c, ref: S.ref, vid: S.vid })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit opens straight to prices
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
