@@ -120,3 +120,36 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .vbtn[disabled]{opacity:.55;cursor:not-allowed}.vbtn[disabled] i{color:var(--mut)}
 .vbtn.none{width:100%;margin-top:10px;min-height:44px;font-weight:600}
 .vbtn:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
+/* ---- one question per screen ---- */
+body[data-scr=size] .hero,body[data-scr=quote] .hero,body[data-scr=book] .hero,body[data-scr=pick] .hero,body[data-scr=all] .hero,body[data-scr=sent] .hero{display:none}
+body[data-scr=need] .hero{padding:16px 18px;margin-bottom:0}body[data-scr=need] .hero p{display:none}body[data-scr=need] .hero h1{font-size:24px}
+#app h2{margin-top:18px}#app h2:focus{outline:none}
+.wide{width:100%;margin-top:10px}.btn[disabled]{opacity:.5}
+.lead2{margin:-4px 0 12px;font-size:15px}
+.tb{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;min-height:44px}
+.bk,.pcchip,.lnk{font:inherit;border:0;background:none;color:var(--fir2);font-weight:600;cursor:pointer}
+.bk,.pcchip{min-height:44px;padding:0 4px}.pcchip{padding:0 14px;border-radius:999px;background:#fff;box-shadow:var(--sh);color:var(--ink);font-size:15px}
+.lnk{padding:6px 0;text-decoration:underline;text-underline-offset:3px;font-size:15px;text-align:left}
+.stp{color:var(--mut);font-size:14px}
+.probs,.rows,.sizes{display:grid;gap:8px}
+.prob,.rowbtn,.sz{font:inherit;text-align:left;width:100%;min-height:60px;padding:12px 16px;border:2px solid transparent;border-radius:var(--r);background:#fff;box-shadow:var(--sh);color:var(--ink);cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.prob span{font-weight:600;font-size:17px}.prob small{color:var(--fir2);font-weight:600;font-size:14px;white-space:nowrap;text-align:right}
+.rowbtn .rt b{display:block;font-size:17px}.rowbtn .rt small{display:block;color:var(--mut);font-size:14px;font-weight:400}.rowbtn em{font-style:normal;color:var(--fir2);font-weight:600;font-size:14px;white-space:nowrap}
+.rowbtn[aria-pressed=true],.sz[aria-pressed=true]{border-color:var(--fir2);background:var(--moss)}.rowbtn[disabled]{opacity:.7}
+.sz{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px}.sz b{font:700 20px var(--head)}.sz span{color:var(--mut);font-size:14px}
+.prob:focus-visible,.rowbtn:focus-visible,.sz:focus-visible,.bk:focus-visible,.pcchip:focus-visible,.lnk:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
+.exact{margin-top:14px}.exact summary,.fine summary,.incd summary,#more summary,#emd summary,.extra summary{cursor:pointer;color:var(--fir2);font-weight:600;min-height:44px;display:flex;align-items:center}
+.exrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.exrow .num input{width:7em;font:inherit;padding:10px;border:1.5px solid var(--line);border-radius:10px}
+.svc.q .hd b .tn{font-weight:500;color:var(--mut);font-size:15px}
+.tiers.c{grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.tiers.c .tier{padding:10px 8px;text-align:center}.tiers.c .tier b{display:block;font-size:15px}.tiers.c .tier em{display:block;font-style:normal;font-weight:700}.tiers.c .tier .dl{font-size:12px}
+.tdesc{margin:8px 0 0}
+.opts.two{display:grid!important;grid-template-columns:1fr 1fr}.opts.two button{text-align:center}
+.first{margin:10px 0 0;font-size:15px}
+.yard .q:first-child{margin-top:0}.yard .l{margin-top:0}
+.tot .trow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:6px 0;font-size:17px}.tot .trow b{font:700 22px var(--head);text-align:right}.tot .trow b small{font:500 13px var(--body);color:var(--mut)}
+.tot .trow.s b{font:600 17px var(--body)}
+.fine p{font-size:14px;color:var(--mut)}.fine summary{font-weight:500;font-size:14px;color:var(--mut)}
+#emq{margin-top:14px;text-align:center}#emq details{text-align:left}#emq summary{justify-content:center}
+.extra{margin-top:8px}
+@media print{.tb,.btn,.emq,.lnk{display:none!important}}
+.prob small{white-space:normal;max-width:46%}.prob.pk{flex-direction:column;align-items:flex-start;gap:2px}.prob.pk small{max-width:none;text-align:left}
