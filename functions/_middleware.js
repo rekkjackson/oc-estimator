@@ -24,6 +24,12 @@ export async function onRequest({ request, next }) {
   if (!(h.startsWith('quote.') || h === 'oc-quote.pages.dev' || h.endsWith('.oc-quote.pages.dev'))) return next();
   if (u.pathname === '/sw.js') return new Response(REMOVE_WORKER, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' } });
   if (u.pathname === '/' || u.pathname === '/index.html' || u.pathname === '/quote') return Response.redirect(u.origin + '/quote/' + u.search, 302);
-  if (!QUOTE_ONLY.some(re => re.test(u.pathname))) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  if (!QUOTE_ONLY.some(re => re.test(u.pathname))) {
+    // a person opening any other address here (old bookmark, saved estimator icon, mistyped link) lands on the quote
+    // instead of a dead end; files requested by a page still answer 404
+    const page = request.method === 'GET' && (request.headers.get('sec-fetch-mode') === 'navigate' || (!request.headers.get('sec-fetch-mode') && (request.headers.get('accept') || '').includes('text/html')));
+    if (page) return Response.redirect(u.origin + '/quote/', 302);
+    return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  }
   return next();
 }

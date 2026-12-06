@@ -16,13 +16,13 @@ const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
-const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null };
+const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-1', KEEP_PC = 'ocq-postal-1';
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
 // its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
 try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
-function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, c: S.c, ref: S.ref, vid: S.vid })); } catch (x) { /* private mode: nothing kept */ }
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit opens straight to prices
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function restore() {
@@ -34,6 +34,7 @@ function restore() {
     if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'nt', 'pc2'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
     if (/^OCQ-\d{6}-[A-Z0-9]{4}$/.test(d.ref || '')) S.ref = d.ref;
     if (/^V[a-z0-9]{10}$/.test(d.vid || '')) S.vid = d.vid;
+    if (d.visit && /^\d{4}-\d{2}-\d{2}$/.test(d.visit.date || '') && /^[a-z]{2}$/.test(d.visit.part || '')) S.visit = { date: d.visit.date, part: d.visit.part };
     return true; } catch (x) { return false; }
 }
 // a follow-up email links back to the same quote: ?r=<service.level.size.frequency.visits.firstcut>~…&f=<site answers>
@@ -80,6 +81,27 @@ function proof(cls) {
   if (g && g.rating && g.count) bits.push(`<a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="st" aria-hidden="true">★</span> ${esc(g.rating)} on Google <span class="muted">(${esc(g.count)} reviews)</span></a>`);
   (pr.items || []).forEach(t => bits.push(`<span>${esc(t)}</span>`));
   return bits.length ? `<div class="proof${cls ? ' ' + cls : ''}">${bits.join('')}</div>` : '';
+}
+// ---- site-visit windows: the owner's estimating days, a few weeks ahead; the server knows how many spots are left
+const DAYNAME = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+function loadSlots() {
+  if (S.slotsBusy) return; S.slotsBusy = true;
+  const local = () => OCQ.visitWindows(P).map(w => ({ date: w.date, part: w.part, left: null }));
+  const done = list => { S.slots = list; S.slotsBusy = false; if (S.visit && !list.some(w => w.date === S.visit.date && w.part === S.visit.part && w.left !== 0)) S.visit = null; if (!S.sent) render(); };
+  if (!API) { setTimeout(() => done(local()), 0); return; }
+  fetch(API + '?slots=1').then(r => r.json()).then(j => done(j && j.ok && Array.isArray(j.slots) ? j.slots : local())).catch(() => done(local()));
+}
+function visitPicker() {
+  const V = ON().visits; if (!V) return '';
+  if (!S.slots) { loadSlots(); return `<div class="visit"><span class="l">Pick a time for your site visit</span><p class="help">Loading available times…</p></div>`; }
+  if (!S.slots.length) return '';
+  const days = []; S.slots.forEach(w => { let d = days.find(x => x.date === w.date); if (!d) days.push(d = { date: w.date, w: [] }); d.w.push(w); });
+  const on = w => !!S.visit && S.visit.date === w.date && S.visit.part === w.part;
+  return `<div class="visit" id="visit"><span class="l">Pick a time for your site visit <span class="muted small">(optional)</span></span>
+    <p class="help">We do site visits ${V.days.map(d => DAYNAME[d]).join(' and ')}. Choose a window and we’ll confirm your exact arrival time.</p>
+    <div role="group" aria-label="Site visit time">${days.map(d => `<div class="vday"><b>${esc(OCQ.visitLabel(P, d.date, d.w[0].part).split(', ').slice(0, 2).join(', '))}</b><div class="vw">${d.w.map(w => { const win = V.windows.find(x => x.id === w.part), full = w.left === 0;
+      return `<button type="button" class="vbtn" data-visit="${w.date}|${w.part}" aria-pressed="${on(w)}"${full ? ' disabled' : ''}><span>${esc(win.name[0].toUpperCase() + win.name.slice(1))}</span><small>${esc(win.hours)}</small><i>${full ? 'Full' : w.left == null ? '' : w.left === 1 ? '1 spot left' : w.left + ' spots left'}</i></button>`; }).join('')}</div></div>`).join('')}
+    <button type="button" class="vbtn none" data-visit="" aria-pressed="${!S.visit}">No preference: contact me to arrange a time</button></div></div>`;
 }
 const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w': 32, '2w': 16 } };
 
@@ -193,13 +215,14 @@ function renderInner() {
     <div class="grid2"><div><label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required></div>
     <div><label class="l" for="pc2">Postal code</label><input class="f" id="pc2" autocomplete="postal-code" autocapitalize="characters" maxlength="10" required></div></div>
     <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email">
+    ${T.book.some(l => !l.outside) ? visitPicker() : ''}
     <label class="l" for="wh">When would you like it done? <span class="muted small">(optional)</span></label>
     <select class="f" id="wh"><option>As soon as possible</option><option>Within the next month</option><option>Next season</option><option>Just getting prices for now</option></select>
     <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: gate codes, dogs, questions)</span></label><textarea class="f" id="nt" maxlength="1500"></textarea>
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div class="err" id="err" role="alert"></div>
-    <button class="btn" style="width:100%;margin-top:6px">${cta}</button>
-    ${T.book.some(l => !l.outside) && !freeVisit() ? '' : '<p class="nopay"><b>No payment now.</b> We confirm the details with you before anything is booked.</p>'}
+    <button class="btn" id="go" style="width:100%;margin-top:6px">${cta}</button>
+    ${T.book.some(l => !l.outside) && !freeVisit() ? `<p class="nopay"><b>No payment now.</b> The ${fee()} assessment is paid at the visit and credited in full when you go ahead.</p>` : '<p class="nopay"><b>No payment now.</b> We confirm the details with you before anything is booked.</p>'}
     ${proof('sm')}
     <p class="help">By sending, you're asking us to contact you by phone, text or email about this request. We don't share or sell your details.</p>
     <p class="help" style="text-align:center;margin-top:10px">Prefer to talk? Call <a href="tel:${TEL}">${PHONE}</a></p>
@@ -420,13 +443,15 @@ async function submit(e) {
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — quick check' : ''}${T.book.length ? ' — site visit' : ''}`;
   let text = quoteText(L, T, c);
-  sending = true; const btn = $('#req button'); if (btn) btn.disabled = true;
-  const unlock = () => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; };
+  const wantsVisit = T.book.some(l => !l.outside) && S.visit ? S.visit : null, visitLabel = wantsVisit ? OCQ.visitLabel(P, wantsVisit.date, wantsVisit.part) : '';
+  if (visitLabel) text += '\nSite visit window requested: ' + visitLabel;
+  sending = true; const btn = $('#go'); if (btn) btn.disabled = true;
+  const unlock = () => { sending = false; const b2 = $('#go'); if (b2) b2.disabled = false; };
   if (API) {
     err.textContent = ON().turnstileSiteKey && !tsTok ? 'Checking you’re a real person…' : 'Sending…';
     const ts = await tsToken(); err.textContent = 'Sending…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
     // same reference on every attempt, so a request that did arrive is never filed twice
-    const body = JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' });
+    const body = JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' });
     for (let attempt = 1; attempt <= 2; attempt++) {
       const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 12000);
       let again = false;
@@ -435,7 +460,13 @@ async function submit(e) {
         clearTimeout(tmo);
         const j = await r.json().catch(() => ({}));
         dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
-        if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); step(); return; }
+        if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c, visit: visitLabel }; render(); scrollTo(0, 0); step(); return; }
+        if (r.status === 409) {   // the window filled (or closed) while they were typing: nothing was sent, offer the others
+          sending = false; S.visit = null; S.slots = Array.isArray(j.slots) ? j.slots : null; render();
+          const e2 = $('#err'); if (e2) e2.textContent = 'That site visit time was just taken. Please pick another time above, or choose no preference, then send again.';
+          const vb = $('#visit'); if (vb) vb.scrollIntoView({ block: 'center' });
+          return;
+        }
         apiErr = r.status + ' ' + (j.error || '') + (tsErr ? ' (' + tsErr + ')' : '');
         again = r.status >= 500;
       } catch (x) { clearTimeout(tmo); apiErr = (x && x.name === 'AbortError' ? 'timed out after 12 s' : 'network ' + (x && x.message || '')); dbg('send failed: ' + apiErr); again = true; }
@@ -464,11 +495,11 @@ function renderSent(T) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'to arrange a quick look and confirm your price' : 'to confirm and book';
   $('#app').innerHTML = S.sent.how === 'form'
-    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}</div>`
+    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. We’ll confirm your exact arrival time by text or email.` : ''}</div>`
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
   $('#app').innerHTML += `<div class="card" style="margin-top:14px">${summary(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.saved = null; S.back = false; stepSent = ''; stepN = 0; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.saved = null; S.back = false; S.visit = null; S.slots = null; stepSent = ''; stepN = 0; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
@@ -492,6 +523,7 @@ function bind() {
   });
   // postal code and email: update in place (no re-render while typing)
   const pj = $('#proj'); if (pj) pj.addEventListener('toggle', () => { S.projOpen = pj.open; });
+  document.querySelectorAll('[data-visit]').forEach(b => b.onclick = () => { const [date, part] = b.dataset.visit.split('|'); S.visit = date ? { date, part } : null; render(); });
   const pc = $('#pc');
   // re-render whenever the pricing mode or the project-area answer changes
   const zone = () => mode() + '|' + projOK();

@@ -62,6 +62,31 @@
     };
   }
 
-  const api = { item, line, totals, tiersOf, TIER_NAME };
+  // Site-visit windows the customer can ask for (online.visits): the owner's estimating days, split into windows, a few
+  // weeks ahead. Dates are Pacific calendar days. A window for tomorrow closes at cutoffHour today.
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function pacificNow(now, tz) {
+    const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now || new Date()).forEach(x => { o[x.type] = +x.value; });
+    return { y: o.year, m: o.month, d: o.day, hour: o.hour };
+  }
+  function visitWindows(P, now) {
+    const V = (P.online || {}).visits; if (!V || !V.days || !V.windows) return [];
+    const pn = pacificNow(now, V.tz), base = Date.UTC(pn.y, pn.m - 1, pn.d), out = [];
+    for (let i = 1; i <= (V.daysAhead || 21); i++) {
+      const t = new Date(base + i * 864e5), date = t.toISOString().slice(0, 10);
+      if (!V.days.includes(t.getUTCDay()) || (V.closed || []).includes(date)) continue;
+      if (i === 1 && pn.hour >= (V.cutoffHour == null ? 24 : V.cutoffHour)) continue;
+      V.windows.forEach(w => out.push({ date, part: w.id }));
+    }
+    return out;
+  }
+  function visitLabel(P, date, part) {
+    const V = (P.online || {}).visits || {}, w = (V.windows || []).find(x => x.id === part), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
+    if (!w || !m) return '';
+    const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return WD[t.getUTCDay()] + ', ' + MO[t.getUTCMonth()] + ' ' + t.getUTCDate() + ', ' + w.name + ' (' + w.hours + ')';
+  }
+
+  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);

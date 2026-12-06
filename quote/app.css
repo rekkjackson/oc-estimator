@@ -110,3 +110,13 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .nopay{text-align:center;margin:10px 0 0;font-size:15px;color:var(--ink)}
 .note.back{margin-top:12px}
 @media print{.proj>summary{display:none}}
+.visit{margin:4px 0 14px;padding:14px;border-radius:12px;background:var(--sky)}
+.visit .l{margin-top:0}
+.vday{margin-top:12px}.vday>b{display:block;font-size:15px;margin-bottom:6px}
+.vw{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.vbtn{font:inherit;text-align:left;min-height:56px;padding:8px 12px;border:2px solid #cfd8cf;border-radius:10px;background:#fff;color:var(--ink);cursor:pointer}
+.vbtn span{display:block;font:600 16px var(--body)}.vbtn small{display:block;font-size:13px;color:var(--mut);white-space:nowrap}.vbtn i{display:block;font-style:normal;font-size:12.5px;color:var(--fir2);font-weight:600}
+.vbtn[aria-pressed=true]{border-color:var(--fir2);background:var(--moss)}
+.vbtn[disabled]{opacity:.55;cursor:not-allowed}.vbtn[disabled] i{color:var(--mut)}
+.vbtn.none{width:100%;margin-top:10px;min-height:44px;font-weight:600}
+.vbtn:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
