@@ -374,41 +374,6 @@
    "realPhoto": true
   },
   {
-   "id": "wash",
-   "group": "Home exterior",
-   "name": "Patio & path cleaning",
-   "svc": 474986,
-   "size": "surface",
-   "m": "area",
-   "factors": [],
-   "lead": "Pressure-clean ground-level patios, paths and driveways.",
-   "scope": "Cleaning of the agreed suitable ground-level patios, paths or driveway surfaces, with sensitive areas tested, runoff managed and the area rinsed and tidied. Roof washing, sealing and hardscape repairs are separate services. Stain removal depends on the surface and condition.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_pressure_washing.jpg",
-   "imgPos": "center"
-  },
-  {
-   "id": "lights",
-   "group": "Home exterior",
-   "name": "Christmas lights (install & removal)",
-   "svc": 474987,
-   "size": "roofline",
-   "m": "len",
-   "cfg": {
-    "tasks": {
-     "LIGHT-TREE": {
-      "on": false
-     }
-    }
-   },
-   "factors": [],
-   "lead": "We hang your Christmas lights and take them down after the holidays.",
-   "scope": "Installation and planned removal of suitable outdoor lights in the agreed low-access locations, using safe attachments and a checked power route. The proposal identifies customer-owned or separately supplied lights, removal timing and customer storage. Roof walking and electrical alterations are excluded.",
-   "note": "Price is for hanging and removal with your own lights. We can supply lights at extra cost.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_holiday_lighting.jpg",
-   "imgPos": "center",
-   "photo": true
-  },
-  {
    "id": "lawnreno",
    "group": "Lawn & garden upgrades",
    "name": "Lawn renovation",
@@ -1076,8 +1041,7 @@
     "img": "img/leaf-cleanup.jpg",
     "ids": [
      "cleanup",
-     "leaves",
-     "wash"
+     "leaves"
     ]
    },
    {

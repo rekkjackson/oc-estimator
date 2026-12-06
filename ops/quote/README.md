@@ -79,9 +79,9 @@ the others. No payment on the page: the $45 assessment outside V9P is paid at th
 The lead intake puts a to-do on the calendar on the day of the visit; the owner sets the exact arrival time.
 
 ## Three ways a service is quoted (Dec 6, 2026)
-- **Instant price (V9P only):** mowing, garden care, irrigation plan, startup/tune-up/winterize, aeration, fertilization, seasonal and leaf cleanup (with the light/normal/overgrown question), pressure washing.
-- **Priced from photos** (`"photo": true`): hedge and shrub trimming, Christmas lights, mulch, soil, decorative rock, gravel, paver cleaning and joint sand, small edging. Also every maintenance service outside V9P. The customer is asked to text 3–4 photos to (778) 909-1136 with their reference; the line files as `quickCheck`.
+- **Instant price (V9P only):** mowing, garden care, irrigation plan, startup/tune-up/winterize, aeration, fertilization, seasonal and leaf cleanup (with the light/normal/overgrown question).
+- **Priced from photos** (`"photo": true`): hedge and shrub trimming, mulch, soil, decorative rock, gravel, paver cleaning and joint sand, small edging. Also every maintenance service outside V9P. The customer is asked to text 3–4 photos to (778) 909-1136 with their reference; the line files as `quickCheck`.
 - **Site visit** (`"book": true`, no `photo`): patio, walkway, retaining wall, new lawn, lawn renovation, new and raised beds. Free in V9P, $45 credited elsewhere.
-- Not offered online (current clients only): gutter cleaning, pond cleanout.
+- Not offered online (current clients or by phone only): gutter cleaning, pond cleanout, pressure washing, Christmas lights.
 - The page opens with six problem tiles (`online.needs`); "Browse all services" keeps the full menu.
 - Photos: only real job photos are marked `realPhoto` ("Our work"). Generated marketing banners are not used on the page.
