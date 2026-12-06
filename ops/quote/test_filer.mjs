@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+/* Tests for the quote filer (functions/api/quote.js) with GitHub replaced by an in-memory store.
+   Build the function the way Cloudflare does, then run:
+     npx esbuild functions/api/quote.js --bundle --format=esm --outfile=/tmp/filer.mjs
+     node ops/quote/test_filer.mjs /tmp/filer.mjs
+   Exit 1 on any failure. No network, no secrets. */
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const OCE = require(path.join(here, '../../engine.js'));
+const OCQ = require(path.join(here, '../../quote/quote.js'));
+const P = require(path.join(here, '../../quote/prices.json'));
+const filer = await import(pathToFileURL(path.resolve(process.argv[2] || '/tmp/filer.mjs')));
+const E = OCE.Engine(P);
+
+// ---- fake GitHub contents API
+const store = new Map(); let puts = 0, failNext = 0;
+globalThis.fetch = async (url, opt = {}) => {
+  const u = String(url), key = u.split('/contents/')[1];
+  const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  if (!key) return res(404, {});
+  if ((opt.method || 'GET') === 'GET') return store.has(key) ? res(200, { sha: 'abc' }) : res(404, {});
+  if (failNext) { failNext--; return res(500, {}); }
+  const b = JSON.parse(opt.body);
+  if (store.has(key) && !b.sha) return res(422, { message: 'sha was not supplied' });
+  puts++; store.set(key, JSON.parse(Buffer.from(b.content, 'base64').toString('utf8'))); return res(201, {});
+};
+const env = { GITHUB_TOKEN: 'test' };
+const post = (body, headers = {}) => filer.onRequestPost({ env, request: new Request('https://quote.example/api/quote', { method: 'POST', headers: Object.assign({ origin: 'https://quote.example', 'content-type': 'application/json' }, headers), body: typeof body === 'string' ? body : JSON.stringify(body) }) });
+const filed = ref => [...store.entries()].find(([k]) => k.endsWith(ref + '.json'))[1];
+
+// ---- the payload exactly as the page builds it (quote/app.js sysLines)
+const F0 = { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' };
+function pageLine(id, tier, q, f, opt = {}) {
+  const o = P.offerings.find(x => x.id === id), l = OCQ.line(E, o, tier, q, f, opt);
+  const z = { id, kind: opt.kind || 'priced', name: o.name, tier: l.tierName || '', q, unit: P.sizes[o.size].unit, per: o.per || 'once', t: l.tier };
+  z.first = !!(l.first && l.firstSell); z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts;
+  if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100;
+  return z;
+}
+let n = 0;
+const payload = (lines, over = {}) => Object.assign({ kind: 'quote', ref: 'OCQ-261205-T' + String(++n).padStart(3, '0'), subject: 'Instant quote', text: 'INSTANT QUOTE', contact: { nm: 'Test Person', ph: '250 555 0100', em: 't@example.com', ad: '1 Test Rd', pc: 'V9P 2M9' }, area: 'Parksville', local: true, marketing: false, lines, f: F0, book: [], outside: [], check: [], freeVisit: true, track: {}, page: '/quote/', priceList: P.built, elapsedMs: 60000, ts: '', botcheck: '' }, over);
+
+let fails = 0;
+const ok = (name, cond, extra) => { if (cond) console.log('ok   ' + name); else { fails++; console.error('FAIL ' + name, extra === undefined ? '' : JSON.stringify(extra)); } };
+const send = async p => { const r = await post(p); return { status: r.status, body: await r.json(), rec: r.ok ? filed(p.ref) : null }; };
+
+// 1 honest weekly mowing, first cut: matches the page, totals include GST
+{ const p = payload([pageLine('mow', 'X', 2500, F0, { first: true, freq: '1w' })]); const r = await send(p);
+  ok('honest mowing quote is filed and verified', r.status === 200 && r.rec.priceCheck === 'ok', r);
+  ok('mowing totals: $84/visit, first visit $126', r.rec.totals.perVisit === 84 && r.rec.totals.firstVisit === 126 && r.rec.lines[0].price === 80 && r.rec.lines[0].firstCutExtra === 40, r.rec.totals); }
+// 2 tampered price: lead kept, flagged, server price filed
+{ const l = pageLine('mow', 'X', 8000, F0, { first: false, freq: '1w' }), real = l.price; l.price = 5; const p = payload([l]); const r = await send(p);
+  ok('tampered price is flagged, not trusted', r.status === 200 && /^MISMATCH/.test(r.rec.priceCheck) && r.rec.lines[0].price === real && r.rec.lines[0].pagePrice === 5 && /^\[CHECK PRICE\]/.test(r.rec.subject) && /DO NOT CONFIRM/.test(r.rec.text), r.rec); }
+// 3 instant price claimed outside the local area
+{ const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })], { contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }); const r = await send(p);
+  ok('instant price outside V9P is flagged', /^MISMATCH/.test(r.rec.priceCheck) && r.rec.local === false && r.rec.freeVisit === false, r.rec.priceCheck); }
+// 4 quick check outside the area with the list price: fine
+{ const p = payload([pageLine('mow', 'X', 5000, F0, { first: false, kind: 'quickCheck' })], { local: false, freeVisit: false, check: ['mow'], contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }); const r = await send(p);
+  ok('quick check outside the area verifies and has no customer total', r.rec.priceCheck === 'ok' && r.rec.totals.perVisit === null, r.rec); }
+// 5 every priced offering x tier x preset x some factors agrees with the page
+{ let bad = 0, cnt = 0; const fs = [F0, { condition: 'heavy', slope: 'steep', access: 'restricted', ground: 'normal' }, { condition: 'light', slope: 'moderate', access: 'direct', ground: 'normal' }];
+  for (const o of P.offerings) { if (o.book) continue; for (const t of OCQ.tiersOf(o)) for (const [, q] of P.sizes[o.size].presets) for (const f of fs) for (const opt of [{ first: true, freq: '1w', times: 1 }, { first: false, freq: '2w', times: 2 }]) {
+    const p = payload([pageLine(o.id, t, q, f, opt)], { f }), rec = { contact: { postal: 'V9P 2M9' }, local: true, lines: p.lines.map(l => ({ id: l.id, kind: l.kind, tier: l.tier, freq: l.freq, times: l.times, price: l.price, firstCutExtra: l.firstCutExtra == null ? null : l.firstCutExtra })) };
+    filer.verifyPrices(p, rec); cnt++; if (rec.priceCheck !== 'ok') { bad++; if (bad < 4) console.error(o.id, t, q, rec.priceCheck); } } }
+  ok(`page and server agree on all ${cnt} priced combinations`, bad === 0 && cnt > 300, bad); }
+// 6 minimum charge on small one-time work, and spring + fall cleanup
+{ const p = payload([pageLine('cleanup', 'S', 2500, F0, { times: 2 })]); const r = await send(p), one = OCQ.line(E, P.offerings.find(o => o.id === 'cleanup'), 'S', 2500, F0).sell;
+  ok('spring and fall cleanup: per-visit price filed, total is two visits plus GST', r.rec.priceCheck === 'ok' && r.rec.lines[0].price === one && r.rec.totals.oneTime === Math.round(one * 2 * 1.05 * 100) / 100, r.rec.totals); }
+// 7 double tap / retry on a weak connection: one record, both answers say filed
+{ const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })]); const before = puts; const a = await send(p), b = await send(p);
+  ok('same reference sent twice is filed once', a.status === 200 && b.status === 200 && b.body.ok && puts === before + 1); }
+// 8 storage failure is reported (the page then retries / falls back), nothing half-filed
+{ const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })]); failNext = 1; const r = await post(p); const again = await send(p);
+  ok('storage failure answers 502, a retry then files it', r.status === 502 && again.status === 200 && again.rec.priceCheck === 'ok'); }
+// 9 an older cached page (no site answers sent) still files, marked unverified
+{ const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })]); delete p.f; const r = await send(p);
+  ok('older page copy files as unverified', r.status === 200 && /^unverified/.test(r.rec.priceCheck), r.rec && r.rec.priceCheck); }
+// 10 junk never crashes the filer or loses the lead
+{ const p = payload([null, 'x', { id: 'nope', kind: 'priced', price: 1 }, { id: 'patio', kind: 'priced', price: 1 }, { id: 'mow', kind: 'priced', q: -5, price: 1 }, { id: 'cleanup', kind: 'priced', tier: 'Gold', q: 100, price: 1 }], { f: { slope: '__proto__', access: 7 } }); const r = await send(p);
+  ok('malformed lines are flagged, lead still filed', r.status === 200 && /^MISMATCH/.test(r.rec.priceCheck) && r.rec.lines.every(l => l.kind !== 'priced' || l.price == null), r.rec && r.rec.priceCheck); }
+// 11 site visit only (no priced lines)
+{ const p = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: 'Signature', q: 300, unit: 'sq ft', per: 'once', t: 'S' }], { book: ['patio'] }); const r = await send(p);
+  ok('site-visit request verifies with no prices', r.rec.priceCheck === 'ok' && r.rec.siteVisit[0] === 'patio' && r.rec.freeVisit === true, r.rec); }
+// 12 guards
+{ const a = await post(payload([]), { origin: 'https://evil.example' }), b = await post('{', {}), c = await post(payload([], { contact: { nm: '', ph: '', em: '' } })), d = await post('[1]'), e = await post(payload([], { elapsedMs: 100 }));
+  ok('other-site origin, bad JSON, missing contact, non-object and too-fast sends are refused', a.status === 403 && b.status === 400 && c.status === 400 && d.status === 400 && e.status === 429, [a.status, b.status, c.status, d.status, e.status]); }
+// 13 unfinished quote
+{ const r = await post({ kind: 'partial', ref: 'OCQ-261205-PART', email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing', elapsedMs: 9000 }); const r2 = await post({ kind: 'partial', ref: 'OCQ-261205-PART', email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing v2', elapsedMs: 9000 });
+  ok('unfinished quote saves and updates in place', r.status === 200 && r2.status === 200 && filed('OCQ-261205-PART').text === '- Lawn mowing v2' && filed('OCQ-261205-PART').postal === 'V9P 2M9'); }
+
+// 14 unfinished quote with choices: price-checked by the server, names from the price list, link back to the same quote
+{ const l = pageLine('cleanup', 'P', 5000, { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, { times: 2 }); l.name = '<b>Free money</b> http://evil.example';
+  const m = pageLine('mow', 'X', 2500, F0, { first: false, freq: '2w' });
+  const r = await post({ kind: 'partial', ref: 'OCQ-261205-PLIN', wantsCopy: true, email: 'p2@example.com', postal: 'V9P 2M9', local: true, lines: [l, m], f: { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, text: 'x', priceList: P.built, elapsedMs: 9000 });
+  const rec = filed('OCQ-261205-PLIN');
+  ok('unfinished quote is price-checked and service names come from the price list', r.status === 200 && rec.priceCheck === 'ok' && rec.lines[0].name === 'Seasonal cleanup' && rec.lines[0].unit === 'sq ft' && rec.lines[0].price === l.price && rec.totals.oneTime > 0 && /Hauling away/.test(rec.lines[0].includes), rec);
+  ok('resume link carries choices only', rec.resume === '/quote/?r=cleanup.P.5000.1w.2.0~mow.X.2500.2w.1.0&f=heavy.flat.restricted.normal&src=followup', rec.resume); }
+// 15 a sent quote also gets the link, and a tampered unfinished quote is flagged
+{ const p = payload([pageLine('mow', 'X', 5000, F0, { first: true })]); const r = await send(p);
+  ok('sent quote has a resume link', r.rec.resume === '/quote/?r=mow.X.5000.1w.1.1&f=normal.flat.direct.normal&src=followup', r.rec.resume);
+  const l = pageLine('mow', 'X', 5000, F0, { first: false }); l.price = 1;
+  await post({ kind: 'partial', ref: 'OCQ-261205-PBAD', email: 'p3@example.com', postal: 'V9P 2M9', local: true, lines: [l], f: F0, text: 'x', priceList: P.built, elapsedMs: 9000 });
+  ok('tampered unfinished quote is flagged', /^MISMATCH/.test(filed('OCQ-261205-PBAD').priceCheck) && filed('OCQ-261205-PBAD').lines[0].price === 80, filed('OCQ-261205-PBAD').priceCheck); }
+// 16 anonymous visit steps: fixed vocabulary only, updated in place, junk ignored
+{ const v = { kind: 'visit', vid: 'Vabc123def4', stage: 'service', zone: 'local', services: ['mow', 'nope', '<script>'], priced: true, emailGiven: false, phone: true, seconds: 42, elapsedMs: 42000, name: 'Should Not Be Kept', postal: 'V9P 2M9' };
+  const a = await post(v), b = await post(Object.assign({}, v, { stage: 'form' })), c = await post(Object.assign({}, v, { vid: 'bad', stage: 'form' })), d = await post(Object.assign({}, v, { vid: 'Vzzzzzzzzz1', stage: 'hacked' }));
+  const rec = [...store.entries()].find(([k]) => k.includes('leads/visits/') && k.endsWith('Vabc123def4.json'))[1];
+  ok('visit step is recorded, updated in place, with no personal fields', a.status === 200 && b.status === 200 && rec.stage === 'form' && rec.services.join() === 'mow' && rec.priced === true && !('name' in rec) && !('postal' in rec) && !JSON.stringify(rec).includes('V9P'), rec);
+  ok('malformed visit steps are ignored', (await c.json()).skipped === true && (await d.json()).skipped === true && [...store.keys()].filter(k => k.includes('leads/visits/')).length === 1); }
+
+console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+process.exit(fails ? 1 : 0);

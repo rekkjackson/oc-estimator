@@ -16,8 +16,37 @@ const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
-const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '' };
+const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null };
 const $ = q => document.querySelector(q);
+const KEEP = 'ocq-draft-1', KEEP_PC = 'ocq-postal-1';
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, c: S.c, ref: S.ref, vid: S.vid })); } catch (x) { /* private mode: nothing kept */ }
+  // the postal code alone is remembered on this device, so a follow-up link or a later visit opens straight to prices
+  try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
+function restore() {
+  try { const d = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (!d || Date.now() - d.at > 12 * 3600e3) return false;
+    const sel = (Array.isArray(d.sel) ? d.sel : []).filter(x => x && off(x.id)).map(x => { const o = off(x.id), pre = P.sizes[o.size].presets, q = Math.max(1, Math.min(LIMIT[o.m] || 100000, Math.round(+x.q) || pre[0][1]));
+      return { id: o.id, tier: o.fam ? (o.tiers[x.tier] ? x.tier : Object.keys(o.tiers)[0]) : 'X', q, preset: pre.findIndex(p => p[1] === q), first: x.first !== false, freq: x.freq === '2w' ? '2w' : '1w', times: x.times === 2 ? 2 : 1 }; });
+    S.sel = sel; S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true;
+    Object.keys(S.f).forEach(k => { if (d.f && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], d.f[k])) S.f[k] = d.f[k]; });
+    if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'nt', 'pc2'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
+    if (/^OCQ-\d{6}-[A-Z0-9]{4}$/.test(d.ref || '')) S.ref = d.ref;
+    if (/^V[a-z0-9]{10}$/.test(d.vid || '')) S.vid = d.vid;
+    return true; } catch (x) { return false; }
+}
+// a follow-up email links back to the same quote: ?r=<service.level.size.frequency.visits.firstcut>~…&f=<site answers>
+// (choices only, nothing personal). Applied once, then removed from the address so a reload keeps later edits.
+function fromLink(r, f) {
+  const sel = [];
+  String(r).split('~').slice(0, 20).forEach(tok => { const [id, t, q, fr, tm, fi] = tok.split('.'), o = off(id); if (!o || sel.some(x => x.id === id)) return;
+    const pre = P.sizes[o.size].presets, qq = Math.max(1, Math.min(LIMIT[o.m] || 100000, Math.round(+q) || pre[0][1]));
+    sel.push({ id, tier: o.fam ? (o.tiers[t] ? t : o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: qq, preset: pre.findIndex(x => x[1] === qq), first: fi !== '0', freq: fr === '2w' ? '2w' : '1w', times: tm === '2' ? 2 : 1 }); });
+  if (!sel.length) return false;
+  S.sel = sel; const fv = String(f || '').split('.');
+  ['condition', 'slope', 'access', 'ground'].forEach((k, i) => { if (P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], fv[i])) S.f[k] = fv[i]; });
+  S.back = true;
+  try { const u = new URL(location.href); u.searchParams.delete('r'); u.searchParams.delete('f'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ }
+  return true;
+}
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '$' + (+n || 0).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money0 = n => '$' + Math.round(+n || 0).toLocaleString('en-CA');
@@ -42,14 +71,25 @@ const freeVisit = () => mode() === 'local' && ON().assessFreeLocal;
 const visitShort = () => freeVisit() ? 'Free site visit' : fee() + ' assessment, credited';
 const visitLong = () => freeVisit() ? 'a free site visit' : `a ${fee()} assessment, credited to your project`;
 const springOn = () => ON().spring && new Date().toISOString().slice(0, 10) < ON().spring.until;
+function proof(cls) {
+  const pr = ON().proof; if (!pr) return '';
+  const g = pr.google, bits = [];
+  if (g && g.rating && g.count) bits.push(`<a href="${esc(g.url)}" target="_blank" rel="noopener"><span class="st" aria-hidden="true">★</span> ${esc(g.rating)} on Google <span class="muted">(${esc(g.count)} reviews)</span></a>`);
+  (pr.items || []).forEach(t => bits.push(`<span>${esc(t)}</span>`));
+  return bits.length ? `<div class="proof${cls ? ' ' + cls : ''}">${bits.join('')}</div>` : '';
+}
 const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w': 32, '2w': 16 } };
 
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
 fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).then(d => {
   P = d; E = OCE.Engine(P); tsInit();
-  (params.get('s') || '').split(',').map(s => s.trim()).filter(off).forEach(id => add(id, false));
+  // a link that names services starts fresh; otherwise pick up where this tab left off
+  const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
+  if (params.get('r') && fromLink(params.get('r'), params.get('f'))) { /* quote reopened from a follow-up link */ }
+  else if (linked.length) linked.forEach(id => add(id, false)); else restore();
   const pc = pcNorm(params.get('pc')); if (pc) S.pc = pc;
+  if (!S.pc) { try { const kpc = pcNorm(localStorage.getItem(KEEP_PC)); if (kpc) { S.pc = kpc; S.returning = true; } } catch (x) { /* nothing kept */ } }
   render();
 }).catch(() => { $('#app').innerHTML = `<div class="note">Prices didn't load. Please call <a href="tel:${TEL}">${PHONE}</a> or email <a href="mailto:${OFFICE}">${OFFICE}</a>.</div>`; });
 
@@ -85,7 +125,7 @@ function focusSel() {
   return k || (a.id ? '#' + a.id : null);
 }
 function render() {
-  const fsel = focusSel(); renderInner();
+  const fsel = focusSel(); renderInner(); keep();
   if (fsel) { const el = document.querySelector(fsel); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); if (el.id === 'pc') el.setSelectionRange(el.value.length, el.value.length); } }
 }
 function tile(o) {
@@ -96,9 +136,10 @@ function tile(o) {
 function renderInner() {
   const L = lines(), T = OCQ.totals(P, L);
   if (S.sent) { renderSent(T); return; }
-  let h = '';
+  let h = proof();
   // 1 — where (decides instant price vs quick check)
   const m = mode(), pcN = pcNorm(S.pc);
+  if (S.back) h += `<div class="note back">Welcome back. ${pcN ? 'Here’s the quote you started. Change anything you like.' : 'Enter your postal code to see the quote you started.'}</div>`;
   if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
   h += `<h2><span class="n">1</span> Where's the property?</h2><div class="card">
     <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="10" placeholder="V9P 1A1" value="${esc(S.pc)}">
@@ -112,24 +153,28 @@ function renderInner() {
   groups.filter(g => !book.includes(g)).forEach(g => {
     if (g === 'Season plans') {
       const pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
-      h += `<div class="seasonhd"><h3>Season plans</h3><p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, on a season agreement billed per visit.</p></div><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
+      h += `<div class="seasonhd"><h3>Season plans</h3><p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</p></div><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
       if (pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
     } else h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
   });
-  h += `<div class="projhd"><h3>Projects and installs, ${esc(ON().projectName || '')}</h3><p>Every yard is different, so we price these on site. ${mode() === 'local' ? 'In your area the site visit is free.' : `Book a ${fee()} assessment and we credit it to your project.${mode() === 'unknown' && ON().assessFreeLocal ? ' Free in ' + esc(LOCAL_NAME()) + '.' : ''}`}</p></div>`;
+  // projects and installs: one row that opens. Local visitors come for season plans first; elsewhere projects are the main offer, so it starts open
+  const projs = P.offerings.filter(o => book.includes(o.group)), projOpen = S.projOpen != null ? S.projOpen : (m !== 'local' || S.sel.some(x => off(x.id).book));
+  h += `<details class="proj" id="proj"${projOpen ? ' open' : ''}><summary><span class="pt"><b>Patios, walls, new lawns and garden projects</b><small>${projs.length} project services · ${mode() === 'local' ? 'free site visit in your area' : `${fee()} site assessment, credited to your project`}</small></span></summary>
+    <div class="projhd"><h3>Projects and installs, ${esc(ON().projectName || '')}</h3><p>Every yard is different, so we price these on site. ${mode() === 'local' ? 'In your area the site visit is free.' : `Book a ${fee()} assessment and we credit it to your project.${mode() === 'unknown' && ON().assessFreeLocal ? ' Free in ' + esc(LOCAL_NAME()) + '.' : ''}`}</p></div>`;
   groups.filter(g => book.includes(g)).forEach(g => { h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`; });
+  h += `</details>`;
   if (!S.sel.length) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:18px">Tap one or more services${m === 'far' ? '' : ' to see prices'}.</p>`; $('#bar').hidden = true; bind(); return; }
   // quick site questions (only when a priced service uses them)
   const fq = factorsNeeded();
   if (fq.length) h += `<div class="card"><b>A couple of quick questions about your yard</b>
-    ${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><label class="l">${esc(F.label)}</label><div class="opts">${F.opts.map(([v, t]) => `<button data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
+    ${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><span class="l">${esc(F.label)}</span><div class="opts" role="group" aria-label="${esc(F.label)}">${F.opts.map(([v, t]) => `<button data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
   </div>`;
   // per service
   L.forEach(l => { h += l.book ? bookCard(l) : l.check ? checkCard(l) : priceCard(l); });
   // 4 — quote
   const instant = T.once.lines.length || T.visit.lines.length;
   h += `<h2><span class="n">3</span> ${instant ? 'Your quote' : onlyBook() ? 'Your site visit' : 'Your request'}</h2><div class="card">${summary(T)}
-    <div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ Saved. We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> (usually the same business day). Ready to go ahead? Book below.</div>` : `
+    <div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ Saved. We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> (usually within an hour or two). Ready to go ahead? Book below.</div>` : `
       <label class="l" for="em0">${instant ? 'Email me this quote' : 'Email me these details'} <span class="muted small">(optional)</span></label>
       <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1">Email it</button></div>
       <div class="err small" id="emerr" role="alert"></div>`}
@@ -151,6 +196,8 @@ function renderInner() {
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div class="err" id="err" role="alert"></div>
     <button class="btn" style="width:100%;margin-top:6px">${cta}</button>
+    ${T.book.some(l => !l.outside) && !freeVisit() ? '' : '<p class="nopay"><b>No payment now.</b> We confirm the details with you before anything is booked.</p>'}
+    ${proof('sm')}
     <p class="help">By sending, you're asking us to contact you by phone, text or email about this request. We don't share or sell your details.</p>
     <p class="help" style="text-align:center;margin-top:10px">Prefer to talk? Call <a href="tel:${TEL}">${PHONE}</a></p>
   </form>`;
@@ -177,8 +224,8 @@ function areaLine(ar, raw) {
 }
 function sizeBlock(o, s, optional) {
   const Z = P.sizes[o.size];
-  return `<label class="l">${esc(Z.label)}${optional ? ' <span class="muted small">(rough is fine, helps us plan)</span>' : ''}</label>
-      <div class="presets">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(Z.unit)}</small></button>`).join('')}
+  return `<span class="l">${esc(Z.label)}${optional ? ' <span class="muted small">(rough is fine, helps us plan)</span>' : ''}</span>
+      <div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(Z.unit)}</small></button>`).join('')}
         <span class="num"><input inputmode="numeric" data-q="${o.id}" value="${s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span></div>
       ${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
 }
@@ -189,13 +236,16 @@ function priceCard(l) {
   const priceTxt = `${money(l.sell)}<small>${o.per === 'visit' ? 'per visit' : o.per === 'year' ? 'per year' : l.times === 2 ? '2 visits, plus GST' : 'plus GST'}</small>`;
   return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price">${priceTxt}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
+      ${o.includes ? `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>` : ''}
       ${sizeBlock(o, s, false)}
-      ${o.fam ? `<label class="l">Choose a level</label><div class="tiers">${Object.keys(o.tiers).map(t => { const p = OCQ.line(E, o, t, s.q, S.f); return `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span><em>${money(p.sell)}</em></button>`; }).join('')}</div>` : ''}
-      ${o.biweekly ? `<div class="q"><label class="l">How often?</label><div class="opts"><button data-freq="${o.id}" data-v="1w" aria-pressed="${l.freq !== '2w'}">Weekly · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '1w' }).sell)}</button><button data-freq="${o.id}" data-v="2w" aria-pressed="${l.freq === '2w'}">Every 2 weeks · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '2w' }).sell)}</button></div>
+      ${o.fam ? `<span class="l">Choose a level</span><div class="tiers" role="group" aria-label="Level">${(() => { const cur = OCQ.line(E, o, s.tier, s.q, S.f).sell, each = l.times === 2 ? ' each visit' : '';
+        return Object.keys(o.tiers).map(t => { const p = OCQ.line(E, o, t, s.q, S.f), d = Math.round((p.sell - cur) * 100) / 100;
+          return `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span><em>${money(p.sell)}${each ? `<small>${each}</small>` : ''}</em>${s.tier === t ? '<i class="dl on">Your choice</i>' : d ? `<i class="dl">${d > 0 ? money(d) + ' more' : money(-d) + ' less'}${each}</i>` : ''}</button>`; }).join(''); })()}</div>` : ''}
+      ${o.biweekly ? `<div class="q"><span class="l">How often?</span><div class="opts" role="group" aria-label="How often"><button data-freq="${o.id}" data-v="1w" aria-pressed="${l.freq !== '2w'}">Weekly · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '1w' }).sell)}</button><button data-freq="${o.id}" data-v="2w" aria-pressed="${l.freq === '2w'}">Every 2 weeks · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '2w' }).sell)}</button></div>
         ${l.freq === '2w' ? `<p class="help">Every two weeks the grass is longer at each visit, so each visit is 1.5× the weekly price. No extra first-cut charge.</p>` : ''}</div>` : ''}
-      ${o.twice ? `<div class="q"><label class="l">How many cleanups?</label><div class="opts"><button data-times="${o.id}" data-v="1" aria-pressed="${(s.times || 1) === 1}">Once</button><button data-times="${o.id}" data-v="2" aria-pressed="${s.times === 2}">Spring and fall (2 visits)</button></div></div>` : ''}
-      ${o.firstCut && l.freq !== '2w' ? `<div class="q first"><label class="l">Is this the first cut of the season, or has it been more than two weeks?</label>
-        <div class="opts"><button data-first="${o.id}" data-v="1" aria-pressed="${!!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${!l.first}">No, it's been cut recently</button></div>
+      ${o.twice ? `<div class="q"><span class="l">How many cleanups?</span><div class="opts" role="group" aria-label="How many cleanups"><button data-times="${o.id}" data-v="1" aria-pressed="${(s.times || 1) === 1}">Once</button><button data-times="${o.id}" data-v="2" aria-pressed="${s.times === 2}">Spring and fall (2 visits)</button></div></div>` : ''}
+      ${o.firstCut && l.freq !== '2w' ? `<div class="q first"><span class="l">Is this the first cut of the season, or has it been more than two weeks?</span>
+        <div class="opts" role="group" aria-label="First cut of the season"><button data-first="${o.id}" data-v="1" aria-pressed="${!!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${!l.first}">No, it's been cut recently</button></div>
         <p class="help"><b>Why the first cut costs more:</b> long grass takes extra passes, more trimming and more cleanup. The first visit is ${money(l.firstSell)} (1.5× a regular visit), once. Every visit after that is ${money(l.sell)}.</p></div>` : ''}
       ${included(o, s)}
       ${l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : ''}
@@ -207,7 +257,7 @@ function checkCard(l) {
   const o = l.o, s = l.s;
   return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">Quick check first<small>no charge</small></div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}</div>
-      ${o.fam ? `<label class="l">Which level interests you?</label><div class="tiers">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
+      ${o.fam ? `<span class="l">Which level interests you?</span><div class="tiers" role="group" aria-label="Level">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
       ${sizeBlock(o, s, true)}
       ${included(o, s)}
     </div>`;
@@ -217,7 +267,7 @@ function bookCard(l) {
   return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">${l.outside ? 'Outside our area<small>we\'ll let you know</small>' : `Priced on site<small>${visitShort()}</small>`}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
       ${l.outside ? `<div class="note">We build projects from ${esc(ON().projectName || 'Nanaimo to Qualicum Beach')}. Send your details anyway and we'll tell you honestly whether we can help or who we'd recommend.</div>` : ''}
-      ${o.fam ? `<label class="l">Which level interests you?</label><div class="tiers">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
+      ${o.fam ? `<span class="l">Which level interests you?</span><div class="tiers" role="group" aria-label="Level">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
       ${sizeBlock(o, s, true)}
       ${included(o, s)}
     </div>`;
@@ -226,13 +276,13 @@ function bookCard(l) {
 function summary(T) {
   let h = '<table class="sum">';
   const row = (a, b, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${a}</td><td>${b}</td></tr>`;
-  const desc = l => `${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.per === 'year' ? ' · yearly plan' : ''}${l.freq === '2w' ? ' · every 2 weeks' : l.freq === '1w' ? ' · weekly' : ''}${l.times === 2 ? ' · spring and fall, ' + money(l.unit) + ' each' : ''}</span>`;
+  const desc = l => `${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.o.includes ? ' · haul-away included' : ''}${l.per === 'year' ? ' · yearly plan' : ''}${l.freq === '2w' ? ' · every 2 weeks' : l.freq === '1w' ? ' · weekly' : ''}${l.times === 2 ? ' · spring and fall, ' + money(l.unit) + ' each' : ''}</span>`;
   if (T.visit.lines.length) {
     h += row('<b>Regular visits</b>', '');
     T.visit.lines.forEach(l => { h += row(desc(l), money(l.sell) + '<br><span class="muted small">per visit</span>'); });
     h += row('GST (5%)', money(T.visit.gst), 's') + row('Each visit', money(T.visit.total), 't');
     if (T.visit.firstExtra) h += row(`First visit <span class="muted small">(includes the first cut of the season)</span>`, money(T.visit.firstTotal), 's');
-    h += row(`<span class="muted small">Season agreement, ${esc(SEASON().label)}, billed per visit</span>`, '', 's');
+    h += row(`<span class="muted small">${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</span>`, '', 's');
   }
   if (T.once.lines.length) {
     h += row('<b>One-time work</b>', '');
@@ -259,7 +309,8 @@ function summary(T) {
 
 function chosen(L) {
   return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + P.sizes[l.o.size].unit + ' = '
-    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'QUICK CHECK (outside local area) — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : '')));
+    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'QUICK CHECK (outside local area) — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
+    + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : ''));
 }
 function quoteText(L, T, c) {
   const pc = pcNorm(c.pc), ar = pc ? areaOf(pc) : null;
@@ -280,8 +331,8 @@ function quoteText(L, T, c) {
 // structured lines for the office systems (Homeworks hand-off): what was chosen and, for priced lines, the exact
 // per-visit price and budgeted hours per Homeworks item, as the engine computed them
 function sysLines(L) {
-  return L.map(l => { const o = l.o, z = { id: o.id, kind: l.book ? (l.outside ? 'outside' : 'siteVisit') : l.check ? 'quickCheck' : 'priced', name: o.name, tier: l.tierName || '', q: l.q, unit: P.sizes[o.size].unit, per: o.per || 'once' };
-    if (!l.book) { z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
+  return L.map(l => { const o = l.o, z = { id: o.id, kind: l.book ? (l.outside ? 'outside' : 'siteVisit') : l.check ? 'quickCheck' : 'priced', name: o.name, tier: l.tierName || '', q: l.q, unit: P.sizes[o.size].unit, per: o.per || 'once', t: l.tier };
+    if (!l.book) { z.first = !!(l.first && l.firstSell); z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
     return z; });
 }
 const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'quick check' : 'site visit';
@@ -294,12 +345,27 @@ function savePartial(wantsCopy) {
   const key = [em, pc, S.mk, L.map(l => l.id + l.tier + l.q).join()].join('|');
   if (key === S.partialKey && !wantsCopy) return;
   S.partialKey = key; S.partials++;
-  const body = { kind: 'partial', ref: S.ref, wantsCopy: !!(wantsCopy || S.saved), email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T),
+  const body = { kind: 'partial', ref: S.ref, wantsCopy: !!(wantsCopy || S.saved), email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f,
     text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
   try { fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}); } catch (x) { /* best effort */ }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') savePartial(); });
-addEventListener('pagehide', () => savePartial());
+const STAGES = ['postal', 'service', 'form', 'sent'];
+let stepSent = '', stepN = 0;
+function step() {
+  if (!API || !P) return;
+  const m = mode(); if (m === 'unknown') return;
+  const started = ['nm', 'ph', 'ad'].some(k => (S.c[k] || '').trim());
+  const stage = S.sent && S.sent.how === 'form' ? 'sent' : !S.sel.length ? 'postal' : started ? 'form' : 'service';
+  const services = S.sel.map(x => x.id), key = stage + '|' + services.join();
+  if (key === stepSent || stepN >= 5 || STAGES.indexOf(stage) < STAGES.indexOf(stepSent.split('|')[0])) return;
+  stepSent = key; stepN++;
+  const body = { kind: 'visit', vid: S.vid, stage, zone: m === 'local' ? 'local' : projOK() ? 'far' : 'outside', services, priced: m === 'local' && S.sel.some(x => !off(x.id).book),
+    emailGiven: EM_RE.test(S.em) || EM_RE.test((S.c.em || '').trim()), returning: S.returning || S.back, phone: matchMedia('(max-width: 700px)').matches, seconds: Math.round((Date.now() - T0) / 1000),
+    ref: S.sent || S.saved ? S.ref : '', track, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
+  try { fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}); } catch (x) { /* best effort */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { savePartial(); step(); } });
+addEventListener('pagehide', () => { savePartial(); step(); });
 
 // the bot-check token for this send: ready now, or wait up to 8 s (then '' and the filer decides; the email fallback catches it)
 function tsToken() {
@@ -319,7 +385,7 @@ function dbg(m) { if (!DEBUG) return; let el = document.getElementById('dbg'); i
 let tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
 // Turnstile runs in the background as soon as the page opens, so a token is usually ready before Send.
 // If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
-function tsShow(on) { const el = $('#ts'); if (el) el.classList.toggle('on', !!on); }
+function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
 function tsInit() {
   dbg('bot check: ' + (ON().turnstileSiteKey ? 'starting' : 'off'));
   const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
@@ -340,30 +406,40 @@ async function submit(e) {
   const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: $('#pc2').value.trim(), wh: $('#wh').value, nt: $('#nt').value.trim().slice(0, 1500) };
   const err = $('#err');
   dbg('send pressed');
-  if (!c.nm) return err.textContent = 'Please add your name.';
-  if (!/\d{3}.*\d{3}.*\d{4}/.test(c.ph) && !/@/.test(c.em)) return err.textContent = 'Please add a phone number or email so we can reach you.';
-  if (c.em && !EM_RE.test(c.em)) return err.textContent = 'That email address doesn’t look right.';
-  if (!c.ad) return err.textContent = 'Please add the property address.';
-  if (!pcNorm(c.pc)) return err.textContent = 'Please add the property’s postal code (example: V9P 1A1).';
+  const bad = (id, msg) => { err.textContent = msg; const el = $('#' + id); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); } };
+  if (!c.nm) return bad('nm', 'Please add your name.');
+  if (!/\d{3}.*\d{3}.*\d{4}/.test(c.ph) && !/@/.test(c.em)) return bad('ph', 'Please add a phone number or email so we can reach you.');
+  if (c.em && !EM_RE.test(c.em)) return bad('em', 'That email address doesn’t look right.');
+  if (!c.ad) return bad('ad', 'Please add the property address.');
+  if (!pcNorm(c.pc)) return bad('pc2', 'Please add the property’s postal code (example: V9P 1A1).');
   c.pc = pcNorm(c.pc); apiErr = '';
   if (c.pc !== pcNorm(S.pc)) { const before = mode(); S.pc = c.pc; if (mode() !== before) { render(); const e2 = $('#err'); if (e2) e2.textContent = 'We updated your quote for that postal code. Please check it, then send.'; const b = $('#book'); if (b) b.scrollIntoView({ block: 'start' }); return; } }
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — quick check' : ''}${T.book.length ? ' — site visit' : ''}`;
   let text = quoteText(L, T, c);
   sending = true; const btn = $('#req button'); if (btn) btn.disabled = true;
-  setTimeout(() => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; }, 8000);
+  const unlock = () => { sending = false; const b2 = $('#req button'); if (b2) b2.disabled = false; };
   if (API) {
     err.textContent = ON().turnstileSiteKey && !tsTok ? 'Checking you’re a real person…' : 'Sending…';
     const ts = await tsToken(); err.textContent = 'Sending…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
-    const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 15000);
-    try {
-      const r = await fetch(API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' }) });
-      clearTimeout(tmo);
-      const j = await r.json().catch(() => ({}));
-      dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
-      if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return; }
-      apiErr = r.status + ' ' + (j.error || '') + (tsErr ? ' (' + tsErr + ')' : '');
-    } catch (x) { clearTimeout(tmo); apiErr = (x && x.name === 'AbortError' ? 'timed out after 15 s' : 'network ' + (x && x.message || '')); dbg('send failed: ' + apiErr); }
+    // same reference on every attempt, so a request that did arrive is never filed twice
+    const body = JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' });
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 12000);
+      let again = false;
+      try {
+        const r = await fetch(API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body });
+        clearTimeout(tmo);
+        const j = await r.json().catch(() => ({}));
+        dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
+        if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); step(); return; }
+        apiErr = r.status + ' ' + (j.error || '') + (tsErr ? ' (' + tsErr + ')' : '');
+        again = r.status >= 500;
+      } catch (x) { clearTimeout(tmo); apiErr = (x && x.name === 'AbortError' ? 'timed out after 12 s' : 'network ' + (x && x.message || '')); dbg('send failed: ' + apiErr); again = true; }
+      if (!again || attempt === 2) break;
+      const e3 = $('#err'); if (e3) e3.textContent = 'Weak connection. Trying once more…';
+      await new Promise(res => setTimeout(res, 1500));
+    }
   }
   if (WEB3FORMS_KEY) {
     err.textContent = 'Sending…';
@@ -373,7 +449,7 @@ async function submit(e) {
       const j = await r.json();
       if (!j.success) throw new Error(j.message || 'not sent');
       sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return;
-    } catch (x) { sending = false; err.innerHTML = `That didn't send. Please call <a href="tel:${TEL}">${PHONE}</a> or <a href="${mailto(subject, text)}">email it instead</a>.`; return; }
+    } catch (x) { unlock(); err.innerHTML = `That didn't send. Please call <a href="tel:${TEL}">${PHONE}</a> or <a href="${mailto(subject, text)}">email it instead</a>.`; return; }
   }
   if (apiErr) text += '\n(Website filing failed: ' + apiErr.trim() + ')';
   location.href = mailto(subject, text);
@@ -385,12 +461,13 @@ function renderSent(T) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'to arrange a quick look and confirm your price' : 'to confirm and book';
   $('#app').innerHTML = S.sent.how === 'form'
-    ? `<div class="ok"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.</div>`
-    : `<div class="ok"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
+    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}</div>`
+    : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
   $('#app').innerHTML += `<div class="card" style="margin-top:14px">${summary(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.saved = null; S.back = false; stepSent = ''; stepN = 0; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
   $('#prt').onclick = () => print();
+  const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
 
 function bind() {
@@ -411,6 +488,7 @@ function bind() {
     const again = document.querySelector(`[data-q="${s.id}"]`); if (again) again.focus();
   });
   // postal code and email: update in place (no re-render while typing)
+  const pj = $('#proj'); if (pj) pj.addEventListener('toggle', () => { S.projOpen = pj.open; });
   const pc = $('#pc');
   // re-render whenever the pricing mode or the project-area answer changes
   const zone = () => mode() + '|' + projOK();
@@ -428,7 +506,7 @@ function bind() {
     // the contact email and postal code follow step 2 until the visitor changes them here
     ['nm', 'ph', 'em', 'ad', 'wh', 'nt', 'pc2'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, pc2: pcNorm(S.pc) }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;
-      el.oninput = el.onchange = () => { S.c[k] = el.value; }; });
+      el.oninput = el.onchange = () => { S.c[k] = el.value; el.removeAttribute('aria-invalid'); keep(); }; });
 
   }
 }

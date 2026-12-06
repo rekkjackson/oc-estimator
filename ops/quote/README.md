@@ -34,9 +34,15 @@ Cloudflare Pages project connected to this repo (no build command, no output dir
 - `POST /api/quote` (`functions/api/quote.js`) — files each request in the PRIVATE repo rekkjackson/oc-leads as `leads/quotes/<YYYY-MM>/<ref>.json`,
   and unfinished quotes with an email as `leads/partial/<YYYY-MM>/<ref>.json` (same ref if they later send it).
   Secret `GITHUB_TOKEN`: fine-grained, Contents read/write on oc-leads ONLY (keeps the public-facing function away from payroll data).
-  Guards: same-site Origin, JSON only, 12 KB max, honeypot, 4 s minimum, 5 per 10 min per visitor, no IP stored.
+  Guards: same-site Origin, JSON only, 32 KB max, honeypot, 4 s minimum, 8 sends and 6 unfinished-quote saves per 10 min per visitor, no IP stored.
+  Price check: the function recomputes every priced line from `quote/prices.json` with the page's own engine and files ITS figures
+  (`lines[].price`, `parts`, `totals` incl. GST). `priceCheck` is `ok`, `MISMATCH: …` (subject gets `[CHECK PRICE]`, text says do not
+  confirm yet) or `unverified: …`. A lead is never dropped over it. The same reference sent twice is filed once.
+  Test before deploying a change to the function or the price logic:
+  `npx esbuild functions/api/quote.js --bundle --format=esm --outfile=/tmp/filer.mjs && node ops/quote/test_filer.mjs /tmp/filer.mjs`
 - `_headers` — strict Content-Security-Policy and other headers for /quote/* and /api/*.
-- `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`.
+- `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`, and only the instant quote's own files are served
+  (`/quote/`, `/api/`, `/engine.js`, `/icons/`, `/fonts/`). The estimator, crew apps, price data and ops scripts answer 404 there.
 On GitHub Pages there is no function, so the page falls back to the customer's email app. If the function fails, same fallback.
 The hourly lead intake reads `leads/quotes/` and alerts office@, and lists unfinished quotes (`leads/partial/`) for follow-up.
 
@@ -46,3 +52,20 @@ rock uses a Homeworks crew photo). Product/catalogue shots are not used as "our 
 Bot check: Cloudflare Turnstile, on when online.turnstileSiteKey (offerings.json) is set AND the Pages secret
 TURNSTILE_SECRET exists. Set the site key first, deploy, then add the secret.
 Analytics: Cloudflare Web Analytics (cookieless), enabled in the Pages project; allowed by the CSP in _headers.
+
+What the price includes: `"includes"` on an offering (offerings.json) is shown beside the price, in the quote summary and in the
+office copy. Dec 2026: seasonal cleanup and leaf & debris cleanup include hauling away the green waste (owner confirmed).
+Proof strip: `online.proof` = Google rating and review count (with the date checked, `asOf`; update by hand when it moves),
+plus short facts the owner has confirmed ("Insured", "In business since 2020"). Review text is not copied onto the page.
+No season agreement on the page (owner decision, Dec 2026: keep it frictionless; season terms go on the official estimate if needed).
+
+Follow-up and drop-off (Dec 2026):
+- Unfinished quotes (`leads/partial`) now carry the same server-checked `lines`, `totals` and `priceCheck` as sent quotes, with service
+  names taken from the price list (nothing a visitor typed can appear in a service name).
+- `resume` on both record kinds is a link back to the same choices (`/quote/?r=…&f=…&src=followup`): service, level, size, frequency,
+  visits, first cut and the site answers. Nothing personal. The page remembers the postal code on the device, so the link opens
+  straight to prices on the same phone and asks only for the postal code on another one.
+- Anonymous visit steps go to `leads/visits/<YYYY-MM>/<id>.json` (postal -> service -> form -> sent; area, services, device size,
+  campaign tags; no name, email, address or postal code). Report: `node ops/quote/funnel.js <oc-leads checkout> [days]`.
+- Local visitors see projects folded into one row under the priced services; elsewhere the row starts open.
+- Wording: "billed per visit. Change or cancel any time with 14 days' notice." and "No payment now" under the send button (owner approved).

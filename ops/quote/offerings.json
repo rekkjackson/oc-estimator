@@ -150,7 +150,8 @@
    "imgPos": "center 55%",
    "note": "Priced per visit. Most season-plan customers book spring and fall.",
    "twice": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "includes": "Hauling away the green waste is included in this price."
   },
   {
    "id": "leaves",
@@ -168,7 +169,8 @@
    "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing.",
    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_leaf_collection.jpg",
    "imgPos": "center",
-   "note": "One visit, finished with blowing."
+   "note": "One visit, finished with blowing.",
+   "includes": "Hauling away the green waste is included in this price."
   },
   {
    "id": "hedge",
@@ -919,7 +921,7 @@
    ]
   },
   "access": {
-   "label": "Access",
+   "label": "How do we get to the work area?",
    "opts": [
     [
      "direct",
@@ -994,6 +996,18 @@
   "projectCodes": [
    "V0R 2H0"
   ],
-  "turnstileSiteKey": "0x4AAAAAAGgPlivN1htIQThW"
+  "turnstileSiteKey": "0x4AAAAAAGgPlivN1htIQThW",
+  "proof": {
+   "google": {
+    "rating": 4.5,
+    "count": 23,
+    "asOf": "2026-12-05",
+    "url": "https://www.google.com/maps/place/?q=place_id:ChIJ6U_UgZZh5mYR1tJ3GS31fL0"
+   },
+   "items": [
+    "Insured",
+    "In business since 2020"
+   ]
+  }
  }
 }
