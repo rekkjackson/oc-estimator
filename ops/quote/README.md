@@ -77,3 +77,11 @@ offers the windows with spots left; picking one is optional. The filer holds the
 (references only) and the quote record carries `visit { date, part, label, held }`. A full window answers 409 and the page offers
 the others. No payment on the page: the $45 assessment outside V9P is paid at the visit and credited (owner left this to us).
 The lead intake puts a to-do on the calendar on the day of the visit; the owner sets the exact arrival time.
+
+Step-by-step flow (Dec 2026, replaces the single long page): postal code -> "What do you need help with?" (`online.problems`:
+plain problems that map to services; several services under one problem ask "which?") or "see all services" -> one size
+question per service (plain words for lawn sizes: third element of a preset) -> the price (levels, frequency, first cut as
+one line, the yard question that drives the price; slope and access folded away) -> booking. The phone back button steps
+through the screens. Measured for one mowing price: about 100 words and 2 taps after the postal code (was 701 words, 8 screens).
+Assessment fee: `online.assessFreeAll: true` makes the site visit free everywhere (owner: until we are at capacity). Set it
+to false to bring back the fee outside V9P; the page, the filer and the intake wording all follow `freeVisit`.

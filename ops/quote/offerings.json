@@ -604,19 +604,23 @@
    "presets": [
     [
      "Small",
-     2500
+     2500,
+     "townhouse or small yard"
     ],
     [
      "Medium",
-     5000
+     5000,
+     "typical city lot"
     ],
     [
      "Large",
-     8000
+     8000,
+     "big or corner lot"
     ],
     [
      "Acreage",
-     15000
+     15000,
+     "a third of an acre or more"
     ]
    ],
    "help": "Mowed grass only. A typical city lot lawn is 3,000\u20136,000 sq ft."
@@ -1033,6 +1037,92 @@
    "closed": [
     "2026-12-26"
    ]
-  }
+  },
+  "assessFreeAll": true,
+  "problems": [
+   {
+    "id": "cut",
+    "label": "My lawn needs regular cutting",
+    "ids": [
+     "mow"
+    ]
+   },
+   {
+    "id": "reset",
+    "label": "The yard is overgrown and needs a reset",
+    "ask": "What kind of cleanup?",
+    "ids": [
+     "cleanup",
+     "leaves"
+    ]
+   },
+   {
+    "id": "beds",
+    "label": "My garden beds need regular care",
+    "ids": [
+     "gardencare"
+    ]
+   },
+   {
+    "id": "mulch",
+    "label": "My beds need fresh mulch, soil or rock",
+    "ask": "What do the beds need?",
+    "ids": [
+     "mulch",
+     "soil",
+     "rock",
+     "gravel"
+    ]
+   },
+   {
+    "id": "trim",
+    "label": "Hedges or shrubs need trimming",
+    "ask": "What needs trimming?",
+    "ids": [
+     "hedge",
+     "shrubs"
+    ]
+   },
+   {
+    "id": "water",
+    "label": "Sprinklers need turning on, off or a tune-up",
+    "ask": "What does the irrigation need?",
+    "ids": [
+     "startup",
+     "winterize",
+     "tuneup",
+     "irrcare"
+    ]
+   },
+   {
+    "id": "gutters",
+    "label": "Gutters need cleaning",
+    "ids": [
+     "gutters"
+    ]
+   },
+   {
+    "id": "build",
+    "label": "I want something built or installed",
+    "ask": "What are you planning?",
+    "ids": [
+     "patio",
+     "walkway",
+     "wall",
+     "newlawn",
+     "lawnreno",
+     "newbed",
+     "raised",
+     "edging",
+     "pavercare"
+    ]
+   },
+   {
+    "id": "all",
+    "label": "Look after everything for me",
+    "pkg": true,
+    "hint": "Mowing, garden care, spring and fall cleanup"
+   }
+  ]
  }
 }

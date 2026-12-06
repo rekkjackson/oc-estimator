@@ -60,7 +60,8 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('tampered price is flagged, not trusted', r.status === 200 && /^MISMATCH/.test(r.rec.priceCheck) && r.rec.lines[0].price === real && r.rec.lines[0].pagePrice === 5 && /^\[CHECK PRICE\]/.test(r.rec.subject) && /DO NOT CONFIRM/.test(r.rec.text), r.rec); }
 // 3 instant price claimed outside the local area
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })], { contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }); const r = await send(p);
-  ok('instant price outside V9P is flagged', /^MISMATCH/.test(r.rec.priceCheck) && r.rec.local === false && r.rec.freeVisit === false, r.rec.priceCheck); }
+  ok('instant price outside V9P is flagged', /^MISMATCH/.test(r.rec.priceCheck) && r.rec.local === false, r.rec.priceCheck);
+  ok('site visits are free everywhere while the assessment fee is switched off', P.online.assessFreeAll === true && r.rec.freeVisit === true); }
 // 4 quick check outside the area with the list price: fine
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: false, kind: 'quickCheck' })], { local: false, freeVisit: false, check: ['mow'], contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }); const r = await send(p);
   ok('quick check outside the area verifies and has no customer total', r.rec.priceCheck === 'ok' && r.rec.totals.perVisit === null, r.rec); }

@@ -175,7 +175,7 @@ export function verifyPrices(q, rec, P = PRICES) {
   const local = !!fsa && (on.localFSA || ['V9P']).includes(fsa);
   const issues = [];
   if (rec.local !== local) issues.push('page said ' + (rec.local ? 'local' : 'not local') + ' for ' + (pcode || 'no postal code'));
-  rec.local = local; rec.freeVisit = local && !!on.assessFreeLocal;
+  rec.local = local; rec.freeVisit = !!on.assessFreeAll || (local && !!on.assessFreeLocal);
   if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
   if (!q.f || typeof q.f !== 'object') { rec.priceCheck = 'unverified: sent from an older copy of the page'; return rec; }
   const E = OCE.Engine(P), f = {};
@@ -262,7 +262,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-05d', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-06a', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
