@@ -338,9 +338,10 @@
    "factors": [],
    "lead": "Turn your sprinklers back on, check every zone and set the controller.",
    "scope": "Controlled spring startup of the agreed irrigation system, visible zone-by-zone checks and initial controller programming. Routine adjustments that need no parts are included. Repairs, replacement parts, deeper diagnostics and additional systems are quoted separately.",
-   "img": "img/sprinkler.jpg",
+   "img": "img/sprinklers-running.jpg",
    "imgPos": "center",
-   "note": "Parts and repairs are extra."
+   "note": "Parts and repairs are extra.",
+   "realPhoto": true
   },
   {
    "id": "winterize",
@@ -352,9 +353,10 @@
    "factors": [],
    "lead": "Shut down and blow out your sprinklers before the first freeze.",
    "scope": "Controlled isolation and manufacturer-suitable winterization of the specified accessible zones, with controller shutdown and a service record. We review the shutoff, backflow, sensors and compressor requirements. Repairs, extra zones and specialist testing are separate items.",
-   "img": "img/sprinkler.jpg",
+   "img": "img/sprinklers-running.jpg",
    "imgPos": "center",
-   "note": "Parts and repairs are extra."
+   "note": "Parts and repairs are extra.",
+   "realPhoto": true
   },
   {
    "id": "tuneup",
