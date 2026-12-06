@@ -69,3 +69,11 @@ Follow-up and drop-off (Dec 2026):
   campaign tags; no name, email, address or postal code). Report: `node ops/quote/funnel.js <oc-leads checkout> [days]`.
 - Local visitors see projects folded into one row under the priced services; elsewhere the row starts open.
 - Wording: "billed per visit. Change or cancel any time with 14 days' notice." and "No payment now" under the send button (owner approved).
+
+Site-visit windows (Dec 2026): `online.visits` in offerings.json = estimating days (0 = Sunday … 6 = Saturday; now Wednesday and
+Saturday), the windows in a day (morning 10 to 1, afternoon 1 to 4), `perWindow` spots (2), `daysAhead` (21), `cutoffHour`
+(3 pm Pacific the day before closes tomorrow's windows) and `closed` dates (add a date here to block a day off). A project quote
+offers the windows with spots left; picking one is optional. The filer holds the spot in `leads/slots.json` in the leads repo
+(references only) and the quote record carries `visit { date, part, label, held }`. A full window answers 409 and the page offers
+the others. No payment on the page: the $45 assessment outside V9P is paid at the visit and credited (owner left this to us).
+The lead intake puts a to-do on the calendar on the day of the visit; the owner sets the exact arrival time.

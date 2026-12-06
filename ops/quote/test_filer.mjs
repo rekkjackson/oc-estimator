@@ -16,15 +16,19 @@ const filer = await import(pathToFileURL(path.resolve(process.argv[2] || '/tmp/f
 const E = OCE.Engine(P);
 
 // ---- fake GitHub contents API
-const store = new Map(); let puts = 0, failNext = 0;
+const store = new Map(), vers = new Map(); let puts = 0, failNext = 0, slotsDown = false, raceOnce = false;
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), key = u.split('/contents/')[1];
   const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   if (!key) return res(404, {});
-  if ((opt.method || 'GET') === 'GET') return store.has(key) ? res(200, { sha: 'abc' }) : res(404, {});
+  if (slotsDown && key === 'leads/slots.json') return res(500, {});
+  if ((opt.method || 'GET') === 'GET') return store.has(key) ? res(200, { sha: 'sha' + (vers.get(key) || 0), content: Buffer.from(JSON.stringify(store.get(key))).toString('base64') }) : res(404, {});
   if (failNext) { failNext--; return res(500, {}); }
   const b = JSON.parse(opt.body);
   if (store.has(key) && !b.sha) return res(422, { message: 'sha was not supplied' });
+  if (store.has(key) && b.sha !== 'sha' + (vers.get(key) || 0)) return res(409, { message: 'stale sha' });
+  vers.set(key, (vers.get(key) || 0) + 1);
+  if (raceOnce && key === 'leads/slots.json') { raceOnce = false; const cur = JSON.parse(Buffer.from(b.content, 'base64').toString('utf8')); const k = Object.keys(cur).pop(); const old = store.get(key) || {}; store.set(key, Object.assign({}, old, { [k]: (old[k] || []).concat('OCQ-261205-OTHR') })); return res(409, { message: 'someone else wrote first' }); }
   puts++; store.set(key, JSON.parse(Buffer.from(b.content, 'base64').toString('utf8'))); return res(201, {});
 };
 const env = { GITHUB_TOKEN: 'test' };
@@ -110,6 +114,26 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   const rec = [...store.entries()].find(([k]) => k.includes('leads/visits/') && k.endsWith('Vabc123def4.json'))[1];
   ok('visit step is recorded, updated in place, with no personal fields', a.status === 200 && b.status === 200 && rec.stage === 'form' && rec.services.join() === 'mow' && rec.priced === true && !('name' in rec) && !('postal' in rec) && !JSON.stringify(rec).includes('V9P'), rec);
   ok('malformed visit steps are ignored', (await c.json()).skipped === true && (await d.json()).skipped === true && [...store.keys()].filter(k => k.includes('leads/visits/')).length === 1); }
+
+// 17 site-visit windows: list, hold, fill up, retry, closed window, and never losing the lead
+{ const get = async () => (await (await filer.onRequestGet({ env, request: new Request('https://quote.example/api/quote?slots=1') })).json());
+  const first = await get(), w = first.slots[0], cap = P.online.visits.perWindow;
+  ok('windows on offer are listed with spots left', first.ok && first.slots.length >= 4 && first.slots.every(s => s.left === cap && /^\d{4}-\d{2}-\d{2}$/.test(s.date)) && [3, 6].includes(new Date(w.date + 'T12:00:00Z').getUTCDay()), first.slots && first.slots.slice(0, 3));
+  const patio = () => ({ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: 'Signature', q: 300, unit: 'sq ft', per: 'once', t: 'S' });
+  const a = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part } }); const ra = await send(a);
+  ok('a quote can hold a window; the record names it', ra.status === 200 && ra.rec.visit.held === true && ra.rec.visit.date === w.date && /\((10 am to 1 pm|1 to 4 pm)\)$/.test(ra.rec.visit.label) && / — visit /.test(ra.rec.subject), ra.rec && ra.rec.visit);
+  const again = await send(a); ok('sending the same quote again does not take a second spot', again.status === 200 && (await get()).slots[0].left === cap - 1);
+  raceOnce = true; const b2 = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part } }); const rb = await send(b2);
+  ok('two customers at the same moment: the later one loses the last spot and is offered the rest', cap === 2 ? (rb.status === 409 && rb.body.error === 'window full' && rb.body.slots[0].left === 0) : true, rb);
+  const c3 = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part } }); const rc = await post(c3);
+  ok('a full window answers 409 and files nothing', rc.status === 409 && ![...store.keys()].some(k => k.endsWith(c3.ref + '.json')) && (await get()).slots[0].left === 0);
+  const d4 = payload([patio()], { book: ['patio'], visit: { date: '2020-01-01', part: 'am' } }); const rd = await post(d4);
+  ok('a window that is not on offer is refused', rd.status === 409 && (await rd.json()).error === 'window closed');
+  const e5 = payload([pageLine('mow', 'X', 5000, F0, { first: false })], { visit: { date: first.slots[2].date, part: first.slots[2].part } }); const re = await send(e5);
+  ok('a quote with nothing to see on site ignores a window', re.status === 200 && !re.rec.visit && (await get()).slots[2].left === cap);
+  slotsDown = true; const f6 = payload([patio()], { book: ['patio'], visit: { date: first.slots[2].date, part: first.slots[2].part } }); const rf = await send(f6); slotsDown = false;
+  ok('if the window cannot be recorded the lead is still filed, marked not held', rf.status === 200 && rf.rec.visit.held === false && /NOT HELD/.test(rf.rec.subject), rf.rec && rf.rec.visit);
+  ok('slot file holds references only', Object.values(store.get('leads/slots.json')).flat().every(x => /^OCQ-/.test(x)), store.get('leads/slots.json')); }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

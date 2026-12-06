@@ -1008,6 +1008,31 @@
     "Insured",
     "In business since 2020"
    ]
+  },
+  "visits": {
+   "days": [
+    3,
+    6
+   ],
+   "windows": [
+    {
+     "id": "am",
+     "name": "morning",
+     "hours": "10 am to 1 pm"
+    },
+    {
+     "id": "pm",
+     "name": "afternoon",
+     "hours": "1 to 4 pm"
+    }
+   ],
+   "perWindow": 2,
+   "daysAhead": 21,
+   "cutoffHour": 15,
+   "tz": "America/Vancouver",
+   "closed": [
+    "2026-12-26"
+   ]
   }
  }
 }

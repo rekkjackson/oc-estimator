@@ -8,6 +8,9 @@
    Anonymous visit steps (kind "visit": how far a visitor got, which services, no name, email, address or postal code) go to
    leads/visits/<YYYY-MM>/<id>.json so the office can see where people drop off (ops/quote/funnel.js). Capped per visitor and per hour;
    a failed visit write never affects a quote.
+   Site-visit windows (online.visits in the price list): GET ?slots=1 lists the windows on offer and how many spots are left;
+   a quote that asks for one claims it in leads/slots.json (one small file, updated atomically). A full window answers 409 so
+   the page can offer another; if the claim cannot be recorded the quote is still filed, marked "not held".
    Records carry `resume`: a link back to the same choices (services, sizes, site answers; nothing personal) for follow-up emails.
    Prices are never taken on trust: every priced line is recomputed here from quote/prices.json with the same engine the
    page uses (verifyPrices). The server figure is what gets filed; a difference is flagged for the office, the lead is still kept. */
@@ -144,6 +147,16 @@ export async function onRequestPost({ request, env }) {
   if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
   rec.resume = resumeLink(q, rec);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
+  // site-visit window: only for quotes with a project to price on site, only a window currently on offer
+  const want = q.visit && typeof q.visit === 'object' ? { date: clean(q.visit.date, 10), part: clean(q.visit.part, 4) } : null;
+  if (want && rec.lines.some(l => l.kind === 'siteVisit')) {
+    if (OCQ.visitWindows(PRICES).some(w => w.date === want.date && w.part === want.part)) {
+      const got = await claimSlot(env, repo, want.date, want.part, rec.ref);
+      if (got === 'full') return json({ ok: false, error: 'window full', slots: await slotList(env, repo).catch(() => null) }, 409);
+      rec.visit = { date: want.date, part: want.part, label: OCQ.visitLabel(PRICES, want.date, want.part), held: got === 'ok' };
+      rec.subject = (rec.subject + ' — visit ' + rec.visit.label + (rec.visit.held ? '' : ' (NOT HELD, confirm)')).slice(0, 260);
+    } else return json({ ok: false, error: 'window closed', slots: await slotList(env, repo).catch(() => null) }, 409);
+  }
   const ok = await put(env, repo, `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Instant quote ${rec.ref} — ${rec.contact.name}`, rec, false);
   if (ok !== true) return json({ ok: false, error: 'store failed ' + ok }, 502);
   return json({ ok: true, ref: rec.ref });
@@ -197,6 +210,36 @@ export function verifyPrices(q, rec, P = PRICES) {
 }
 
 // write one file to the leads repo; upsert replaces an existing file (needs its sha)
+// ---- site-visit windows: leads/slots.json = { "<date>|<window>": ["<quote ref>", …] }
+const GH = env => ({ Authorization: 'Bearer ' + String(env.GITHUB_TOKEN).trim(), Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' });
+async function readSlots(env, repo) {
+  const r = await fetch(`https://api.github.com/repos/${repo}/contents/leads/slots.json`, { headers: GH(env) });
+  if (r.status === 404) return { map: {}, sha: null };
+  if (!r.ok) throw new Error('slots read ' + r.status);
+  const j = await r.json();
+  let map = {}; try { map = JSON.parse(decodeURIComponent(escape(atob(String(j.content || '').replace(/\s/g, ''))))) || {}; } catch (x) { map = {}; }
+  return { map: map && typeof map === 'object' && !Array.isArray(map) ? map : {}, sha: j.sha || null };
+}
+const slotCount = (map, key) => Array.isArray(map[key]) ? map[key].length : 0;
+// "ok" = this quote holds a spot (also when it already did), "full" = no spot left, "error" = could not be recorded
+export async function claimSlot(env, repo, date, part, ref, P = PRICES) {
+  const V = (P.online || {}).visits || {}, key = date + '|' + part, cap = V.perWindow || 1;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let cur; try { cur = await readSlots(env, repo); } catch (x) { return 'error'; }
+    const list = Array.isArray(cur.map[key]) ? cur.map[key] : [];
+    if (list.includes(ref)) return 'ok';
+    if (list.length >= cap) return 'full';
+    const today = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10), next = {};
+    Object.keys(cur.map).filter(k => k.slice(0, 10) >= today).sort().forEach(k => { next[k] = cur.map[k]; });   // drop past days
+    next[key] = list.concat(ref);
+    const body = { message: `Site visit window ${key} held for ${ref}`, content: b64(JSON.stringify(next, null, 1)) }; if (cur.sha) body.sha = cur.sha;
+    const r = await fetch(`https://api.github.com/repos/${repo}/contents/leads/slots.json`, { method: 'PUT', headers: GH(env), body: JSON.stringify(body) });
+    if (r.ok) return 'ok';
+    if (r.status !== 409 && r.status !== 422) return 'error';   // 409/422 = someone else just wrote: read again and retry
+  }
+  return 'error';
+}
+
 async function put(env, repo, path, message, rec, upsert) {
   const url = `https://api.github.com/repos/${repo}/contents/${path}`;
   const headers = { Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' };
@@ -207,9 +250,19 @@ async function put(env, repo, path, message, rec, upsert) {
   if (!upsert && r.status === 422) { const g = await fetch(url, { headers }); if (g.ok) return true; }
   return r.ok ? true : r.status;
 }
+// windows on offer with spots left (no personal data)
+async function slotList(env, repo) {
+  const V = (PRICES.online || {}).visits || {}, cap = V.perWindow || 1, cur = await readSlots(env, repo);
+  return OCQ.visitWindows(PRICES).map(w => ({ date: w.date, part: w.part, left: Math.max(0, cap - slotCount(cur.map, w.date + '|' + w.part)) }));
+}
 // GET /api/quote = health check, safe to be public: ready or not, and with ?check=1 what is wrong (no token details)
 export async function onRequestGet({ request, env }) {
-  const out = { ok: true, filer: '2026-12-05c', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  if (new URL(request.url).searchParams.get('slots')) {
+    if (!env.GITHUB_TOKEN) return json({ ok: false, error: 'not configured' }, 503);
+    if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
+    try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
+  }
+  const out = { ok: true, filer: '2026-12-05d', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
