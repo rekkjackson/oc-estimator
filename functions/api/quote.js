@@ -35,7 +35,7 @@ function normalizeLines(lines, P = PRICES) {
   return lines.map(l => { const o = P.offerings.find(x => x.id === l.id);
     if (!o) return { id: '', kind: 'unknown', name: '', tier: '', q: null, unit: '', per: '' };
     l.name = o.name; l.unit = (P.sizes[o.size] || {}).unit || ''; l.per = o.per || 'once';
-    l.tier = o.fam && TIER_CODE[l.tier] && o.tiers[TIER_CODE[l.tier]] ? l.tier : '';
+    l.tier = o.tiers && TIER_CODE[l.tier] && o.tiers[TIER_CODE[l.tier]] ? l.tier : '';
     if (o.includes && l.kind === 'priced') l.includes = o.includes;
     return l; });
 }
@@ -43,7 +43,7 @@ function normalizeLines(lines, P = PRICES) {
 export function resumeLink(q, rec, P = PRICES) {
   const raw = Array.isArray(q.lines) ? q.lines : [], parts = [];
   rec.lines.forEach((l, i) => { const o = P.offerings.find(x => x.id === l.id), r = raw[i] || {}; if (!o || !(l.q >= 1)) return;
-    const t = o.fam ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.fam && !o.tiers[t]) return;
+    const t = o.tiers ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.tiers && !o.tiers[t]) return;
     parts.push([o.id, t, Math.round(l.q), l.freq === '2w' ? '2w' : '1w', l.times === 2 ? 2 : 1, r.first === false ? 0 : 1].join('.')); });
   if (!parts.length) return '';
   const f = ['condition', 'slope', 'access', 'ground'].map(k => q.f && typeof q.f[k] === 'string' && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k]) ? q.f[k] : '').join('.');
@@ -265,7 +265,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-06a', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-06b', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

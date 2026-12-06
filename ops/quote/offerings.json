@@ -516,7 +516,7 @@
   {
    "id": "walkway",
    "group": "Patios, walls & paving",
-   "name": "Paver walkway",
+   "name": "Walkway",
    "svc": 474973,
    "size": "surface",
    "m": "area",
@@ -525,13 +525,28 @@
     "slope",
     "access"
    ],
-   "lead": "A continuous paved route with safe transitions and a coordinated finish.",
-   "scope": "A continuous paver path with suitable base preparation, compaction, edge restraints and safe transitions. The route, surface materials and drainage requirements are confirmed before work.",
-   "img": "img/brick-walkway.jpg",
+   "lead": "A new garden path or front walk, in gravel, pavers or natural stone.",
+   "scope": "",
+   "img": "img/gravel-path.jpg",
    "imgPos": "center",
    "lenRatio": 0.5,
-   "note": "Edges assume a walkway about 4 ft wide.",
-   "book": true
+   "book": true,
+   "tiers": {
+    "F": "A compacted gravel path with clean edging: simple, natural and budget-friendly.",
+    "S": "A paver walkway laid in an agreed pattern with edge restraints and a firm, even surface.",
+    "P": "A natural slate or flagstone walkway, hand-fitted on a compacted base."
+   },
+   "tierScope": {
+    "F": "Excavation, separation fabric, a compacted gravel base and a finished gravel surface (for example crushed or pea gravel) with steel or plastic edging along both sides. Stepping stones can be added. Route, width and drainage are confirmed at the site visit.",
+    "S": "Excavation, a compacted gravel base, a levelled bedding layer and pavers in the agreed colour and pattern, with edge restraints and joint sand. Steps, lighting and extra grading are quoted separately.",
+    "P": "Excavation, separation fabric, a compacted gravel base and a levelled bedding layer. Hand-fitted 2 in natural slate or flagstone (for example San Juan Grey slate) with tight, even joints and polymeric joint fill. Steps and lighting are quoted separately."
+   },
+   "tierImg": {
+    "F": "img/gravel-path.jpg",
+    "S": "img/brick-walkway.jpg",
+    "P": "img/flagstone-patio.jpg"
+   },
+   "realPhoto": true
   },
   {
    "id": "wall",

@@ -21,13 +21,13 @@
     if (qf && o.svc) it.qf = { [o.svc]: qf };
     return it;
   }
-  function tiersOf(o) { return o.fam ? Object.keys(o.tiers) : ['X']; }
+  function tiersOf(o) { return o.tiers ? Object.keys(o.tiers) : ['X']; }
   function pickFactors(o, fAll) { const f = {}; (o.factors || []).forEach(k => { if (fAll && fAll[k]) f[k] = fAll[k]; }); return f; }
   const sellOf = (E, it, t, f) => r2(E.priceItem(it, t, { f, level: 1, hourly: 'flat' }, {}).sell);
 
   // one offering at one size. Booked offerings carry no price.
   function line(E, o, tier, q, fAll, opt) {
-    const t = o.fam ? (o.tiers[tier] ? tier : tiersOf(o)[0]) : 'X';
+    const t = o.tiers ? (o.tiers[tier] ? tier : tiersOf(o)[0]) : 'X';
     // photo: priced by the office from the customer's photos (never an online price); book: site visit
     const base = { id: o.id, o, name: o.name, tier: t, tierName: TIER_NAME[t], q, per: o.per || null, book: !!o.book && !o.photo };
     if (o.photo) base.check = true;
