@@ -63,6 +63,9 @@ const pcNorm = v => { const m = String(v || '').toUpperCase().replace(/[\s-]+/g,
 const AREA_CODES = { 'V0R 2H0': ['Lantzville', true] };
 const areaOf = pc => { const x = AREA_CODES[pc] || AREAS[pc.slice(0, 3)]; return x ? { name: x[0], served: x[1] } : { name: '', served: false }; };
 const fee = () => money0(P.assessFee || 45);
+// a site-visit service (photo-quoted services are priced from photos instead, even where they used to be booked)
+const isBook = o => !!o.book && !o.photo;
+const PHOTOS = () => (P.online && P.online.photos) || { text: 'Text 3–4 photos to ' + PHONE + ' and we send your price within one business day.' };
 // instant prices only in the local area; elsewhere maintenance is priced after a quick check (photos or a visit)
 const LOCAL = () => (P.online && P.online.localFSA) || ['V9P'];
 const LOCAL_NAME = () => (P.online && P.online.localName) || 'Parksville and Nanoose Bay';
@@ -128,6 +131,7 @@ function add(id, scroll, times) {
 const sized = (u, w) => /^https:\/\/files\.copilotcrm\.com\//.test(u || '') ? u.split('?')[0] + '?width=' + w + '&format=auto' : u;
 const FROM = {};
 function fromPrice(o) {
+  if (o.photo) return 'Priced from photos';
   if (o.book) return 'Book a site visit';
   if (FROM[o.id] == null) {
     const q = P.sizes[o.size].presets[0][1], t = o.fam ? (o.tiers.F ? 'F' : Object.keys(o.tiers)[0]) : 'X';
@@ -135,15 +139,15 @@ function fromPrice(o) {
     if (o.per !== 'visit' && P.online && P.online.jobMin && P.job_min) v = Math.max(v, P.job_min);
     FROM[o.id] = 'from ' + money0(v) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '');
   }
-  return mode() === 'far' ? 'Priced after a quick check' : FROM[o.id];
+  return mode() === 'far' ? 'Priced from photos' : FROM[o.id];
 }
-function lines() { const far = mode() === 'far'; return S.sel.map(s => { const o = off(s.id); const l = OCQ.line(E, o, s.tier, s.q, S.f, { first: s.first, freq: s.freq, times: s.times }); l.o = o; l.s = s; if (far && !o.book) l.check = true; if (o.book && !projOK()) l.outside = true; return l; }); }
-function factorsNeeded() { const k = new Set(); if (mode() !== 'far') S.sel.forEach(s => { const o = off(s.id); if (!o.book) (o.factors || []).forEach(x => k.add(x)); }); return ['condition', 'slope', 'ground', 'access'].filter(x => k.has(x)); }
-const onlyBook = () => S.sel.length && S.sel.every(s => off(s.id).book);
-const anyCheck = () => mode() === 'far' && S.sel.some(s => !off(s.id).book);
-const anyBook = () => S.sel.some(s => off(s.id).book);
+function lines() { const far = mode() === 'far'; return S.sel.map(s => { const o = off(s.id); const l = OCQ.line(E, o, s.tier, s.q, S.f, { first: s.first, freq: s.freq, times: s.times }); l.o = o; l.s = s; if (far && !isBook(o)) l.check = true; if (isBook(o) && !projOK()) l.outside = true; return l; }); }
+function factorsNeeded() { const k = new Set(); if (mode() !== 'far') S.sel.forEach(s => { const o = off(s.id); if (!o.book && !o.photo) (o.factors || []).forEach(x => k.add(x)); }); return ['condition', 'slope', 'ground', 'access'].filter(x => k.has(x)); }
+const onlyBook = () => S.sel.length && S.sel.every(s => isBook(off(s.id)));
+const anyCheck = () => S.sel.some(s => off(s.id).photo || (mode() === 'far' && !isBook(off(s.id))));
+const anyBook = () => S.sel.some(s => isBook(off(s.id)));
 
-const FOCUS_KEYS = ['save', 'tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg'];
+const FOCUS_KEYS = ['need', 'save', 'tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg'];
 function focusSel() {
   const a = document.activeElement; if (!a || !a.dataset || !$('#app').contains(a)) return a && a.id ? '#' + a.id : null;
   const k = FOCUS_KEYS.filter(x => a.dataset[x] != null).map(x => `[data-${x}="${CSS.escape(a.dataset[x])}"]`).join('');
@@ -154,7 +158,7 @@ function render() {
   if (fsel) { const el = document.querySelector(fsel); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); if (el.id === 'pc') el.setSelectionRange(el.value.length, el.value.length); } }
 }
 function tile(o) {
-  return `<button class="tile${o.book ? ' bk' : ''}" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}">
+  return `<button class="tile${isBook(o) ? ' bk' : ''}" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}">
       <span class="ph">${o.img ? `<img src="${esc(sized(o.img, 480))}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">` : ''}${o.realPhoto ? '<span class="ourwork">Our work</span>' : ''}<span class="ck" aria-hidden="true">✓</span></span>
       <span class="nm">${esc(o.name)}</span><span class="fr">${fromPrice(o)}</span></button>`;
 }
@@ -171,23 +175,40 @@ function renderInner() {
     <div id="area" class="help" aria-live="polite">${areaLine(pcN ? areaOf(pcN) : null, S.pc)}</div></div>`;
   // services appear once we know the area (one field; decides instant price, quick check or site visit)
   if (!pcN) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:14px">Enter your postal code to see the services and prices for your area.</p>`; $('#bar').hidden = true; bind(); return; }
-  // 2 — services
-  h += `<h2><span class="n">2</span> What do you need?</h2>`;
-  if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we take a quick look at your property first (send photos or we stop by), then confirm your price. Projects and installs are booked as a site visit as usual.</div>`;
-  const groups = [...new Set(P.offerings.map(o => o.group))], book = P.groupsBook || [];
-  groups.filter(g => !book.includes(g)).forEach(g => {
-    if (g === 'Season plans') {
-      const pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
-      h += `<div class="seasonhd"><h3>Season plans</h3><p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</p></div><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
-      if (pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
-    } else h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
-  });
-  // projects and installs: one row that opens. Local visitors come for season plans first; elsewhere projects are the main offer, so it starts open
-  const projs = P.offerings.filter(o => book.includes(o.group)), projOpen = S.projOpen != null ? S.projOpen : (m !== 'local' || S.sel.some(x => off(x.id).book));
-  h += `<details class="proj" id="proj"${projOpen ? ' open' : ''}><summary><span class="pt"><b>Patios, walls, new lawns and garden projects</b><small>${projs.length} project services · ${mode() === 'local' ? 'free site visit in your area' : `${fee()} site assessment, credited to your project`}</small></span></summary>
-    <div class="projhd"><h3>Projects and installs, ${esc(ON().projectName || '')}</h3><p>Every yard is different, so we price these on site. ${mode() === 'local' ? 'In your area the site visit is free.' : `Book a ${fee()} assessment and we credit it to your project.${mode() === 'unknown' && ON().assessFreeLocal ? ' Free in ' + esc(LOCAL_NAME()) + '.' : ''}`}</p></div>`;
-  groups.filter(g => book.includes(g)).forEach(g => { h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`; });
-  h += `</details>`;
+  // 2 — what they need: six problem tiles first (a short list of matching services each); "browse all" keeps the full menu
+  const NEEDS = ON().needs || [];
+  if (S.view == null || (S.view && S.view !== 'all' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
+  h += `<h2><span class="n">2</span> What do you need help with?</h2>`;
+  if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we price maintenance from a few photos of your yard (or we stop by, no charge). Projects and installs are booked as a site visit as usual.</div>`;
+  if (S.view === '') {
+    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" loading="lazy" decoding="async">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span><span class="go" aria-hidden="true">›</span></button>`).join('') + `</div>`;
+    h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
+    if (!S.sel.length) { $('#app').innerHTML = h; $('#bar').hidden = true; bind(); return; }
+  }
+  const need = S.view && S.view !== 'all' && NEEDS.find(n => n.id === S.view);
+  if (need) {
+    const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
+    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h3>${esc(need.title)}</h3>${need.pkg ? `<p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}${ids.some(id => isBook(off(id))) ? `<p>Projects are priced on site: ${mode() === 'local' ? 'the site visit is free in your area' : `${fee()} site assessment, credited to your project`}. Smaller touch-ups are priced from photos.</p>` : ''}</div>`;
+    h += `<div class="tiles">` + ids.map(id => tile(off(id))).join('') + `</div>`;
+    if (need.pkg && pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
+    h += `<p class="browse"><button class="lnk" data-need="all">See all services ›</button></p>`;
+  } else if (S.view === 'all') {
+    if (NEEDS.length) h += `<p class="browse up"><button class="lnk" data-need="">‹ Help me choose</button></p>`;
+    const groups = [...new Set(P.offerings.map(o => o.group))], book = P.groupsBook || [];
+    groups.filter(g => !book.includes(g)).forEach(g => {
+      if (g === 'Season plans') {
+        const pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
+        h += `<div class="seasonhd"><h3>Season plans</h3><p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</p></div><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
+        if (pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
+      } else h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
+    });
+    // projects and installs: one row that opens. Local visitors come for season plans first; elsewhere projects are the main offer, so it starts open
+    const projs = P.offerings.filter(o => book.includes(o.group)), projOpen = S.projOpen != null ? S.projOpen : (m !== 'local' || S.sel.some(x => isBook(off(x.id))));
+    h += `<details class="proj" id="proj"${projOpen ? ' open' : ''}><summary><span class="pt"><b>Patios, walls, new lawns and garden projects</b><small>${projs.length} project services · ${mode() === 'local' ? 'free site visit in your area' : `${fee()} site assessment, credited to your project`}</small></span></summary>
+      <div class="projhd"><h3>Projects and installs, ${esc(ON().projectName || '')}</h3><p>Every yard is different, so we price these on site. ${mode() === 'local' ? 'In your area the site visit is free.' : `Book a ${fee()} assessment and we credit it to your project.${mode() === 'unknown' && ON().assessFreeLocal ? ' Free in ' + esc(LOCAL_NAME()) + '.' : ''}`}</p></div>`;
+    groups.filter(g => book.includes(g)).forEach(g => { h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`; });
+    h += `</details>`;
+  }
   if (!S.sel.length) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:18px">Tap one or more services${m === 'far' ? '' : ' to see prices'}.</p>`; $('#bar').hidden = true; bind(); return; }
   // quick site questions (only when a priced service uses them)
   const fq = factorsNeeded();
@@ -233,7 +254,7 @@ function renderInner() {
   let main, sub;
   if (T.once.total) { main = money0(T.once.total); sub = 'one-time, incl. GST' + (T.visit.total ? ' · + ' + money0(T.visit.total) + '/visit' : ''); }
   else if (T.visit.total) { main = money0(T.visit.total); sub = 'per visit, incl. GST'; }
-  else if (T.check.length) { main = 'Quick check'; sub = 'we confirm your price after a look'; }
+  else if (T.check.length) { main = 'From photos'; sub = 'we send your price within one business day'; }
   else if (T.book.every(l => l.outside)) { main = 'Enquiry'; sub = 'outside our project area'; }
   else if (freeVisit()) { main = 'Free'; sub = 'site visit'; }
   else { main = fee(); sub = 'site assessment, credited to your project'; }
@@ -243,10 +264,10 @@ function renderInner() {
   bind();
 }
 function areaLine(ar, raw) {
-  if (!raw) return `Instant prices for ${esc(LOCAL_NAME())}. Further away, we take a quick look first.`;
+  if (!raw) return `Instant prices for ${esc(LOCAL_NAME())}. Further away, we price from a few photos.`;
   if (!ar) return raw.replace(/\s/g, '').length >= 6 ? 'That postal code doesn’t look right (example: V9P 1A1).' : '';
   if (LOCAL().includes(raw.toUpperCase().replace(/\s/g, '').slice(0, 3))) return `✓ ${esc(ar.name)}: our crews are in your area every week. Instant prices below, and project site visits are free.`;
-  return ar.served ? `✓ ${esc(ar.name)}: we work in your area. We'll take a quick look before confirming a price.` : `${ar.name ? esc(ar.name) + ': w' : 'W'}e'll confirm we can get to you and take a quick look before pricing.`;
+  return ar.served ? `✓ ${esc(ar.name)}: we work in your area. We price maintenance from a few photos of your yard.` : `${ar.name ? esc(ar.name) + ': w' : 'W'}e'll confirm we can get to you and take a quick look before pricing.`;
 }
 function sizeBlock(o, s, optional) {
   const Z = P.sizes[o.size];
@@ -281,8 +302,9 @@ function seasonEst(l) { const n = SEASON().visits[l.freq === '2w' ? '2w' : '1w']
 function seasonLine(l) { const e = seasonEst(l); return `<p class="help season">Season estimate: about ${e.n} visits, ${SEASON().label} ≈ <b>${money0(e.total)}</b> plus GST, billed per visit.</p>`; }
 function checkCard(l) {
   const o = l.o, s = l.s;
-  return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">Quick check first<small>no charge</small></div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
+  return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">Priced from photos<small>no charge</small></div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}</div>
+      <p class="inc"><span aria-hidden="true">📷</span> ${o.photo ? 'Hedges, shrubs and garden touch-ups vary a lot, so we price them from photos instead of guessing.' : `Outside ${esc(LOCAL_NAME())} we price from photos.`} After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</p>
       ${o.fam ? `<span class="l">Which level interests you?</span><div class="tiers" role="group" aria-label="Level">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
       ${sizeBlock(o, s, true)}
       ${included(o, s)}
@@ -317,8 +339,8 @@ function summary(T) {
     h += row('GST (5%)', money(T.once.gst), 's') + row('Total', money(T.once.total), 't');
   }
   if (T.check.length) {
-    h += row('<b>Maintenance</b> <span class="muted small">(priced after a quick check)</span>', '');
-    T.check.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.per === 'visit' ? ' · regular visits' : ''}</span>`, 'After a look'); });
+    h += row('<b>Priced from photos</b> <span class="muted small">(no charge)</span>', '');
+    T.check.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.per === 'visit' ? ' · regular visits' : ''}</span>`, 'From photos'); });
   }
   if (T.book.length) {
     h += row('<b>Projects</b> <span class="muted small">(priced on site)</span>', '');
@@ -327,7 +349,7 @@ function summary(T) {
   }
   h += '</table>';
   if (T.book.some(l => !l.outside)) h += `<div class="note"><b>How projects work:</b> we visit, measure and talk through options with you, then send a written price. ${freeVisit() ? 'In your area the site visit is free.' : `The ${fee()} assessment is credited in full when you go ahead.`}</div>`;
-  if (T.check.length) h += `<div class="note"><b>Why a quick check:</b> you're outside ${esc(LOCAL_NAME())}, where our crews run every week. We'll look at the property (photos you send, or a stop-by at no charge) and confirm your price before anything is booked.</div>`;
+  if (T.check.length) h += `<div class="note"><b>Priced from photos:</b> ${esc(PHOTOS().text)} Include your reference number. Prefer we come by? Just say so, no charge.</div>`;
   if ((T.visit.lines.length || T.once.lines.length) && mode() === 'unknown') h += `<div class="note">These are ${esc(LOCAL_NAME())} prices. Add your postal code at the top to confirm yours.</div>`;
   if (T.visit.lines.length || T.once.lines.length) h += `<p class="help">Prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. They're based on what you've told us; we confirm the scope at your property, and if anything's different you get the new price before we start. Quote valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
   return h;
@@ -335,7 +357,7 @@ function summary(T) {
 
 function chosen(L) {
   return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + P.sizes[l.o.size].unit + ' = '
-    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'QUICK CHECK (outside local area) — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
+    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
     + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : ''));
 }
 function quoteText(L, T, c) {
@@ -347,7 +369,7 @@ function quoteText(L, T, c) {
   out.push('', ...chosen(L));
   if (T.visit.total) out.push('Per visit incl. GST: ' + money(T.visit.total) + (T.visit.firstExtra ? ' (first visit ' + money(T.visit.firstTotal) + ')' : ''));
   if (T.once.total) out.push('One-time total incl. GST: ' + money(T.once.total) + (T.once.minTop ? ' (includes minimum charge)' : ''));
-  if (T.check.length) out.push('Quick check needed before pricing: ' + T.check.map(l => l.name).join(', '));
+  if (T.check.length) out.push('Price from photos (customer was asked to text photos to the office line): ' + T.check.map(l => l.name).join(', '));
   if (T.book.some(l => !l.outside)) out.push('Projects: book ' + (freeVisit() ? 'FREE site visit (V9P)' : fee() + ' site assessment (credited)'));
   if (T.book.some(l => l.outside)) out.push('Projects outside Nanaimo–Qualicum: enquiry only, reply honestly');
   out.push('', 'Price list ' + P.built + ' · page ' + location.pathname);
@@ -361,7 +383,7 @@ function sysLines(L) {
     if (!l.book) { z.first = !!(l.first && l.firstSell); z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
     return z; });
 }
-const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'quick check' : 'site visit';
+const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'priced from photos' : 'site visit';
 
 // ---- abandoned quote: if the visitor gave an email and leaves without sending, save it once (max 3 updates)
 function savePartial(wantsCopy) {
@@ -441,7 +463,7 @@ async function submit(e) {
   c.pc = pcNorm(c.pc); apiErr = '';
   if (c.pc !== pcNorm(S.pc)) { const before = mode(); S.pc = c.pc; if (mode() !== before) { render(); const e2 = $('#err'); if (e2) e2.textContent = 'We updated your quote for that postal code. Please check it, then send.'; const b = $('#book'); if (b) b.scrollIntoView({ block: 'start' }); return; } }
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
-  const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — quick check' : ''}${T.book.length ? ' — site visit' : ''}`;
+  const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — photos' : ''}${T.book.length ? ' — site visit' : ''}`;
   let text = quoteText(L, T, c);
   const wantsVisit = T.book.some(l => !l.outside) && S.visit ? S.visit : null, visitLabel = wantsVisit ? OCQ.visitLabel(P, wantsVisit.date, wantsVisit.part) : '';
   if (visitLabel) text += '\nSite visit window requested: ' + visitLabel;
@@ -493,19 +515,21 @@ const mailto = (subject, text) => 'mailto:' + OFFICE + '?subject=' + encodeURICo
 
 function renderSent(T) {
   $('#bar').hidden = true;
-  const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'to arrange a quick look and confirm your price' : 'to confirm and book';
+  const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
   $('#app').innerHTML = S.sent.how === 'form'
     ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. We’ll confirm your exact arrival time by text or email.` : ''}</div>`
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
+  if (S.sent.how === 'form' && T.check.length) $('#app').innerHTML += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
   $('#app').innerHTML += `<div class="card" style="margin-top:14px">${summary(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.saved = null; S.back = false; S.visit = null; S.slots = null; stepSent = ''; stepN = 0; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.back = false; S.visit = null; S.slots = null; stepSent = ''; stepN = 0; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
 
 function bind() {
   document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const id = b.dataset.tog; if (S.sel.some(s => s.id === id)) S.sel = S.sel.filter(s => s.id !== id); else add(id, true); render(); });
+  document.querySelectorAll('[data-need]').forEach(b => b.onclick = () => { S.view = b.dataset.need; render(); const h2 = document.querySelectorAll('#app h2')[1]; if (h2) h2.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { S.sel = S.sel.filter(s => s.id !== b.dataset.rm); render(); });
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.f[b.dataset.f] = b.dataset.v; render(); });
   document.querySelectorAll('[data-freq]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.freq).freq = b.dataset.v; render(); });

@@ -66,10 +66,17 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('quick check outside the area verifies and has no customer total', r.rec.priceCheck === 'ok' && r.rec.totals.perVisit === null, r.rec); }
 // 5 every priced offering x tier x preset x some factors agrees with the page
 { let bad = 0, cnt = 0; const fs = [F0, { condition: 'heavy', slope: 'steep', access: 'restricted', ground: 'normal' }, { condition: 'light', slope: 'moderate', access: 'direct', ground: 'normal' }];
-  for (const o of P.offerings) { if (o.book) continue; for (const t of OCQ.tiersOf(o)) for (const [, q] of P.sizes[o.size].presets) for (const f of fs) for (const opt of [{ first: true, freq: '1w', times: 1 }, { first: false, freq: '2w', times: 2 }]) {
+  for (const o of P.offerings) { if (o.book || o.photo) continue; for (const t of OCQ.tiersOf(o)) for (const [, q] of P.sizes[o.size].presets) for (const f of fs) for (const opt of [{ first: true, freq: '1w', times: 1 }, { first: false, freq: '2w', times: 2 }]) {
     const p = payload([pageLine(o.id, t, q, f, opt)], { f }), rec = { contact: { postal: 'V9P 2M9' }, local: true, lines: p.lines.map(l => ({ id: l.id, kind: l.kind, tier: l.tier, freq: l.freq, times: l.times, price: l.price, firstCutExtra: l.firstCutExtra == null ? null : l.firstCutExtra })) };
     filer.verifyPrices(p, rec); cnt++; if (rec.priceCheck !== 'ok') { bad++; if (bad < 4) console.error(o.id, t, q, rec.priceCheck); } } }
   ok(`page and server agree on all ${cnt} priced combinations`, bad === 0 && cnt > 300, bad); }
+// 5b photo-quoted services: sent as quickCheck (no customer price) they verify; sent as an instant price they are flagged
+{ const p = payload([pageLine('hedge', 'X', 25, F0, { kind: 'quickCheck' })], { check: ['hedge'] }); const r = await send(p);
+  ok('photo-quoted hedge trimming files as quickCheck with no customer total', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'quickCheck' && r.rec.totals.oneTime === null, r.rec.priceCheck); }
+{ const l = pageLine('mulch', 'X', P.sizes[P.offerings.find(o => o.id === 'mulch').size].presets[0][1], F0, { kind: 'quickCheck' }); const p = payload([l], { check: ['mulch'] }); const r = await send(p);
+  ok('photo-quoted mulch refresh (no online price at all) files cleanly', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'quickCheck' && r.rec.lines[0].price === null, r.rec.priceCheck); }
+{ const p = payload([pageLine('hedge', 'X', 25, F0, {})]); const r = await send(p);
+  ok('an instant price for a photo-quoted service is flagged', /^MISMATCH/.test(r.rec.priceCheck) && /priced from photos/.test(r.rec.priceCheck), r.rec.priceCheck); }
 // 6 minimum charge on small one-time work, and spring + fall cleanup
 { const p = payload([pageLine('cleanup', 'S', 2500, F0, { times: 2 })]); const r = await send(p), one = OCQ.line(E, P.offerings.find(o => o.id === 'cleanup'), 'S', 2500, F0).sell;
   ok('spring and fall cleanup: per-visit price filed, total is two visits plus GST', r.rec.priceCheck === 'ok' && r.rec.lines[0].price === one && r.rec.totals.oneTime === Math.round(one * 2 * 1.05 * 100) / 100, r.rec.totals); }

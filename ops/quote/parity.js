@@ -34,7 +34,8 @@ for (const f of F) for (const o of priced) for (const t of Q.tiersOf(o)) for (co
 if ((M.travel || {}).parksville !== 0) fail('SETUP', 'estimator travel for Parksville is not 0; local online prices would differ');
 const estTotal = ls => { const t = EF.jobTotals(job(ls, 'parksville'), {}, null, null, null); const lg = ctx.logistics(job(ls, 'parksville'), null).reduce((a, x) => a + x.sell, 0);
   const sub = t.sub + lg, top = sub > 0 && sub < M.job_min ? M.job_min - sub : 0; return (sub + top) * (1 + M.gst); };
-const one = priced.filter(o => o.per !== 'visit');
+// photo-quoted services carry a list price for the office but never count in a customer's online total
+const one = priced.filter(o => o.per !== 'visit' && !o.photo);
 const combos = [];
 for (const o of one) for (const t of Q.tiersOf(o)) for (const [, q] of PUB.sizes[o.size].presets) combos.push([[o, t, q]]);
 for (let i = 0; i < one.length; i++) for (let k = i + 1; k < one.length; k++) combos.push([[one[i], Q.tiersOf(one[i])[0], PUB.sizes[one[i].size].presets[0][1]], [one[k], Q.tiersOf(one[k]).slice(-1)[0], PUB.sizes[one[k].size].presets[0][1]]]);

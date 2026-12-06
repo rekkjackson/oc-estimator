@@ -187,6 +187,9 @@ export function verifyPrices(q, rec, P = PRICES) {
     if (out.kind === 'unknown' && (l.kind === 'priced' || l.kind === 'quickCheck')) { issues.push('a service the price list does not have was dropped'); return; }
     if (out.kind !== 'priced' && out.kind !== 'quickCheck') return;
     const o = P.offerings.find(x => x.id === out.id);
+    // photo-quoted services the office prices from photos: no online price to check (and never an instant price)
+    if (o && o.photo && out.kind === 'priced') issues.push(o.id + ': priced from photos, not online');
+    if (o && o.photo && o.book) { out.kind = 'quickCheck'; out.price = null; out.parts = []; return; }
     if (!o || o.book) { issues.push(out.id + ': not a service priced online'); out.price = null; out.parts = []; return; }
     if (out.kind === 'priced' && !local) issues.push(o.id + ': instant price outside the local area');
     const t = o.fam ? (o.tiers[l.t] ? l.t : TIER_CODE[out.tier]) : 'X';
@@ -262,7 +265,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-05d', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-06a', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

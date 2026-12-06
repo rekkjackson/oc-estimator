@@ -120,3 +120,17 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .vbtn[disabled]{opacity:.55;cursor:not-allowed}.vbtn[disabled] i{color:var(--mut)}
 .vbtn.none{width:100%;margin-top:10px;min-height:44px;font-weight:600}
 .vbtn:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
+/* problem-first start: six "what do you need" tiles, each opens a short list of services */
+.needs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.need{display:flex;align-items:stretch;text-align:left;background:#fff;border:2px solid transparent;border-radius:var(--r);box-shadow:var(--sh);overflow:hidden;padding:0;min-height:96px;cursor:pointer;font:inherit;color:inherit}
+.need:hover{border-color:var(--brand)}
+.need .ph{position:relative;flex:0 0 112px;background:linear-gradient(135deg,#dfe9dc,#c7d8c2)}
+.need .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.need .nt{flex:1;display:flex;flex-direction:column;justify-content:center;padding:10px 12px;gap:3px}
+.need .nt b{font-size:18px;line-height:1.2}.need .nt small{color:var(--mut);font-size:14px;line-height:1.3}
+.need .go{align-self:center;padding:0 12px 0 0;font-size:28px;color:var(--fir2)}
+.needhd{margin:2px 0 10px}.needhd h3{margin:6px 0 4px;font:700 19px/1.2 var(--body);color:var(--ink);text-transform:none;letter-spacing:0}.needhd p{color:var(--mut);font-size:15px;margin-top:4px}
+.browse{margin:12px 0 0}.browse.up{margin:0 0 6px}
+.lnk{background:none;border:0;padding:8px 0;font:600 16px var(--body);color:var(--fir2);cursor:pointer;min-height:44px}
+.lnk:hover{text-decoration:underline}
+.note.photos{margin-top:14px}.note.photos .btn{margin-top:8px}

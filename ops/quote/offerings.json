@@ -44,11 +44,6 @@
    },
    "lead": "Regular weeding and bed care on a schedule we agree with you.",
    "scope": "",
-   "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074112_a22d1ee7486f9.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074126_4bf34b61c67bc.jpg",
-    "P": "https://files.copilotcrm.com/301/1796074132_aa987ee0b7f89.jpg"
-   },
    "img": "img/front-beds.jpg",
    "imgPos": "center 60%",
    "note": "Priced per visit on a season agreement, mid-March to end of October. If the beds are overgrown now, we start with a Seasonal cleanup.",
@@ -75,14 +70,10 @@
    },
    "lead": "Startup, winterization and optional summer visits in one yearly plan.",
    "scope": "",
-   "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074189_8dbbbdc66344c.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
-    "P": "https://files.copilotcrm.com/301/1796074203_b8580bfc6d75f.jpg"
-   },
-   "img": "https://files.copilotcrm.com/301/1796074195_040ea97f60d26.jpg",
-   "imgPos": "right center",
-   "note": "Priced per year: startup in spring, winterization in fall."
+   "img": "https://files.copilotcrm.com/301/1716829888_6654bec0b78ff.jpg",
+   "imgPos": "center 55%",
+   "note": "Priced per year: startup in spring, winterization in fall.",
+   "realPhoto": true
   },
   {
    "id": "aerate",
@@ -141,11 +132,6 @@
    },
    "lead": "A one-time spring or fall reset of beds, edges and hard surfaces.",
    "scope": "",
-   "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074138_5eb29e65adf76.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074144_7889f9a6962e1.jpg",
-    "P": "https://files.copilotcrm.com/301/1796074150_78f54387a95c1.jpg"
-   },
    "img": "img/courtyard-cleanup.jpg",
    "imgPos": "center 55%",
    "note": "Priced per visit. Most season-plan customers book spring and fall.",
@@ -167,10 +153,11 @@
    ],
    "lead": "A one-time visit to clear fallen leaves and light debris.",
    "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_leaf_collection.jpg",
-   "imgPos": "center",
+   "img": "https://files.copilotcrm.com/301/1762556466_1fb3109a7b0ec.jpg",
+   "imgPos": "center 75%",
    "note": "One visit, finished with blowing.",
-   "includes": "Hauling away the green waste is included in this price."
+   "includes": "Hauling away the green waste is included in this price.",
+   "realPhoto": true
   },
   {
    "id": "hedge",
@@ -185,9 +172,11 @@
    ],
    "lead": "A clean, even trim for established hedges, with clippings removed.",
    "scope": "Trimming of the agreed hedge lengths, faces and tops to a consistent profile, with clipping collection and cleanup. Height, access and seasonal suitability are checked before pricing. Major reductions, old-wood cuts and unsafe access require further assessment.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_hedge_trimming.jpg",
+   "img": "https://files.copilotcrm.com/301/vs9SQ6cM2RpR344UU9Q9.jpg",
    "imgPos": "center",
-   "note": "Hedges up to about 8 ft. Taller or overgrown hedges are confirmed on site."
+   "note": "Hedges up to about 8 ft. Taller or overgrown hedges are confirmed on site.",
+   "photo": true,
+   "realPhoto": true
   },
   {
    "id": "shrubs",
@@ -202,8 +191,145 @@
    ],
    "lead": "Trim and shape shrubs so they stay tidy and suit their space.",
    "scope": "Species-appropriate trimming and shaping of the named shrubs, with clipping collection and work-area cleanup.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_shrub_shaping.jpg",
-   "imgPos": "center"
+   "img": "https://files.copilotcrm.com/301/1717703906_666214e2927ba.jpg",
+   "imgPos": "center 40%",
+   "photo": true,
+   "realPhoto": true
+  },
+  {
+   "id": "mulch",
+   "group": "Touch-ups and refreshes",
+   "name": "Garden bed refresh (mulch)",
+   "fam": "beds",
+   "size": "garden",
+   "m": "area",
+   "lenFromArea": 4.5,
+   "factors": [
+    "condition",
+    "access"
+   ],
+   "tiers": {
+    "F": "Refresh established beds with a clean, carefully finished mulch renewal.",
+    "S": "Reset tired beds with thorough preparation, defined edges and fresh mulch."
+   },
+   "tierScope": {
+    "F": "A mulch renewal for suitable existing beds, including isolated surface weeds and litter, careful spreading and a tidy finish. We protect plant crowns and root flares and confirm the specified depth. Deep weeding, excavation, old-mulch removal and planting are separate items.",
+    "S": "Thorough hand weeding, suitable light preparation and cutbacks, a natural-edge recut and the specified mulch installation. We check the finished mulch depth and tidy the worked areas. Major soil replacement and additional disposal are quoted separately."
+   },
+   "lead": "Fresh mulch for established beds.",
+   "scope": "",
+   "note": "Includes mulch at about 3 in depth.",
+   "tierImg": {
+    "S": "img/bed-mulch.jpg"
+   },
+   "img": "img/bed-mulch.jpg",
+   "imgPos": "center 65%",
+   "book": true,
+   "realPhoto": true,
+   "photo": true
+  },
+  {
+   "id": "soil",
+   "group": "Touch-ups and refreshes",
+   "name": "Garden soil top-up",
+   "svc": 474941,
+   "size": "garden",
+   "m": "area",
+   "factors": [
+    "access"
+   ],
+   "lead": "Replenish suitable garden areas with the agreed soil blend and depth.",
+   "scope": "Placement of the specified soil blend on suitable existing growing areas, raked to the agreed depth and grade. The estimate identifies material quantities, delivery and access. Deep excavation and major ground correction are separately scoped.",
+   "note": "Includes garden soil at about 3 in depth.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_soil_preparation.jpg",
+   "imgPos": "center",
+   "book": true,
+   "photo": true
+  },
+  {
+   "id": "edging",
+   "group": "Touch-ups and refreshes",
+   "name": "Garden edging",
+   "fam": "edging",
+   "size": "edge",
+   "m": "len",
+   "factors": [
+    "ground",
+    "access"
+   ],
+   "tiers": {
+    "F": "Restore a crisp, natural division between your lawn and garden beds.",
+    "S": "Define your garden with a neat, securely installed flexible edge.",
+    "P": "Add a durable masonry border with a clean, consistent alignment."
+   },
+   "tierScope": {
+    "F": "Recutting of the measured natural lawn-to-bed edge, collection of the resulting debris and a clean finish. Installed edging and substantial root removal are quoted separately.",
+    "S": "Installation of the specified flexible edging to the agreed line, with suitable stakes and a neat finish. Major roots, significant grade retention and additional excavation are separately assessed.",
+    "P": "Installation of the selected brick or paver border, with an appropriate base, restraint and safe transitions. Your proposal defines the alignment, material and finish. Structural retaining walls are a separate service."
+   },
+   "lead": "A crisp line between lawn and beds.",
+   "scope": "",
+   "tierImg": {
+    "P": "img/brick-edge.jpg"
+   },
+   "img": "img/brick-edge.jpg",
+   "imgPos": "center 70%",
+   "book": true,
+   "realPhoto": true,
+   "photo": true
+  },
+  {
+   "id": "rock",
+   "group": "Touch-ups and refreshes",
+   "name": "Decorative rock",
+   "svc": 474952,
+   "size": "surface",
+   "m": "area",
+   "factors": [
+    "access"
+   ],
+   "lead": "Finish selected landscape areas with decorative stone.",
+   "scope": "Preparation and installation of the specified decorative stone in the agreed areas, finished clear of plants and drainage outlets. The estimate defines stone type, depth and preparation. Major excavation and drainage work are quoted separately; routine weed management remains necessary.",
+   "note": "Includes decorative stone at about 3 in depth.",
+   "img": "https://files.copilotcrm.com/301/1776699748_1602b50191207.jpg",
+   "imgPos": "center",
+   "book": true,
+   "realPhoto": true,
+   "photo": true
+  },
+  {
+   "id": "gravel",
+   "group": "Touch-ups and refreshes",
+   "name": "Gravel surface refresh",
+   "svc": 474962,
+   "size": "surface",
+   "m": "area",
+   "factors": [
+    "access"
+   ],
+   "lead": "Refresh a suitable existing gravel area with the agreed aggregate.",
+   "scope": "Raking or light regrading of a suitable existing gravel surface, with the specified replenishment aggregate and finish. A stable foundation is required. Failed subbase, major drainage work and engineered vehicle-load requirements are separately assessed.",
+   "note": "Includes top-up gravel.",
+   "img": "https://files.copilotcrm.com/301/1776699737_f9af805ffe0be.jpg",
+   "imgPos": "center",
+   "book": true,
+   "photo": true,
+   "realPhoto": true
+  },
+  {
+   "id": "pavercare",
+   "group": "Touch-ups and refreshes",
+   "name": "Paver cleaning & joint sand",
+   "svc": 474975,
+   "size": "surface",
+   "m": "area",
+   "factors": [],
+   "lead": "Refresh suitable paving through the agreed cleaning and joint-maintenance work.",
+   "scope": "The agreed cleaning, joint preparation and compatible sand replacement for suitable ground-level paving. Sealing and structural repairs are included only when specifically listed.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_joint_sand.jpg",
+   "imgPos": "center",
+   "book": true,
+   "photo": true
   },
   {
    "id": "startup",
@@ -243,23 +369,10 @@
    "factors": [],
    "lead": "Adjust coverage and watering times for summer heat.",
    "scope": "A summer review of zone coverage, overspray, visible pressure symptoms and seasonal watering requirements. Routine adjustments and controller programming are included. Replacement parts, trenching and extended diagnostics are quoted separately.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_summer_tune_up.jpg",
-   "imgPos": "center",
-   "note": "Parts and repairs are extra."
-  },
-  {
-   "id": "gutters",
-   "group": "Home exterior",
-   "name": "Gutter cleaning",
-   "svc": 474985,
-   "size": "gutter",
-   "m": "len",
-   "factors": [],
-   "lead": "Clear the gutters and downspout openings, and tell you about anything we notice.",
-   "scope": "Removal of organic debris from suitable accessible gutters and visible outlet openings, with work-area cleanup and notes on visible defects. Access is checked before work. Roof repairs, deep drain clearing and unsafe high access are outside this service.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_gutter_cleaning.jpg",
-   "imgPos": "center",
-   "note": "Single-storey, ladder-accessible gutters."
+   "img": "https://files.copilotcrm.com/301/1716829888_6654bec0b78ff.jpg",
+   "imgPos": "center 55%",
+   "note": "Parts and repairs are extra.",
+   "realPhoto": true
   },
   {
    "id": "wash",
@@ -293,7 +406,8 @@
    "scope": "Installation and planned removal of suitable outdoor lights in the agreed low-access locations, using safe attachments and a checked power route. The proposal identifies customer-owned or separately supplied lights, removal timing and customer storage. Roof walking and electrical alterations are excluded.",
    "note": "Price is for hanging and removal with your own lights. We can supply lights at extra cost.",
    "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_holiday_lighting.jpg",
-   "imgPos": "center"
+   "imgPos": "center",
+   "photo": true
   },
   {
    "id": "lawnreno",
@@ -313,131 +427,10 @@
    },
    "lead": "Thicken a thin or tired lawn.",
    "scope": "",
-   "tierImg": {
-    "F": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
-    "S": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
-    "P": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_dethatching.jpg"
-   },
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_core_aeration.jpg",
-   "imgPos": "center",
-   "book": true
-  },
-  {
-   "id": "mulch",
-   "group": "Lawn & garden upgrades",
-   "name": "Garden bed refresh (mulch)",
-   "fam": "beds",
-   "size": "garden",
-   "m": "area",
-   "lenFromArea": 4.5,
-   "factors": [
-    "condition",
-    "access"
-   ],
-   "tiers": {
-    "F": "Refresh established beds with a clean, carefully finished mulch renewal.",
-    "S": "Reset tired beds with thorough preparation, defined edges and fresh mulch."
-   },
-   "tierScope": {
-    "F": "A mulch renewal for suitable existing beds, including isolated surface weeds and litter, careful spreading and a tidy finish. We protect plant crowns and root flares and confirm the specified depth. Deep weeding, excavation, old-mulch removal and planting are separate items.",
-    "S": "Thorough hand weeding, suitable light preparation and cutbacks, a natural-edge recut and the specified mulch installation. We check the finished mulch depth and tidy the worked areas. Major soil replacement and additional disposal are quoted separately."
-   },
-   "lead": "Fresh mulch for established beds.",
-   "scope": "",
-   "note": "Includes mulch at about 3 in depth.",
-   "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074156_d9a6cbcd90e09.jpg",
-    "S": "img/bed-mulch.jpg"
-   },
-   "img": "img/bed-mulch.jpg",
-   "imgPos": "center 65%",
-   "book": true,
-   "realPhoto": true
-  },
-  {
-   "id": "soil",
-   "group": "Lawn & garden upgrades",
-   "name": "Garden soil top-up",
-   "svc": 474941,
-   "size": "garden",
-   "m": "area",
-   "factors": [
-    "access"
-   ],
-   "lead": "Replenish suitable garden areas with the agreed soil blend and depth.",
-   "scope": "Placement of the specified soil blend on suitable existing growing areas, raked to the agreed depth and grade. The estimate identifies material quantities, delivery and access. Deep excavation and major ground correction are separately scoped.",
-   "note": "Includes garden soil at about 3 in depth.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_soil_preparation.jpg",
-   "imgPos": "center",
-   "book": true
-  },
-  {
-   "id": "edging",
-   "group": "Lawn & garden upgrades",
-   "name": "Garden edging",
-   "fam": "edging",
-   "size": "edge",
-   "m": "len",
-   "factors": [
-    "ground",
-    "access"
-   ],
-   "tiers": {
-    "F": "Restore a crisp, natural division between your lawn and garden beds.",
-    "S": "Define your garden with a neat, securely installed flexible edge.",
-    "P": "Add a durable masonry border with a clean, consistent alignment."
-   },
-   "tierScope": {
-    "F": "Recutting of the measured natural lawn-to-bed edge, collection of the resulting debris and a clean finish. Installed edging and substantial root removal are quoted separately.",
-    "S": "Installation of the specified flexible edging to the agreed line, with suitable stakes and a neat finish. Major roots, significant grade retention and additional excavation are separately assessed.",
-    "P": "Installation of the selected brick or paver border, with an appropriate base, restraint and safe transitions. Your proposal defines the alignment, material and finish. Structural retaining walls are a separate service."
-   },
-   "lead": "A crisp line between lawn and beds.",
-   "scope": "",
-   "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074352_c77c5076973d2.jpg",
-    "S": "https://files.copilotcrm.com/301/1796074367_ed29b3868e3ed.jpg",
-    "P": "img/brick-edge.jpg"
-   },
-   "img": "img/brick-edge.jpg",
-   "imgPos": "center 70%",
-   "book": true,
-   "realPhoto": true
-  },
-  {
-   "id": "rock",
-   "group": "Lawn & garden upgrades",
-   "name": "Decorative rock",
-   "svc": 474952,
-   "size": "surface",
-   "m": "area",
-   "factors": [
-    "access"
-   ],
-   "lead": "Finish selected landscape areas with decorative stone.",
-   "scope": "Preparation and installation of the specified decorative stone in the agreed areas, finished clear of plants and drainage outlets. The estimate defines stone type, depth and preparation. Major excavation and drainage work are quoted separately; routine weed management remains necessary.",
-   "note": "Includes decorative stone at about 3 in depth.",
-   "img": "https://files.copilotcrm.com/301/1776699748_1602b50191207.jpg",
+   "img": "https://files.copilotcrm.com/301/3mmFmPYCgMuJ342yzLcr.jpg",
    "imgPos": "center",
    "book": true,
    "realPhoto": true
-  },
-  {
-   "id": "gravel",
-   "group": "Lawn & garden upgrades",
-   "name": "Gravel surface refresh",
-   "svc": 474962,
-   "size": "surface",
-   "m": "area",
-   "factors": [
-    "access"
-   ],
-   "lead": "Refresh a suitable existing gravel area with the agreed aggregate.",
-   "scope": "Raking or light regrading of a suitable existing gravel surface, with the specified replenishment aggregate and finish. A stable foundation is required. Failed subbase, major drainage work and engineered vehicle-load requirements are separately assessed.",
-   "note": "Includes top-up gravel.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_gravel_installation.jpg",
-   "imgPos": "center",
-   "book": true
   },
   {
    "id": "newbed",
@@ -493,20 +486,6 @@
    "book": true
   },
   {
-   "id": "pavercare",
-   "group": "Patios, walls & paving",
-   "name": "Paver cleaning & joint sand",
-   "svc": 474975,
-   "size": "surface",
-   "m": "area",
-   "factors": [],
-   "lead": "Refresh suitable paving through the agreed cleaning and joint-maintenance work.",
-   "scope": "The agreed cleaning, joint preparation and compatible sand replacement for suitable ground-level paving. Sealing and structural repairs are included only when specifically listed.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_joint_sand.jpg",
-   "imgPos": "center",
-   "book": true
-  },
-  {
    "id": "patio",
    "group": "Patios, walls & paving",
    "name": "Patio",
@@ -532,9 +511,8 @@
    "lead": "A new ground-level patio.",
    "scope": "",
    "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074004_3d67d164b90f4.jpg",
     "S": "img/paver-patio.jpg",
-    "P": "https://files.copilotcrm.com/301/1796143027_5f1ca1b120ecb.jpg"
+    "P": "img/flagstone-patio.jpg"
    },
    "img": "img/paver-patio.jpg",
    "imgPos": "center 65%",
@@ -587,9 +565,7 @@
    "lead": "A low garden retaining wall, about 2 ft high.",
    "scope": "",
    "tierImg": {
-    "F": "https://files.copilotcrm.com/301/1796074267_c9aa29e4acc71.jpg",
-    "S": "img/block-wall.jpg",
-    "P": "https://files.copilotcrm.com/301/1796143045_442b77179ed54.jpg"
+    "S": "img/block-wall.jpg"
    },
    "img": "img/block-wall.jpg",
    "imgPos": "center 60%",
@@ -1033,6 +1009,90 @@
    "closed": [
     "2026-12-26"
    ]
-  }
+  },
+  "photos": {
+   "phone": "(778) 909-1136",
+   "text": "Text 3\u20134 photos to (778) 909-1136 (or reply to our email) and we send your price within one business day."
+  },
+  "needs": [
+   {
+    "id": "season",
+    "title": "Look after my yard all season",
+    "sub": "Mowing, garden care and sprinklers, one crew all season",
+    "img": "img/front-beds.jpg",
+    "ids": [
+     "mow",
+     "gardencare",
+     "irrcare"
+    ],
+    "pkg": true
+   },
+   {
+    "id": "lawn",
+    "title": "My lawn needs help",
+    "sub": "Patchy, thin, mossy or compacted",
+    "img": "https://files.copilotcrm.com/301/3mmFmPYCgMuJ342yzLcr.jpg",
+    "ids": [
+     "aerate",
+     "fert",
+     "mow",
+     "lawnreno",
+     "newlawn"
+    ]
+   },
+   {
+    "id": "gardens",
+    "title": "My gardens are overgrown",
+    "sub": "Beds, shrubs and hedges that got away",
+    "img": "img/bed-mulch.jpg",
+    "ids": [
+     "cleanup",
+     "gardencare",
+     "shrubs",
+     "hedge",
+     "mulch",
+     "edging"
+    ]
+   },
+   {
+    "id": "cleanup",
+    "title": "One-time cleanup",
+    "sub": "Spring or fall tidy, leaves, storm debris",
+    "img": "img/courtyard-cleanup.jpg",
+    "ids": [
+     "cleanup",
+     "leaves",
+     "wash"
+    ]
+   },
+   {
+    "id": "irrigation",
+    "title": "Sprinklers and irrigation",
+    "sub": "Start up, tune up, winterize, repairs",
+    "img": "https://files.copilotcrm.com/301/1716829888_6654bec0b78ff.jpg",
+    "ids": [
+     "irrcare",
+     "startup",
+     "tuneup",
+     "winterize"
+    ]
+   },
+   {
+    "id": "project",
+    "title": "Planning a project",
+    "sub": "Patios, walls, new lawns and garden beds",
+    "img": "img/paver-patio.jpg",
+    "ids": [
+     "patio",
+     "walkway",
+     "wall",
+     "newlawn",
+     "newbed",
+     "raised",
+     "rock",
+     "gravel"
+    ]
+   }
+  ]
  }
 }

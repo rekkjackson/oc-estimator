@@ -3,7 +3,8 @@
    engine (engine.js, unchanged). No travel, delivery, fuel or dump add-ons: the online price is the
    service price plus GST, and the job minimum on one-time work (P.online.jobMin). Visits outside the local area
    (P.online.localFSA) are marked check: priced after a quick look, not online. Projects and installs ("book": true) are shown without a price and booked as an
-   on-site assessment. ops/quote/parity.js checks every priced service adds no estimator logistics. */
+   on-site assessment. Photo-quoted services ("photo": true) are never priced online: the office prices them from the
+   customer's photos (check, like visits outside the local area). ops/quote/parity.js checks every priced service adds no estimator logistics. */
 (function (root) {
   'use strict';
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -27,7 +28,9 @@
   // one offering at one size. Booked offerings carry no price.
   function line(E, o, tier, q, fAll, opt) {
     const t = o.fam ? (o.tiers[tier] ? tier : tiersOf(o)[0]) : 'X';
-    const base = { id: o.id, o, name: o.name, tier: t, tierName: TIER_NAME[t], q, per: o.per || null, book: !!o.book };
+    // photo: priced by the office from the customer's photos (never an online price); book: site visit
+    const base = { id: o.id, o, name: o.name, tier: t, tierName: TIER_NAME[t], q, per: o.per || null, book: !!o.book && !o.photo };
+    if (o.photo) base.check = true;
     if (o.book) return base;
     const f = pickFactors(o, fAll);
     // every two weeks: the estimator's long-grass factor on every visit (no extra first-cut charge on top)
