@@ -152,10 +152,11 @@
    ],
    "lead": "A one-time visit to clear fallen leaves and light debris.",
    "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_leaf_collection.jpg",
-   "imgPos": "center",
+   "img": "img/leaf-cleanup.jpg",
+   "imgPos": "center 60%",
    "note": "One visit, finished with blowing.",
-   "includes": "Hauling away the green waste is included in this price."
+   "includes": "Hauling away the green waste is included in this price.",
+   "realPhoto": true
   },
   {
    "id": "hedge",
@@ -170,10 +171,11 @@
    ],
    "lead": "A clean, even trim for established hedges, with clippings removed.",
    "scope": "Trimming of the agreed hedge lengths, faces and tops to a consistent profile, with clipping collection and cleanup. Height, access and seasonal suitability are checked before pricing. Major reductions, old-wood cuts and unsafe access require further assessment.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_hedge_trimming.jpg",
-   "imgPos": "center",
+   "img": "img/hedge-shaped.jpg",
+   "imgPos": "center 55%",
    "note": "Hedges up to about 8 ft. Taller or overgrown hedges are confirmed on site.",
-   "photo": true
+   "photo": true,
+   "realPhoto": true
   },
   {
    "id": "shrubs",
@@ -188,9 +190,10 @@
    ],
    "lead": "Trim and shape shrubs so they stay tidy and suit their space.",
    "scope": "Species-appropriate trimming and shaping of the named shrubs, with clipping collection and work-area cleanup.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_shrub_shaping.jpg",
+   "img": "img/shrub-shaping.jpg",
    "imgPos": "center",
-   "photo": true
+   "photo": true,
+   "realPhoto": true
   },
   {
    "id": "mulch",
@@ -287,7 +290,7 @@
    "lead": "Finish selected landscape areas with decorative stone.",
    "scope": "Preparation and installation of the specified decorative stone in the agreed areas, finished clear of plants and drainage outlets. The estimate defines stone type, depth and preparation. Major excavation and drainage work are quoted separately; routine weed management remains necessary.",
    "note": "Includes decorative stone at about 3 in depth.",
-   "img": "https://files.copilotcrm.com/301/1776699748_1602b50191207.jpg",
+   "img": "img/river-rock.jpg",
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
@@ -1012,7 +1015,7 @@
     "id": "season",
     "title": "Look after my yard all season",
     "sub": "Mowing, garden care and sprinklers, one crew all season",
-    "img": "img/front-beds.jpg",
+    "img": "img/tidy-front.jpg",
     "ids": [
      "mow",
      "gardencare",
@@ -1037,7 +1040,7 @@
     "id": "gardens",
     "title": "My gardens are overgrown",
     "sub": "Beds, shrubs and hedges that got away",
-    "img": "img/bed-mulch.jpg",
+    "img": "img/hedge-shaped.jpg",
     "ids": [
      "cleanup",
      "gardencare",
@@ -1051,7 +1054,7 @@
     "id": "cleanup",
     "title": "One-time cleanup",
     "sub": "Spring or fall tidy, leaves, storm debris",
-    "img": "img/courtyard-cleanup.jpg",
+    "img": "img/leaf-cleanup.jpg",
     "ids": [
      "cleanup",
      "leaves",
