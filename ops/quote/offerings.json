@@ -218,11 +218,8 @@
    "lead": "Fresh mulch for established beds.",
    "scope": "",
    "note": "Includes mulch at about 3 in depth.",
-   "tierImg": {
-    "S": "img/bed-mulch.jpg"
-   },
-   "img": "img/bed-mulch.jpg",
-   "imgPos": "center 65%",
+   "img": "img/mulch-beds.jpg",
+   "imgPos": "center",
    "book": true,
    "realPhoto": true,
    "photo": true
@@ -268,11 +265,8 @@
    },
    "lead": "A crisp line between lawn and beds.",
    "scope": "",
-   "tierImg": {
-    "P": "img/brick-edge.jpg"
-   },
-   "img": "img/brick-edge.jpg",
-   "imgPos": "center 70%",
+   "img": "img/gravel-edging.jpg",
+   "imgPos": "center",
    "book": true,
    "realPhoto": true,
    "photo": true
@@ -290,7 +284,7 @@
    "lead": "Finish selected landscape areas with decorative stone.",
    "scope": "Preparation and installation of the specified decorative stone in the agreed areas, finished clear of plants and drainage outlets. The estimate defines stone type, depth and preparation. Major excavation and drainage work are quoted separately; routine weed management remains necessary.",
    "note": "Includes decorative stone at about 3 in depth.",
-   "img": "img/river-rock.jpg",
+   "img": "img/rock-bed.jpg",
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
@@ -309,10 +303,11 @@
    "lead": "Refresh a suitable existing gravel area with the agreed aggregate.",
    "scope": "Raking or light regrading of a suitable existing gravel surface, with the specified replenishment aggregate and finish. A stable foundation is required. Failed subbase, major drainage work and engineered vehicle-load requirements are separately assessed.",
    "note": "Includes top-up gravel.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_gravel_installation.jpg",
+   "img": "img/gravel-path.jpg",
    "imgPos": "center",
    "book": true,
-   "photo": true
+   "photo": true,
+   "realPhoto": true
   },
   {
    "id": "pavercare",
@@ -324,10 +319,11 @@
    "factors": [],
    "lead": "Refresh suitable paving through the agreed cleaning and joint-maintenance work.",
    "scope": "The agreed cleaning, joint preparation and compatible sand replacement for suitable ground-level paving. Sealing and structural repairs are included only when specifically listed.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_joint_sand.jpg",
+   "img": "img/herringbone-patio.jpg",
    "imgPos": "center",
    "book": true,
-   "photo": true
+   "photo": true,
+   "realPhoto": true
   },
   {
    "id": "startup",
@@ -443,9 +439,10 @@
    "lead": "Turn a defined area into a prepared garden bed.",
    "scope": "Creation of the defined planting area, including the specified surface removal, ground preparation, soil, edges and finish. Your proposal identifies the bed boundaries and materials. Planting, irrigation and raised-bed construction are included only when specifically listed.",
    "note": "Planting is priced separately.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_bed_planting.jpg",
+   "img": "img/garden-install.jpg",
    "imgPos": "center",
-   "book": true
+   "book": true,
+   "realPhoto": true
   },
   {
    "id": "newlawn",
@@ -563,8 +560,8 @@
    "tierImg": {
     "S": "img/block-wall.jpg"
    },
-   "img": "img/block-wall.jpg",
-   "imgPos": "center 60%",
+   "img": "img/block-steps.jpg",
+   "imgPos": "center",
    "book": true,
    "realPhoto": true
   }
@@ -1077,7 +1074,7 @@
     "id": "project",
     "title": "Planning a project",
     "sub": "Patios, walls, new lawns and garden beds",
-    "img": "img/paver-patio.jpg",
+    "img": "img/block-steps.jpg",
     "ids": [
      "patio",
      "walkway",
