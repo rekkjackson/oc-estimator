@@ -71,9 +71,10 @@
    },
    "lead": "Startup, winterization and optional summer visits in one yearly plan.",
    "scope": "",
-   "img": "img/sprinkler.jpg",
+   "img": "img/irrigation-repair.jpg",
    "imgPos": "center",
-   "note": "Priced per year: startup in spring, winterization in fall."
+   "note": "Priced per year: startup in spring, winterization in fall.",
+   "realPhoto": true
   },
   {
    "id": "aerate",
@@ -105,8 +106,9 @@
    "lead": "Feed an established lawn with the right product for the season.",
    "scope": "Application of the selected fertilizer to the measured lawn area, matched to its condition and the season. The product and application rate are recorded. Lawn renovation, irrigation repairs and other treatments are separate services.",
    "note": "Priced per application.",
-   "img": "img/fertilizer.jpg",
-   "imgPos": "center"
+   "img": "img/ocean-lawn.jpg",
+   "imgPos": "center",
+   "realPhoto": true
   },
   {
    "id": "cleanup",
@@ -364,9 +366,10 @@
    "factors": [],
    "lead": "Adjust coverage and watering times for summer heat.",
    "scope": "A summer review of zone coverage, overspray, visible pressure symptoms and seasonal watering requirements. Routine adjustments and controller programming are included. Replacement parts, trenching and extended diagnostics are quoted separately.",
-   "img": "img/sprinkler.jpg",
+   "img": "img/valve-box.jpg",
    "imgPos": "center",
-   "note": "Parts and repairs are extra."
+   "note": "Parts and repairs are extra.",
+   "realPhoto": true
   },
   {
    "id": "wash",
@@ -459,9 +462,10 @@
    ],
    "lead": "Create a new lawn with appropriate preparation and an establishment plan.",
    "scope": "Installation of the selected sod or seed on a suitably prepared site, with grades, topsoil and finished levels checked.",
-   "img": "img/sod.jpg",
+   "img": "img/new-sod.jpg",
    "imgPos": "center",
-   "book": true
+   "book": true,
+   "realPhoto": true
   },
   {
    "id": "raised",
@@ -1040,7 +1044,7 @@
     "id": "lawn",
     "title": "My lawn needs help",
     "sub": "Patchy, thin, mossy or compacted",
-    "img": "img/aeration-plug.jpg",
+    "img": "img/striped-lawn.jpg",
     "ids": [
      "aerate",
      "fert",
@@ -1078,7 +1082,7 @@
     "id": "irrigation",
     "title": "Sprinklers and irrigation",
     "sub": "Start up, tune up, winterize, repairs",
-    "img": "img/sprinkler.jpg",
+    "img": "img/irrigation-repair.jpg",
     "ids": [
      "irrcare",
      "startup",
