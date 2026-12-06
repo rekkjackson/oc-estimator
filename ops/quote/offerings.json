@@ -504,11 +504,11 @@
    "lead": "A new ground-level patio.",
    "scope": "",
    "tierImg": {
-    "S": "img/paver-patio.jpg",
+    "S": "img/herringbone-patio.jpg",
     "P": "img/flagstone-patio.jpg"
    },
-   "img": "img/paver-patio.jpg",
-   "imgPos": "center 65%",
+   "img": "img/herringbone-patio.jpg",
+   "imgPos": "center",
    "book": true,
    "realPhoto": true
   },
