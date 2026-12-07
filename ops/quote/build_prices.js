@@ -27,7 +27,7 @@ if (services.length !== svcIds.size) throw new Error('missing services: ' + [...
 const taskIds = new Set(), matIds = new Set();
 const pubServices = services.map(s => {
   (s.tasks || []).forEach(t => taskIds.add(t));
-  const slots = (s.slots || []).map(sl => { if (sl.def) matIds.add(sl.def); return { slot: sl.slot, label: sl.label, def: sl.def, on: sl.on, tasks: sl.tasks, depth: sl.depth }; });
+  const slots = (s.slots || []).map(sl => { if (sl.def) matIds.add(sl.def); const o = { slot: sl.slot, label: sl.label, def: sl.def, on: sl.on, tasks: sl.tasks, depth: sl.depth }; if (sl.per1000 != null) o.per1000 = sl.per1000; return o; });
   const keep = ['id', 'name', 'unit', 'kind', 'min', 'base', 'above', 'inc', 'inc_price', 'above2', 'inc2_price', 'tasks', 'on', 'custom_on', 'tm', 'tm_rate', 'fee'];
   const o = {}; for (const k of keep) if (s[k] !== undefined) o[k] = s[k];
   for (const k of ['base_ph', 'inc_ph', 'inc2_ph', 'fee_hrs']) if (s[k] !== undefined) o[k] = s[k];  // budget hours: needed for crew-days (travel per appointment); never shown
@@ -37,7 +37,7 @@ const pubServices = services.map(s => {
 const tasks = M.tasks.filter(t => taskIds.has(t.id)).map(t => ({ id: t.id, name: t.name, unit: t.unit, bh: t.bh, rate: t.rate }));
 const materials = M.materials.filter(m => matIds.has(m.id)).map(m => {
   if (m.landed == null) throw new Error('material without price: ' + m.id);
-  const o = { id: m.id, name: m.name, unit: m.unit, landed: m.landed * (1 + (m.markup || 0)), markup: 0 }; if (m.face != null) o.face = m.face; return o;
+  const o = { id: m.id, name: m.name, unit: m.unit, landed: m.landed * (1 + (m.markup || 0)), markup: 0 }; if (m.face != null) o.face = m.face; if (m.per1000 != null) o.per1000 = m.per1000; return o;
 });
 const families = M.families.filter(f => PRICED.some(o => o.fam === f.id)).map(f => {
   const o = PRICED.find(x => x.fam === f.id);

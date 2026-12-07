@@ -1,5 +1,5 @@
 /* Outside Concepts instant quote: shared pricing logic (browser: window.OCQ, Node: module.exports).
-   Only labour-only maintenance services are priced online, each at its list price from the field estimator's
+   Only maintenance services are priced online (labour, plus the product on fertilizing), each at its list price from the field estimator's
    engine (engine.js, unchanged). No travel, delivery, fuel or dump add-ons: the online price is the
    service price plus GST, and the job minimum on one-time work (P.online.jobMin). Visits outside the local area
    (P.online.localFSA) are marked check: priced after a quick look, not online. Projects and installs ("book": true) are shown without a price and booked as an

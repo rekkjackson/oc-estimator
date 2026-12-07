@@ -1,5 +1,5 @@
 /* Site questions per service group. Each answer changes the estimate:
-   f  = labour factor on the whole service, tf = factor on matching tasks (prefixes),
+   f  = labour factor on the whole service, tf = factor on matching tasks (prefixes), item = a setting on the item itself (dig method),
    on/off = tasks switched, m = measurement, depth = material slot depth, slotOn = material slot switched. */
 (function (root) {
   const G = {
@@ -40,13 +40,19 @@
       { id: 'grade', label: 'Grading needed', opts: [['light', 'Light levelling', {}], ['major', 'Major regrade', { tf: [['SOD-PREP', 'GRADE-'], 1.4] }]], def: 'light' },
     ] },
     patio: { svcs: [474965, 474966, 474967, 474968, 474804, 474972, 474973, 474974], qs: [
-      { id: 'exc', label: 'Dig depth (in)', type: 'num', def: 8, m: 'exc', help: 'Used for excavation and soil disposal.' },
+      { id: 'exc', label: 'Dig depth (in)', type: 'num', def: 8, m: 'exc', help: 'Used for excavation and soil disposal.', only: ['PATIO-EXC', 'EXC-'] },
+      { id: 'dig', label: 'Digging', opts: [['auto', 'Auto', {}], ['machine', 'Mini excavator', {}], ['hand', 'By hand', {}]], def: 'auto', item: 'dig', only: ['PATIO-EXC', 'EXC-MINI'], help: 'Auto: mini excavator when access is direct and the dig is 3 yd³ or more, otherwise by hand. Excavator digs add the rental to the job.' },
       { id: 'base', label: 'Gravel base depth (in)', type: 'num', def: 6, depth: 'aggregate' },
       { id: 'pattern', label: 'Pattern', opts: [['simple', 'Simple running bond', {}], ['mixed', 'Mixed sizes', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE'], 1.15] }], ['complex', 'Herringbone or circles', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE'], 1.35] }]], def: 'simple' },
       { id: 'cuts', label: 'Cuts and curves', opts: [['few', 'Few', {}], ['many', 'Many', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE', 'PAVER-RESTRAINT'], 1.25] }]], def: 'few' },
     ] },
+    earth: { svcs: [474963, 474964, 474942], qs: [
+      { id: 'exc', label: 'Dig depth (in)', type: 'num', def: 4, m: 'exc', help: 'Used for excavation and soil disposal.' },
+      { id: 'dig', label: 'Digging', opts: [['auto', 'Auto', {}], ['machine', 'Mini excavator', {}], ['hand', 'By hand', {}]], def: 'auto', item: 'dig', only: ['PATIO-EXC', 'EXC-MINI'], help: 'Auto: mini excavator when access is direct and the dig is 3 yd³ or more, otherwise by hand. Excavator digs add the rental to the job.' },
+    ] },
     wall: { svcs: [474976, 474977, 474824], qs: [
       { id: 'height', label: 'Wall height (ft)', type: 'num', def: 2, m: 'height' },
+      { id: 'dig', label: 'Digging', opts: [['auto', 'Auto', {}], ['machine', 'Mini excavator', {}], ['hand', 'By hand', {}]], def: 'auto', item: 'dig', only: ['PATIO-EXC', 'EXC-MINI'], help: 'Auto: mini excavator when access is direct and the dig is 3 yd³ or more, otherwise by hand. Excavator digs add the rental to the job.' },
       { id: 'drain', label: 'Drain pipe behind the wall', opts: [['yes', 'Yes', { on: ['DRAIN-PIPE'], slotOn: [['collectorPipe', true], ['outletPipe', true]] }], ['no', 'No', { off: ['DRAIN-PIPE'], slotOn: [['collectorPipe', false], ['outletPipe', false]] }]], def: 'yes' },
       { id: 'caps', label: 'Cap units on top', opts: [['yes', 'Yes', { slotOn: [['wallCaps', true]] }], ['no', 'No', { slotOn: [['wallCaps', false]] }]], def: 'no' },
       { id: 'corners', label: 'Corners and curves', opts: [['none', 'Straight', {}], ['some', 'Some', { tf: [['WALL-'], 1.15] }], ['many', 'Many', { tf: [['WALL-'], 1.3] }]], def: 'none' },
@@ -95,6 +101,7 @@
       { id: 'note', label: 'What did you see on site?', type: 'text', def: '' },
     ] },
   };
+  const hasOnly = (q, s) => !q.only || (s.tasks || []).some(t => [].concat(q.only).some(p => t.startsWith(p)));
   const BY = {};
   Object.entries(G).forEach(([g, v]) => v.svcs.forEach(s => (BY[s] = BY[s] || []).push(g)));
   // apply the item's answers to its services: returns nothing, mutates item.qf / item.tf / cfg / m
@@ -103,7 +110,7 @@
     const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (E.FAM[item.fam].tiers[t] || []) : [item.svc]))];
     sids.forEach(sid => (BY[sid] || []).forEach(g => G[g].qs.forEach(q => {
       const s = E.S[sid]; if (!s) return;
-      if (q.only && !(s.tasks || []).some(t => t.startsWith(q.only))) return;
+      if (!hasOnly(q, s)) return;
       const key = g + '.' + q.id; const v = qa[key] != null ? qa[key] : q.def;
       item.cfg = item.cfg || {}; const cfg = item.cfg[sid] = item.cfg[sid] || { tasks: {}, slots: {} }; cfg.tasks = cfg.tasks || {}; cfg.slots = cfg.slots || {};
       if (q.type === 'num') {
@@ -120,6 +127,7 @@
       }
       if (q.type === 'text') return;
       const opt = (q.opts || []).find(o => o[0] === String(v)); if (!opt) return;
+      if (q.item) { if (qa[key] != null && opt[0] !== 'auto') item[q.item] = opt[0]; else delete item[q.item]; }
       if (q.m) item.m[q.m] = +opt[0];
       const fx = opt[2] || {};
       if (fx.f) item.qf[sid] = (item.qf[sid] || 1) * fx.f;
@@ -133,11 +141,11 @@
   function groupsFor(item, E) {
     const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (E.FAM[item.fam].tiers[t] || []) : [item.svc]))];
     const gs = [...new Set(sids.flatMap(s => BY[s] || []))];
-    return gs.map(g => ({ g, qs: G[g].qs.filter(q => !q.only || sids.some(sid => ((E.S[sid] || {}).tasks || []).some(t => t.startsWith(q.only)))) }));
+    return gs.map(g => ({ g, qs: G[g].qs.filter(q => sids.some(sid => E.S[sid] && hasOnly(q, E.S[sid]))) })).filter(x => x.qs.length);
   }
   function summary(item, E) {
     const qa = item.qa || {}, out = [];
-    groupsFor(item, E).forEach(({ g, qs }) => qs.forEach(q => { const k = g + '.' + q.id; if (qa[k] == null || qa[k] === '') return; const o = (q.opts || []).find(x => x[0] === String(qa[k])); out.push(q.label + ': ' + (o ? o[1] : qa[k])); }));
+    groupsFor(item, E).forEach(({ g, qs }) => qs.forEach(q => { const k = g + '.' + q.id; if (qa[k] == null || qa[k] === '') return; const o = (q.opts || []).find(x => x[0] === String(qa[k])); if (q.item && o && o[0] === 'auto') return; out.push(q.label + ': ' + (o ? o[1] : qa[k])); }));
     return out;
   }
   const api = { G, BY, apply, groupsFor, summary };

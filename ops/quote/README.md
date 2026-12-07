@@ -17,7 +17,7 @@ and pass campaign tags (`utm_source`, `utm_campaign`, `src`) — they are includ
 
 Online pricing rules (Dec 2026, set in offerings.json "online"). Goal: stack recurring work locally (route density),
 sell projects Nanaimo to Qualicum Beach through site visits.
-- Instant prices only in V9P (Parksville, Nanoose Bay, Fairwinds): labour-only maintenance at list price + 5% GST, no
+- Instant prices only in V9P (Parksville, Nanoose Bay, Fairwinds): maintenance at list price (labour; fertilizing includes the product) + 5% GST, no
   travel/fuel/delivery/dump. One-time work: $149.99 job minimum (= estimator total for a Parksville job; parity.js).
 - Season plans first (mowing, garden care, irrigation plan): season agreement mid-March to end of October, billed per
   visit, no minimum. Mowing weekly (first cut 1.5x once) or every 2 weeks at 1.5x every visit. Per-visit prices only (company policy: no season totals). "Full season package" adds mowing + garden care + spring and fall cleanup at the same prices.

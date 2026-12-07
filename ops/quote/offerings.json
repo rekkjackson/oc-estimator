@@ -105,7 +105,7 @@
    ],
    "lead": "Feed an established lawn with the right product for the season.",
    "scope": "Application of the selected fertilizer to the measured lawn area, matched to its condition and the season. The product and application rate are recorded. Lawn renovation, irrigation repairs and other treatments are separate services.",
-   "note": "Priced per application.",
+   "note": "Priced per application, fertilizer included.",
    "img": "img/ocean-lawn.jpg",
    "imgPos": "center",
    "realPhoto": true

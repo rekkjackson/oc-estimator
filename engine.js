@@ -79,7 +79,9 @@
         else if (u === 'yd³') q = n * 32 * Math.max(0, rows * 5.5 - 1) / 12 / 27;
         return { q, auto: true, mat };
       }
-      if (u === 'yd³') {
+      const per = sl.per1000 != null ? sl.per1000 : mat.per1000; // lawn products: kg per 1,000 sq ft
+      if (per > 0 && (u === 'kg' || u === 'lb')) q = area * per / 1000;
+      else if (u === 'yd³') {
         if (wall && b === 'aggregate') q = len * 2 * depth / 324;
         else if (wall && b === 'drainstone') q = len * 1 * ht / 27;
         else if (s.unit === 'linear ft') q = len * 1 * depth / 324;
@@ -94,12 +96,34 @@
       else if (b === 'border') q = len / 0.75;
       else if (b === 'edgingBlock' || b === 'edgeAssembly') q = len;
       else if (b === 'jointBags') q = area / 60;
+      else if (b === 'controller') q = +m.count || 0;
+      else if (b === 'dripHeadworks') q = +m.zones || 0;
       return { q, auto: true, mat };
     }
     function orderQty(q, unit) {
       if (unit === 'yd³') return ceilTo(q, 0.25);
       if (unit === 'sq ft' || unit === 'lin ft' || unit === 'kg' || unit === 'lb' || unit === 'L') return Math.ceil(q - 1e-9);
       return Math.ceil(q - 1e-9);
+    }
+
+    // ---- digging: depth, volume and method (mini excavator or by hand) ----
+    const DIG_MACHINE_MIN = 3; // yd³: smaller digs are done by hand, the machine is not worth renting
+    const isOn = (s, cfg, tid, onDefault) => { const st = (cfg.tasks || {})[tid]; return st && st.on != null ? !!st.on : (onDefault || s.on || []).includes(tid); };
+    function digDepth(s, m) { return +m.exc || +s.exc_def || ((s.tasks || []).includes('PATIO-EXC') ? 8 : WALLS.includes(s.id) ? 12 : 4); }
+    function digVol(s, m) { return (WALLS.includes(s.id) ? (+m.len || 0) * 2 : (+m.area || 0)) * digDepth(s, m) / 324; }
+    // returns null when the service has no dig, or the estimator set the dig tasks by hand
+    function digPlan(s, item, cfg, f, onDefault) {
+      if (s.dig_auto === false) return null; // dug by hand whatever the access (plant relocation)
+      const tl = s.tasks || [], ex = (cfg.tasks || {});
+      const patio = tl.includes('PATIO-EXC') && isOn(s, cfg, 'PATIO-EXC', onDefault);
+      const pair = tl.includes('EXC-HAND') && tl.includes('EXC-MINI');
+      const manual = ['EXC-HAND', 'EXC-MINI'].some(t => ex[t] && ex[t].on != null);
+      const pairOn = pair && !manual && ((onDefault || s.on || []).includes('EXC-HAND') || (onDefault || s.on || []).includes('EXC-MINI'));
+      if (!patio && !pairOn) return null;
+      const vol = digVol(s, item.m || {});
+      const auto = ((f || {}).access === 'restricted' || vol < DIG_MACHINE_MIN) ? 'hand' : 'machine';
+      const method = item.dig === 'machine' || item.dig === 'hand' ? item.dig : auto;
+      return { method, auto, set: item.dig === 'machine' || item.dig === 'hand', vol, patio, pair: pairOn };
     }
 
     // ---- task quantity drivers ----
@@ -118,10 +142,8 @@
         case 'tech hr': return +m.hours || 1;
         case 'each': return +m.count || 0;
         case 'yd³': {
-          if (tid.startsWith('EXC-')) {
-            if (WALLS.includes(s.id)) return len * 2 * (+m.exc || 12) / 324;
-            return area * (+m.exc || 4) / 324;
-          }
+          if (tid.startsWith('EXC-')) return digVol(s, m);
+          if (tid.startsWith('BACKFILL') && WALLS.includes(s.id)) return digVol(s, m) * 0.5; // about half the trench goes back behind the wall
           // linked to a material slot: placed volume
           let v = 0;
           slotsOut.forEach(x => { if (x.unit === 'yd³' && x.tasks.includes(tid)) v += x.q; });
@@ -210,22 +232,29 @@
         const list = s.tasks || [];
         const onDefault = (mode === 'custom' && s.custom_on) ? s.custom_on : s.on;
         let hrs = 0, val = 0, anyOn = false;
-        list.forEach(tid => {
-          const t = T[tid]; if (!t) return;
+        const dig = digPlan(s, item, cfg, f, onDefault); o.on = [];
+        if (dig) o.dig = Object.assign({ h: 0 }, dig);
+        list.forEach(tid0 => {
+          let tid = tid0, t = T[tid]; if (!t) return;
           const st = (cfg.tasks || {})[tid] || {};
-          const on = st.on != null ? st.on : onDefault.includes(tid);
+          let on = st.on != null ? st.on : onDefault.includes(tid);
+          if (dig && dig.pair && (tid === 'EXC-HAND' || tid === 'EXC-MINI')) on = tid === (dig.method === 'machine' ? 'EXC-MINI' : 'EXC-HAND');
           if (!on) return;
-          anyOn = true;
-          const q = taskQty(tid, s, cfg, m, o.mats);
+          anyOn = true; o.on.push(tid0);
+          // a patio dug by hand is priced by the volume moved, at the hand-digging rate
+          const handPatio = dig && dig.patio && tid === 'PATIO-EXC' && dig.method === 'hand' && T['EXC-HAND'];
+          if (handPatio) { tid = 'EXC-HAND'; t = T[tid]; }
+          const q = handPatio ? (st.q != null && st.q !== '' ? +st.q : dig.vol) : taskQty(tid, s, cfg, m, o.mats);
           if (!(q > 0) && !(st.q != null && st.q !== '')) {
             const nk = t.unit === 'sq ft' ? ((tid === 'COMPACT-LIFT' && WALLS.includes(s.id)) ? ['len'] : ['area']) : t.unit === 'lin ft' ? ['len'] : t.unit === 'sq face ft' ? ['len', 'height'] : (t.unit === 'yd³' && tid.startsWith('EXC-')) ? [WALLS.includes(s.id) ? 'len' : 'area'] : [];
             nk.filter(k => !(+m[k] > 0)).forEach(k => { if (!o.need.includes(k)) o.need.push(k); });
           }
-          const fx = taskFactor(tid, f) * (((item.tf || {})[sid] || {})[tid] || 1) * ((item.qf || {})[sid] || 1);
+          const fx = taskFactor(tid, f) * (((item.tf || {})[sid] || {})[tid0] || 1) * ((item.qf || {})[sid] || 1);
           const h = bh(t, level) * q * fx;
+          if (dig && (tid0 === 'PATIO-EXC' || tid.startsWith('EXC-'))) o.dig.h += h;
           const rate = mode === 'custom' ? M.custom_rate : (opts.hourly === 'flat' ? (M.rates.Standard) : t.rate);
           hrs += h; val += h * rate;
-          o.tasks.push({ id: tid, name: t.name, unit: t.unit, q: r2(q), h, rate, factor: fx });
+          o.tasks.push({ id: tid, row: tid0, name: t.name, unit: t.unit, q: r2(q), h, rate, factor: fx });
         });
         if (!list.length || !anyOn || cfg.manualHours) {
           const h = +m.hours || (!list.length && s.min > 0 ? s.min / M.rates.Standard : 0); hrs = h; val = h * M.rates.Standard; if (!+m.hours && h) o.defHours = h;
@@ -367,7 +396,7 @@
         crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, cnum, matrix, priceService, priceItem, pricePlanting, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
   const api = { Engine, TIERS, TIER_NAME };

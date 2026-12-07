@@ -471,7 +471,7 @@ function vSite() {
 }
 function logiCard(t) {
   const lg = t.logi || [];
-  return `<div class="card"><h2>Delivery, disposal and travel</h2><div class="mut sm">Worked out from the options picked. Delivery and dump fees at cost, dump runs at the labour rate, travel from the master's community table.</div>
+  return `<div class="card"><h2>Delivery, disposal and travel</h2><div class="mut sm">Worked out from the options picked. Delivery and dump fees at cost, dump runs at the labour rate, the mini excavator when digging by machine, travel from the master's community table.</div>
   <label style="margin-top:8px">Supplier delivery zone</label><div class="seg">${[1, 2, 3].map(z => `<button class="${zoneFor(job) === z ? 'on' : ''}" data-act="set" data-k="zone" data-v="${z}">Zone ${z}${z === 3 ? ' (hourly)' : ''}</button>`).join('')}</div>
   <table class="tbl" style="margin-top:8px"><tbody>${lg.map(x => `<tr><td><input type="checkbox" data-lgon="${x.key}" ${x.on ? 'checked' : ''}></td><td>${esc(x.label)}<div class="mut sm">${esc(x.why)} · ${money(x.unitPrice)}/${esc(x.unit)}</div></td><td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-lgq="${x.key}" value="${x.auto ? '' : esc(x.q)}" placeholder="${esc(num(x.q, 2))}"></td><td class="num">${x.on ? money(x.sell) : ''}</td></tr>`).join('')}</tbody></table>
   <div class="kv b"><span>Delivery, disposal and travel</span><span class="money">${money(t.logiSum || 0)}</span></div></div>`;
@@ -559,11 +559,14 @@ function questionsCard(it) {
   const gs = OCQ.groupsFor(it, E); if (!gs.length) return '';
   const qa = it.qa || {};
   const nums = [], rest = [];
+  const ar = job.areas.find(a => a.items.includes(it)), ts0 = E.itemTiers(it), tq = ts0.includes(tierTab) ? tierTab : E.chosenTier(it);
+  const dig = ar ? (E.priceItem(it, tq, opts(ar), PIDX).parts || []).map(p => p.dig).find(Boolean) : null;
+  const digSvc = tierSvcs(it, tq).map(x => E.S[x]).find(x => x && (x.tasks || []).some(t => t === 'PATIO-EXC' || t.startsWith('EXC-')));
   gs.forEach(({ g, qs }) => qs.forEach(q => {
     const k = g + '.' + q.id, v = qa[k] != null ? qa[k] : q.def;
-    if (q.type === 'num') nums.push(`<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.def)}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`);
+    if (q.type === 'num') nums.push(`<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.m === 'exc' && digSvc ? E.digDepth(digSvc, {}) : q.def)}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`);
     else if (q.type === 'text') rest.push(`<label>${esc(q.label)}<textarea data-qa="${k}">${esc(qa[k] || '')}</textarea></label>`);
-    else rest.push(`<label>${esc(q.label)}</label><div class="seg" style="margin-bottom:12px">${q.opts.map(o => `<button class="${String(v) === o[0] ? 'on' : ''}" data-act="qa" data-k="${k}" data-v="${esc(o[0])}">${esc(o[1])}</button>`).join('')}</div>`);
+    else rest.push(`<label>${esc(q.label)}</label><div class="seg" style="margin-bottom:${q.help ? 4 : 12}px">${q.opts.map(o => `<button class="${String(v) === o[0] ? 'on' : ''}" data-act="qa" data-k="${k}" data-v="${esc(o[0])}">${esc(o[1])}${q.item === 'dig' && o[0] === 'auto' && dig ? ` (${dig.auto === 'machine' ? 'excavator' : 'by hand'})` : ''}</button>`).join('')}</div>${q.help ? `<div class="mut sm" style="margin-bottom:12px">${esc(q.help)}${q.item === 'dig' && dig ? ` This dig: ${num(dig.vol, 1)} yd³.` : ''}</div>` : ''}`);
   }));
   return `<div class="card"><h2>Site questions</h2><div class="mut sm" style="margin-bottom:8px">Each answer adjusts labour, materials or measurements for every option.</div>${nums.length ? `<div class="row">${nums.join('')}</div>` : ''}${rest.join('')}</div>`;
 }
@@ -577,9 +580,9 @@ function partHtml(it, p) {
     const onList = (p.mode === 'custom' ? s.custom_on : s.on) || [];
     tasksHtml = s.tasks.length ? `<h3>Tasks</h3><table class="tbl"><thead><tr><th></th><th>Task</th><th class="num">Qty</th><th class="num">Hours</th></tr></thead><tbody>${s.tasks.map(tid => {
       const tk = E.T[tid]; if (!tk) return '';
-      const st = cfg.tasks[tid] || {}; const on = st.on != null ? st.on : onList.includes(tid);
-      const row = p.tasks.find(x => x.id === tid);
-      return `<tr><td><input type="checkbox" data-task="${p.sid}|${tid}" ${on ? 'checked' : ''}></td><td>${esc(tk.name)}<div class="mut sm">${esc(tk.unit)}${row && row.factor !== 1 ? ' · ×' + num(row.factor, 2) : ''}</div></td><td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-tq="${p.sid}|${tid}" value="${esc(st.q ?? '')}" placeholder="${row ? esc(num(row.q, 2)) : ''}" ${on ? '' : 'disabled'}></td><td class="num">${row ? num(row.h, 2) : ''}</td></tr>`;
+      const st = cfg.tasks[tid] || {}; const on = p.on ? p.on.includes(tid) : (st.on != null ? st.on : onList.includes(tid));
+      const row = p.tasks.find(x => (x.row || x.id) === tid);
+      return `<tr><td><input type="checkbox" data-task="${p.sid}|${tid}" ${on ? 'checked' : ''}></td><td>${esc(row ? row.name : tk.name)}<div class="mut sm">${esc(row ? row.unit : tk.unit)}${row && row.factor !== 1 ? ' · ×' + num(row.factor, 2) : ''}</div></td><td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-tq="${p.sid}|${tid}" value="${esc(st.q ?? '')}" placeholder="${row ? esc(num(row.q, 2)) : ''}" ${on ? '' : 'disabled'}></td><td class="num">${row ? num(row.h, 2) : ''}</td></tr>`;
     }).join('')}</tbody></table>` : '';
   } else {
     tasksHtml = `<div class="mut sm">Priced by ${esc(s.unit)} on the service matrix${p.factor && p.factor !== 1 ? `, site factor ×${num(p.factor, 2)}` : ''}. ${num(p.ph, 2)} budgeted hours.</div>`;
@@ -913,8 +916,8 @@ function vPresent() {
   </ol></div></div>
 
   ${anyTier ? `<h2 class="cv-area" style="font-size:28px">Your investment</h2><div class="tiers" style="margin:0 0 10px">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our recommended finish', P: 'Premium materials and finishes' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
-   <div class="mut">Totals include GST${tC.logiSum ? ', material delivery, disposal and travel' : ''}. Choose one level for everything, or mix and match above.</div>` : ''}
-  ${!anyTier && tC.logiSum ? `<div class="mut" style="margin-top:6px">Includes GST, material delivery, disposal and travel to your property.</div>` : ''}
+   <div class="mut">Totals include GST${tC.logiSum ? `, material delivery${(tC.logi || []).some(x => x.key === 'exc' && x.on) ? ', equipment rental' : ''}, disposal and travel` : ''}. Choose one level for everything, or mix and match above.</div>` : ''}
+  ${!anyTier && tC.logiSum ? `<div class="mut" style="margin-top:6px">Includes GST, material delivery${(tC.logi || []).some(x => x.key === 'exc' && x.on) ? ', equipment rental' : ''}, disposal and travel to your property.</div>` : ''}
   <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}.${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div>
 
   ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Priced at a site visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
@@ -1093,7 +1096,7 @@ function buildPayload() {
   });
   const lgOn = (tot.logi || []).filter(x => x.on && x.sell > 0);
   if (lgOn.length) {
-    lines.push({ itemId: null, name: 'Delivery, disposal and travel', description: `<p>Material delivery, fuel surcharges, dump fees and travel for the selected options:</p><ul>${lgOn.map(x => li(esc(x.label))).join('')}</ul>`, price: +tot.logiSum.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
+    lines.push({ itemId: null, name: 'Delivery, disposal and travel', description: `<p>Material delivery, equipment rental, fuel surcharges, dump fees and travel for the selected options:</p><ul>${lgOn.map(x => li(esc(x.label))).join('')}</ul>`, price: +tot.logiSum.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
     blocks.push({ h: 1, t: 'Delivery and disposal', sub: 'for the selected options; recheck if the client switches options', li: lgOn.map(x => `${x.id} ${x.label}: ${num(x.q, 2)} ${x.unit} × ${money(x.unitPrice)} = ${money(x.sell)} · ${x.why}`) });
   }
   if (tot.top > 0) lines.push({ itemId: null, name: 'Job minimum', description: '<p>Minimum charge for a visit.</p>', price: +tot.top.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
@@ -1294,14 +1297,16 @@ async function mkSave() {
 const ORGANIC = ['mulch', 'soil'], AGG = ['aggregate', 'stone', 'bedding', 'drainstone'], HARD = ['pavers', 'slabUnits', 'wall', 'edgingBlock', 'border', 'wallCaps'];
 function mPrice(id) { const m = E.MAT[id]; return m && m.landed != null ? m.landed * (1 + (m.markup || 0)) : 0; }
 function logistics(j, force) {
-  const zone = zoneFor(j), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0;
+  const zone = zoneFor(j), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0, machH = 0, ownRent = false;
   j.areas.forEach(a => {
     const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null };
     a.items.forEach(it => {
       const ts = E.itemTiers(it), t = force && ts.includes(force) ? force : E.chosenTier(it);
+      if ((it.extra || []).some(x => x.t === 'rent' && /^REN-00[345]$/.test(x.id))) ownRent = true; // an excavator already added by hand
       E.priceItem(it, t, o, PIDX).parts.forEach(p => {
         (p.mats || []).forEach(m => { const b = (m.slot || '').split('.')[0]; if (m.unit === 'yd³') { if (ORGANIC.includes(b)) vol.org += m.ord || 0; else if (AGG.includes(b)) vol.agg += m.ord || 0; } if (HARD.includes(b) && (m.ord || 0) > 0) hard = true; if (m.id === 'GTN') plants += m.q || 0; });
-        (p.tasks || []).forEach(x => { if (x.id.startsWith('EXC-')) soilOut += x.q; if (x.id === 'SOD-REMOVE') soilOut += x.q * 2.5 / 324; if (x.id === 'PATIO-EXC') soilOut += x.q * ((+it.m.exc) || 7) / 324; if (x.id === 'PAVER-LIFT') debris += x.q * 3 / 324; });
+        (p.tasks || []).forEach(x => { if (x.id.startsWith('EXC-')) soilOut += x.q; if (x.id === 'SOD-REMOVE') soilOut += x.q * 2.5 / 324; if (x.id === 'PATIO-EXC') soilOut += x.q * E.digDepth(E.S[p.sid], it.m || {}) / 324; if (x.id === 'PAVER-LIFT') debris += x.q * 3 / 324; });
+        if (p.dig && p.dig.method === 'machine') machH += p.dig.h || 0;
         if (p.sid === 474947) green += (+it.m.count || 0) * 0.5;
         if (p.sid === 478121) { const qa = it.qa || {}, per = { small: 1.5, med: 3, large: 5 }[qa['treerm.size'] || 'med'] || 3; green += (+it.m.count || 0) * per * (qa['treerm.wood'] === 'rounds' ? 0.4 : 1); }
       });
@@ -1321,6 +1326,12 @@ function logistics(j, force) {
   if (soilOut >= 0.5) out.push({ key: 'soil', id: 'DSP-002', label: 'Dump fee: soil, fill and sod', q: Math.ceil(soilOut * 1.25 * 2) / 2, unit: 'yd³', why: `${num(soilOut, 1)} yd³ dug out, +25% swell` });
   if (debris >= 0.25) out.push({ key: 'conc', id: 'DSP-003', label: 'Dump fee: concrete and paver debris', q: Math.ceil(debris * 2) / 2, unit: 'yd³', why: 'lifted paving' });
   out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? 'shrub and tree removal' : 'enter loads if hauling', manual: !green });
+  // digging by machine: one mini excavator for the job, a day per 6 hours of digging
+  const exr = E.REN['REN-003'];
+  if (machH > 0 && !ownRent && exr) {
+    out.push({ key: 'exc', id: 'REN-003', label: 'Mini excavator rental', q: Math.max(1, Math.ceil(machH / 6 - 1e-9)), unit: 'day', why: `${num(machH, 1)} h of machine digging`, price: exr.sell, unitCost: exr.direct || 0 });
+    out.push({ key: 'excdel', id: zone === 1 ? 'DEL-007' : zone === 2 ? 'DEL-008' : 'DEL-009', label: 'Excavator delivery and pickup', q: 2, unit: zone === 3 ? 'h' : 'trip', why: 'tick if the rental yard delivers it', manual: true });
+  }
   // own dump runs: crew travel, unloading and return (DUMP-RUN task), one per 8 yd³ load
   const ov0 = j.logi || {}, qOf = k => { const o2 = ov0[k] || {}; const base = out.find(x => x.key === k); if (!base) return 0; if (o2.on === false) return 0; return o2.q != null && o2.q !== '' ? +o2.q : base.q; };
   const loads = ['soil', 'conc', 'green'].reduce((n, k) => n + Math.ceil(qOf(k) / 8 - 1e-9), 0);
@@ -1333,7 +1344,7 @@ function logistics(j, force) {
   const appts = Math.ceil(oneOffH / ((+j.settings.crew || 2) * M.day_bh) - 1e-9) + visits;
   if (appts > 0) out.push({ key: 'travel', id: 'TRAVEL', label: `Travel: ${j.prop.city || 'community not set'}`, q: appts, unit: 'appointment', why: fee == null ? 'community not in the travel table: enter the fee' : `${money(fee)} per appointment`, price: fee == null ? 0 : fee, manual: fee == null });
   const ov = j.logi || {};
-  return out.map(x => { const o2 = ov[x.key] || {}; const q = o2.q != null && o2.q !== '' ? +o2.q : x.q; const on = o2.on != null ? o2.on : (!x.manual && q > 0); const unit = x.price != null ? x.price : mPrice(x.id); return Object.assign(x, { q, on, auto: o2.q == null || o2.q === '', sell: on ? q * unit : 0, unitPrice: unit, cost: on ? q * (x.price != null ? 0 : ((E.MAT[x.id] || {}).landed || 0)) : 0 }); });
+  return out.map(x => { const o2 = ov[x.key] || {}; const q = o2.q != null && o2.q !== '' ? +o2.q : x.q; const on = o2.on != null ? o2.on : (!x.manual && q > 0); const unit = x.price != null ? x.price : mPrice(x.id); return Object.assign(x, { q, on, auto: o2.q == null || o2.q === '', sell: on ? q * unit : 0, unitPrice: unit, cost: on ? q * (x.unitCost != null ? x.unitCost : x.price != null ? 0 : ((E.MAT[x.id] || {}).landed || 0)) : 0 }); });
 }
 
 // ---------- measuring: shape calculator and satellite map ----------
