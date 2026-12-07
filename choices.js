@@ -1,4 +1,4 @@
-/* Client "this or that" choices per option level. Styling choices keep the price; a choice listed in MATS swaps the material and its cost.
+/* Client "this or that" choices per option level. Only products our suppliers stock (checked 2026-12-07; owner: dark fractured is not available). Styling choices keep the price; a choice listed in MATS swaps the material and its cost.
    Each group: id, label, kind ('pattern' | 'colour' | 'text'), options [value, label, swatch]. */
 (function (root) {
   /* Supplier: Sharecost Rental & Sales (sharecost.ca). Products named in the Service Reference (Classic Standard paver,
@@ -38,27 +38,29 @@
       { id: 'layout', label: 'Layout', kind: 'pattern', options: [['sailor', 'Laid flat (single row)', 'sailor'], ['soldier', 'On end (soldier course)', 'soldier']] },
     ],
     mulch: [
-      { id: 'mulch', label: 'Mulch', kind: 'colour', options: [['finedark', 'Fine dark bark', '#3b2a1f'], ['medium', 'Medium bark', '#6a4a33'], ['chip', 'Natural wood chips', '#a07c55']] },
+      { id: 'mulch', label: 'Mulch', kind: 'colour', options: [['finedark', 'Fine dark bark', '#3b2a1f'], ['medium', 'Dark medium bark', '#5a3f2c']] },
     ],
     rock: [
-      { id: 'rock', label: 'Rock', kind: 'colour', options: [['river', 'River rock', '#9c968c'], ['darkfrac', 'Dark fractured', '#4e5052'], ['pea', 'Pea gravel', '#b7a88e'], ['bluewhite', 'Blue or white decorative', '#c9d3dc']] },
-      { id: 'size', label: 'Size', kind: 'text', options: [['small', '1/2" to 3/4"'], ['large', '1-1/2" to 3"']] },
+      { id: 'rock', label: 'Rock', kind: 'colour', options: [['river', 'River rock', '#9c968c'], ['pea', 'Pea gravel', '#b7a88e']] },
+    ],
+    chips: [
+      { id: 'stone', label: 'Gravel', kind: 'colour', options: [['drive', 'Driveway chip, 1/2 in', '#8d8780'], ['cart', 'Cart path chip, 1/4 to 3/8 in (costs more)', '#a39a8c']] },
     ],
   };
   // service id -> choice set
   const BY = {
-    474967: 'slabs', 474965: 'rock', 474972: 'slabs',
+    474967: 'slabs', 474972: 'slabs',
     474968: 'pavers', 474966: 'pavers', 474973: 'pavers', 474974: 'pavers',
     474804: 'stone',
     474824: 'smoothwall',
     474950: 'border',
     474938: 'mulch', 474939: 'mulch', 474940: 'mulch', 474941: 'mulch', 474943: 'mulch',
-    474952: 'rock', 474962: 'rock', 474963: 'rock', 474964: 'rock',
+    474952: 'rock', 474962: 'chips', 474963: 'chips', 474964: 'chips',
   };
   function groups(sid) { return SETS[BY[sid]] || []; }
   // choices that change the material bought (and so the price): set.group.value -> slot + material id
   // a key may join conditions with '&' (finish and colour); the most specific match wins
-  const MATS = { 'stone.stone.cowboy': { slot: 'stone', mid: 'SC-CC-2' }, 'slabs.finish.aggregate': { slot: 'slabUnits', mid: 'ALB-001' }, 'slabs.finish.smooth': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD' }, 'slabs.finish.smooth&tone.charcoal': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD-C' } };
+  const MATS = { 'stone.stone.cowboy': { slot: 'stone', mid: 'SC-CC-2' }, 'rock.rock.river': { slot: 'stone', mid: 'AGG-009' }, 'rock.rock.pea': { slot: 'stone', mid: 'AGG-006' }, 'chips.stone.drive': { slot: 'stone', mid: 'AGG-003' }, 'chips.stone.cart': { slot: 'stone', mid: 'AGG-005' }, 'mulch.mulch.finedark': { slot: 'mulch', mid: 'MUL-002' }, 'mulch.mulch.medium': { slot: 'mulch', mid: 'MUL-001' }, 'slabs.finish.aggregate': { slot: 'slabUnits', mid: 'ALB-001' }, 'slabs.finish.smooth': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD' }, 'slabs.finish.smooth&tone.charcoal': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD-C' } };
   // product photos, only where the maker labels exactly what the photo shows. key: set.group.value
   const BEL = 'https://www.belgard.com/wp-content/uploads/sites/2/';
   const IMG = {
