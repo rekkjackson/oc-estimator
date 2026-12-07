@@ -14,7 +14,7 @@
    ],
    "lead": "Mow, trim, edge and blow, every week or every two weeks through the growing season.",
    "scope": "Mowing, trimming, lawn edging and blowing off hard surfaces, weekly or every two weeks, from mid-March to the end of October on a season agreement, billed per visit. Weekly: the first cut of the season (or a lawn that has gone more than two weeks) is a recovery cut charged once at 1.5 times a regular visit. Every two weeks: each visit is 1.5 times the weekly price, because the grass is longer every time. Treatments, renovation and heavy debris are separate services.",
-   "note": "Priced per visit. Every two weeks costs 1.5\u00d7 a weekly visit because the grass is longer. Weekly service: the first cut of the season is a one-time recovery cut.",
+   "note": "Priced per visit. Every two weeks costs 1.5× a weekly visit because the grass is longer. Weekly service: the first cut of the season is a one-time recovery cut.",
    "img": "img/mowing.jpg",
    "imgPos": "center",
    "firstCut": 1.5,
@@ -123,14 +123,14 @@
     "access"
    ],
    "tiers": {
-    "F": "A seasonal tidy for the garden areas you choose.",
-    "S": "A seasonal reset for beds that need weeding and cutbacks.",
-    "P": "A detailed seasonal reset for the features you want to stand out."
+    "F": "Seasonal tidy: clears the mess so the yard looks cared for.",
+    "S": "Seasonal reset: the tidy, plus full hand weeding, cutbacks and crisp edges.",
+    "P": "Full reset and finish: the reset, plus shrubs shaped and every bed detailed."
    },
    "tierScope": {
-    "F": "We collect loose leaves and debris, tidy the surface of the named beds, remove isolated weeds and tidy adjacent hard surfaces. Your quote identifies the areas, existing condition and waste allowance. Planned perennial cutbacks, shrub shaping and edge recutting are separate. For loose debris alone, ask for Leaf & Debris Cleanup.",
-    "S": "Includes the seasonal tidy, measured hand weeding and suitable perennial or ornamental-grass cutbacks. Light shaping is included only for the shrubs named in your quote. Your quote identifies the areas, tasks and waste allowance. Detailed ornamental grooming, a bed-edge recut, major hedging and tree pruning are separate.",
-    "P": "Includes the seasonal reset plus detailed grooming of the agreed ornamentals and a defined finish for the named bed edges. Shrub shaping is limited to the plants listed in your quote. We record the completed areas. The quote sets the measured work and waste allowance. Major hedge reductions, tree work and additional hauling are scoped separately."
+    "F": "Leaves and debris collected from the beds, lawn edges and hard surfaces. Surface weeds pulled, walkways and patios blown clean, and the green waste hauled away. Full bed weeding, cutbacks, edge recutting and shrub shaping are in the higher levels.",
+    "S": "Everything in the seasonal tidy, plus every bed fully hand weeded, perennials and ornamental grasses cut back, and the natural bed edges recut crisp. Shrub shaping is in Premier.",
+    "P": "Everything in the seasonal reset, plus shrubs up to 6 ft trimmed and shaped, spent flowers and damaged growth groomed out, and before and after photos of each area. Hedges over 6 ft, tree pruning and new mulch are separate."
    },
    "lead": "A one-time spring or fall reset of beds, edges and hard surfaces.",
    "scope": "",
@@ -211,12 +211,12 @@
     "access"
    ],
    "tiers": {
-    "F": "Refresh established beds with a clean, carefully finished mulch renewal.",
-    "S": "Reset tired beds with thorough preparation, defined edges and fresh mulch."
+    "F": "Mulch top-up: a fresh surface for beds already in good shape.",
+    "S": "Weed, edge and mulch: for beds that need real work before the mulch goes down."
    },
    "tierScope": {
-    "F": "A mulch renewal for suitable existing beds, including isolated surface weeds and litter, careful spreading and a tidy finish. We protect plant crowns and root flares and confirm the specified depth. Deep weeding, excavation, old-mulch removal and planting are separate items.",
-    "S": "Thorough hand weeding, suitable light preparation and cutbacks, a natural-edge recut and the specified mulch installation. We check the finished mulch depth and tidy the worked areas. Major soil replacement and additional disposal are quoted separately."
+    "F": "Litter and surface weeds removed, then mulch topped up to the agreed depth around your existing plants, kept clear of stems and trunks. Full weeding and edge recutting are in the next level.",
+    "S": "Beds fully hand weeded and cut back, natural edges recut crisp, then mulch to the agreed depth. New plants and removing old mulch are separate."
    },
    "lead": "Fresh mulch for established beds.",
    "scope": "",
@@ -575,7 +575,7 @@
      15000
     ]
    ],
-   "help": "Mowed grass only. A typical city lot lawn is 3,000\u20136,000 sq ft."
+   "help": "Mowed grass only. A typical city lot lawn is 3,000–6,000 sq ft."
   },
   "garden": {
    "label": "Garden bed area",
@@ -598,7 +598,7 @@
      3000
     ]
    ],
-   "help": "Add up the beds. A 4 \u00d7 25 ft bed is 100 sq ft."
+   "help": "Add up the beds. A 4 × 25 ft bed is 100 sq ft."
   },
   "yard": {
    "label": "Area to clean up",
@@ -640,7 +640,7 @@
      800
     ]
    ],
-   "help": "Length \u00d7 width. A 12 \u00d7 16 ft patio is 192 sq ft."
+   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft."
   },
   "patio": {
    "label": "Patio size",
@@ -659,7 +659,7 @@
      400
     ]
    ],
-   "help": "Length \u00d7 width. A 12 \u00d7 16 ft patio is 192 sq ft."
+   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft."
   },
   "hedge": {
    "label": "Hedge length",
@@ -799,7 +799,7 @@
    "help": "Walls up to 3 ft high. Taller walls need engineering and a site visit."
   },
   "beds": {
-   "label": "Number of 4 \u00d7 8 ft beds",
+   "label": "Number of 4 × 8 ft beds",
    "unit": "beds",
    "presets": [
     [
@@ -838,7 +838,7 @@
      4000
     ]
    ],
-   "help": "Area to turf. A 20 \u00d7 25 ft yard is 500 sq ft."
+   "help": "Area to turf. A 20 × 25 ft yard is 500 sq ft."
   }
  },
  "factors": {
@@ -847,7 +847,7 @@
    "opts": [
     [
      "light",
-     "Light \u2014 tidy already"
+     "Light — tidy already"
     ],
     [
      "normal",
@@ -855,7 +855,7 @@
     ],
     [
      "heavy",
-     "Heavy \u2014 overgrown or neglected"
+     "Heavy — overgrown or neglected"
     ]
    ]
   },
@@ -881,11 +881,11 @@
    "opts": [
     [
      "direct",
-     "Easy \u2014 gate 3 ft+ wide, near parking"
+     "Easy — gate 3 ft+ wide, near parking"
     ],
     [
      "restricted",
-     "Tight \u2014 narrow gate, stairs or long carry"
+     "Tight — narrow gate, stairs or long carry"
     ]
    ]
   },
@@ -992,7 +992,7 @@
   },
   "photos": {
    "phone": "(778) 909-1136",
-   "text": "Text 3\u20134 photos to (778) 909-1136 (or reply to our email) and we send your price within one business day."
+   "text": "Text 3–4 photos to (778) 909-1136 (or reply to our email) and we send your price within one business day."
   },
   "needs": [
    {
