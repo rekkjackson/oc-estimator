@@ -1,17 +1,17 @@
 {
- "note": "Real-world examples (Outside Concepts work) and product photos per service id, from the Service Reference of 30 Nov 2026. Reviews: add the client words, first name and town.",
+ "note": "Real-world examples (Outside Concepts work) and product photos per service id, from the Service Reference of 30 Nov 2026. Reviews: add the client words, first name and town. Real job photos added 2026-12-07 from the instant-quote set (GPS stripped).",
  "examples": {
   "474967": [
    {
     "img": "icons/examples/slab-patio.jpg",
-    "caption": "Small square slab patio \u00b7 Outside Concepts Landscaping",
+    "caption": "Small square slab patio · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474972": [
    {
     "img": "icons/examples/slab-patio.jpg",
-    "caption": "Small square slab patio \u00b7 Outside Concepts Landscaping",
+    "caption": "Small square slab patio · Outside Concepts Landscaping",
     "kind": "work"
    },
    {
@@ -22,8 +22,13 @@
   ],
   "474968": [
    {
+    "img": "icons/examples/herringbone-patio.jpg",
+    "caption": "Herringbone paver patio · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/paver-patio.jpg",
-    "caption": "Small backyard paver patio \u00b7 Outside Concepts Landscaping",
+    "caption": "Small backyard paver patio · Outside Concepts Landscaping",
     "kind": "work"
    },
    {
@@ -34,12 +39,22 @@
   ],
   "474966": [
    {
+    "img": "icons/examples/herringbone-patio.jpg",
+    "caption": "Herringbone paver patio · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/paver-patio.jpg",
-    "caption": "Small backyard paver patio \u00b7 Outside Concepts Landscaping",
+    "caption": "Small backyard paver patio · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474973": [
+   {
+    "img": "icons/examples/herringbone-patio.jpg",
+    "caption": "Herringbone paver patio · Outside Concepts Landscaping",
+    "kind": "work"
+   },
    {
     "img": "icons/examples/classic-standard.jpg",
     "caption": "Classic Standard paver",
@@ -48,64 +63,139 @@
   ],
   "474804": [
    {
+    "img": "icons/examples/flagstone-patio.jpg",
+    "caption": "Natural flagstone patio · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/stone-courtyard.jpg",
-    "caption": "Stone courtyard, before and after \u00b7 Outside Concepts Landscaping",
+    "caption": "Stone courtyard, before and after · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474908": [
    {
+    "img": "icons/examples/leaf-cleanup.jpg",
+    "caption": "Fall leaf cleanup · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/courtyard-cleanup.jpg",
-    "caption": "Courtyard after a fall cleanup \u00b7 Outside Concepts Landscaping",
+    "caption": "Courtyard after a fall cleanup · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474905": [
    {
+    "img": "icons/examples/front-beds.jpg",
+    "caption": "Front beds kept tidy between visits · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/tidy-front.jpg",
+    "caption": "Tidy front garden after a season reset · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/courtyard-cleanup.jpg",
-    "caption": "Courtyard after a fall cleanup \u00b7 Outside Concepts Landscaping",
+    "caption": "Courtyard after a fall cleanup · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474909": [
    {
+    "img": "icons/examples/tidy-front.jpg",
+    "caption": "Tidy front garden after a season reset · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/courtyard-cleanup.jpg",
+    "caption": "Courtyard cleanup · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/tidy-front-beds.jpg",
-    "caption": "Tidy front garden beds \u00b7 Outside Concepts Landscaping",
+    "caption": "Tidy front garden beds · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474904": [
    {
+    "img": "icons/examples/front-beds.jpg",
+    "caption": "Front beds kept tidy between visits · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/tidy-front.jpg",
+    "caption": "Tidy front garden after a season reset · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/tidy-front-beds.jpg",
-    "caption": "Tidy front garden beds \u00b7 Outside Concepts Landscaping",
+    "caption": "Tidy front garden beds · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474940": [
    {
+    "img": "icons/examples/garden-install.jpg",
+    "caption": "New garden bed and planting · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/mulch-beds.jpg",
+    "caption": "Beds weeded, edged and mulched · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/tidy-front-beds.jpg",
-    "caption": "Tidy front garden beds \u00b7 Outside Concepts Landscaping",
+    "caption": "Tidy front garden beds · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474910": [
    {
+    "img": "icons/examples/tidy-front.jpg",
+    "caption": "Tidy front garden after a season reset · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/mulch-beds.jpg",
+    "caption": "Beds weeded, edged and mulched · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/curved-bed-mulch.jpg",
-    "caption": "Curved bed with fresh mulch \u00b7 Outside Concepts Landscaping",
+    "caption": "Curved bed with fresh mulch · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474906": [
    {
+    "img": "icons/examples/front-beds.jpg",
+    "caption": "Front beds kept tidy between visits · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/tidy-front.jpg",
+    "caption": "Tidy front garden after a season reset · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/curved-bed-mulch.jpg",
-    "caption": "Curved bed with fresh mulch \u00b7 Outside Concepts Landscaping",
+    "caption": "Curved bed with fresh mulch · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
   "474938": [
    {
+    "img": "icons/examples/mulch-beds.jpg",
+    "caption": "Beds weeded, edged and mulched · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/curved-bed-mulch.jpg",
-    "caption": "Curved bed with fresh mulch \u00b7 Outside Concepts Landscaping",
+    "caption": "Curved bed with fresh mulch · Outside Concepts Landscaping",
     "kind": "work"
    }
   ],
@@ -118,8 +208,18 @@
   ],
   "474977": [
    {
+    "img": "icons/examples/block-wall.jpg",
+    "caption": "Segmental block retaining wall · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/block-steps.jpg",
+    "caption": "Block wall with steps · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/curved-driveway-wall.jpg",
-    "caption": "Curved driveway wall \u00b7 Outside Concepts Landscaping",
+    "caption": "Curved driveway wall · Outside Concepts Landscaping",
     "kind": "work"
    },
    {
@@ -130,6 +230,11 @@
   ],
   "474949": [
    {
+    "img": "icons/examples/gravel-edging.jpg",
+    "caption": "Installed edging with gravel border · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
     "img": "icons/examples/flexible-edging.jpg",
     "caption": "Flexible edging",
     "kind": "product"
@@ -138,7 +243,225 @@
   "474950": [
    {
     "img": "icons/examples/curved-brick-edge.jpg",
-    "caption": "Curved brick edge \u00b7 Outside Concepts Landscaping",
+    "caption": "Curved brick edge · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474902": [
+   {
+    "img": "icons/examples/mowing.jpg",
+    "caption": "Weekly mowing, trimmed and edged · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/striped-lawn.jpg",
+    "caption": "Striped lawn after a weekly cut · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474907": [
+   {
+    "img": "icons/examples/leaf-cleanup.jpg",
+    "caption": "Fall leaf cleanup · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474983": [
+   {
+    "img": "icons/examples/leaf-cleanup.jpg",
+    "caption": "Fall leaf cleanup · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474911": [
+   {
+    "img": "icons/examples/shrub-shaping.jpg",
+    "caption": "Shrubs trimmed and shaped · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474913": [
+   {
+    "img": "icons/examples/shrub-shaping.jpg",
+    "caption": "Shrubs trimmed and shaped · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474912": [
+   {
+    "img": "icons/examples/hedge-shaped.jpg",
+    "caption": "Hedge trimmed and shaped · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474916": [
+   {
+    "img": "icons/examples/ocean-lawn.jpg",
+    "caption": "Healthy, thick lawn · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474917": [
+   {
+    "img": "icons/examples/ocean-lawn.jpg",
+    "caption": "Healthy, thick lawn · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474922": [
+   {
+    "img": "icons/examples/ocean-lawn.jpg",
+    "caption": "Healthy, thick lawn · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474936": [
+   {
+    "img": "icons/examples/new-sod.jpg",
+    "caption": "New sod lawn · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474937": [
+   {
+    "img": "icons/examples/new-sod.jpg",
+    "caption": "New sod lawn · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474939": [
+   {
+    "img": "icons/examples/mulch-beds.jpg",
+    "caption": "Beds weeded, edged and mulched · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474943": [
+   {
+    "img": "icons/examples/garden-install.jpg",
+    "caption": "New garden bed and planting · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474944": [
+   {
+    "img": "icons/examples/garden-install.jpg",
+    "caption": "New garden bed and planting · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474952": [
+   {
+    "img": "icons/examples/rock-bed.jpg",
+    "caption": "Decorative rock bed · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474962": [
+   {
+    "img": "icons/examples/gravel-path.jpg",
+    "caption": "Gravel path · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474963": [
+   {
+    "img": "icons/examples/gravel-path.jpg",
+    "caption": "Gravel path · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474964": [
+   {
+    "img": "icons/examples/gravel-path.jpg",
+    "caption": "Gravel path · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474953": [
+   {
+    "img": "icons/examples/sprinklers-running.jpg",
+    "caption": "Sprinklers running after spring startup · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474954": [
+   {
+    "img": "icons/examples/sprinklers-running.jpg",
+    "caption": "Sprinklers running after spring startup · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474959": [
+   {
+    "img": "icons/examples/sprinklers-running.jpg",
+    "caption": "Sprinklers running after spring startup · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474960": [
+   {
+    "img": "icons/examples/sprinklers-running.jpg",
+    "caption": "Sprinklers running after spring startup · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/valve-box.jpg",
+    "caption": "Irrigation valve box serviced · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474961": [
+   {
+    "img": "icons/examples/sprinklers-running.jpg",
+    "caption": "Sprinklers running after spring startup · Outside Concepts Landscaping",
+    "kind": "work"
+   },
+   {
+    "img": "icons/examples/valve-box.jpg",
+    "caption": "Irrigation valve box serviced · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474955": [
+   {
+    "img": "icons/examples/valve-box.jpg",
+    "caption": "Irrigation valve box serviced · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474958": [
+   {
+    "img": "icons/examples/valve-box.jpg",
+    "caption": "Irrigation valve box serviced · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474956": [
+   {
+    "img": "icons/examples/irrigation-repair.jpg",
+    "caption": "Irrigation repair · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474957": [
+   {
+    "img": "icons/examples/irrigation-repair.jpg",
+    "caption": "Irrigation repair · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474974": [
+   {
+    "img": "icons/examples/herringbone-patio.jpg",
+    "caption": "Herringbone paver patio · Outside Concepts Landscaping",
+    "kind": "work"
+   }
+  ],
+  "474975": [
+   {
+    "img": "icons/examples/herringbone-patio.jpg",
+    "caption": "Herringbone paver patio · Outside Concepts Landscaping",
     "kind": "work"
    }
   ]
