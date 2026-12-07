@@ -323,7 +323,7 @@ function fieldsFor(it) {
       else if (u === 'trip') f.add('vol');
       else if (u === 'yd³') { if (tid.startsWith('EXC-')) { f.add(wall ? 'len' : 'area'); f.add('exc'); } else if (tid.startsWith('LOAD-')) f.add('vol'); else f.add(wall ? 'len' : 'area'); }
     });
-    (s.slots || []).forEach(sl => { const st = Object.assign({ on: sl.on }, (cfg.slots || {})[sl.slot] || {}); if (!st.on) return; const mt = E.MAT[st.mid || sl.def]; if (!mt) return; if (wall) { f.add('len'); f.add('height'); } else if (['yd³', 'sq ft', 'bag'].includes(mt.unit) || sl.slot.startsWith('slab')) f.add('area'); else if (mt.unit === 'lin ft' || ['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0])) f.add('len'); });
+    (s.slots || []).forEach(sl => { const st = Object.assign({ on: sl.on }, (cfg.slots || {})[sl.slot] || {}); if (!st.on) return; const mt = E.MAT[st.mid || sl.def]; if (!mt) return; if (wall) { f.add('len'); f.add('height'); } else if (['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0])) f.add('len'); else if (['yd³', 'sq ft', 'bag'].includes(mt.unit) || sl.slot.startsWith('slab')) f.add('area'); else if (mt.unit === 'lin ft' || ['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0])) f.add('len'); });
   }));
   f.add('extraHours');
   const order = ['visits', 'area', 'len', 'height', 'depth', 'exc', 'count', 'zones', 'vol', 'hours', 'extraHours'];
@@ -545,7 +545,7 @@ function vItem() {
   ${sAssess ? `<div class="card"><h2>${TN[tierTab] || ''} custom work</h2><div class="seg"><button class="${it.mode !== 'custom' ? 'on' : ''}" data-act="mode" data-v="assess">Assessment (${money(sAssess.fee || 45)})</button>${sAssess.custom_on ? `<button class="${it.mode === 'custom' ? 'on' : ''}" data-act="mode" data-v="custom">Custom fixed price</button>` : ''}</div>
     <div class="mut sm" style="margin-top:6px">${it.mode === 'custom' ? 'Priced from the tasks below at the Specialty rate, plus custom materials.' : 'Shows the client a $45 assessment. Firm price follows the assessment.'}</div></div>` : ''}
   </div><div class="ed-col">
-  ${choicesHtml(a, it, tierTab, 'sel') ? `<div class="card"><h2>Client choices${ts.length > 1 ? ' for ' + TN[tierTab] : ''}</h2><div class="mut sm" style="margin-bottom:6px">Same price within the level. Shown in the proposal and sent to Homeworks.</div>${choicesHtml(a, it, tierTab, 'sel')}</div>` : ''}
+  ${choicesHtml(a, it, tierTab, 'sel') ? `<div class="card"><h2>Client choices${ts.length > 1 ? ' for ' + TN[tierTab] : ''}</h2><div class="mut sm" style="margin-bottom:6px">Picks marked "costs more" change the price; herringbone adds laying time. Shown in the proposal and sent to Homeworks.</div>${choicesHtml(a, it, tierTab, 'sel')}</div>` : ''}
   ${r.parts.map(p => partHtml(it, p)).join('')}
   <div class="card"><h2>Extras on this item</h2>
     ${(it.extra || []).map((x, i) => `<div class="it"><div class="n">${esc(extraName(x))}<div class="mut">${esc(x.t === 'custom' ? 'Custom · cost ' + money(x.cost) + ' · markup ' + Math.round((x.markup ?? 0.25) * 100) + '%' : x.t === 'rent' ? 'Rental' : 'Material')}</div></div>${E.itemTiers(it).length > 1 ? `<select data-xt="${i}" style="width:auto;margin:0">${['all', ...E.itemTiers(it)].map(t => `<option value="${t}" ${(x.tier || 'all') === t ? 'selected' : ''}>${t === 'all' ? 'All options' : TN[t] + ' only'}</option>`).join('')}</select>` : ''}<input class="qty" type="number" step="any" min="0" inputmode="decimal" data-xq="${i}" value="${esc(x.q)}"><button class="s d" data-act="delExtra" data-i="${i}" aria-label="Remove">×</button></div>`).join('') || '<div class="mut">Disposal, rentals, extra materials or anything custom.</div>'}
@@ -784,7 +784,7 @@ function choicesHtml(a, it, t, act) {
     const lbl = o[1].replace(/ \(costs more\)$/, ''), more = / \(costs more\)$/.test(o[1]);
     return `<button class="tile ${vis ? '' : 'tx'} ${on ? 'on' : ''}" aria-pressed="${on}" data-act="${act}" data-a="${a.id}" data-i="${it.id}" data-t="${t}" data-sid="${sid}" data-g="${g.id}" data-v="${esc(o[0])}">${vis}<span class="tl">${esc(lbl)}${more ? '<em>costs more</em>' : ''}</span></button>`;
   };
-  return sids.map(sid => OCC.FIXED_IMG[sid] && !OCC.groups(sid).length ? `<div class="chg"><div class="mut sm">${esc(OCC.FIXED[sid] || '')}</div>${fig(OCC.FIXED_IMG[sid])}</div>` : OCC.groups(sid).map(g => {
+  return sids.map(sid => OCC.FIXED_IMG[sid] && !OCC.groups(sid).length ? `<div class="chg"><div class="mut sm">${esc(OCC.FIXED[sid] || '')}</div>${fig(OCC.FIXED_IMG[sid])}</div>` : OCC.groups(sid, it, t).map(g => {
     const v = OCC.value(it, t, sid, g.id);
     return `<div class="chg"><div class="chl">${esc(g.label)}</div><div class="tiles">${g.options.map(o => tile(sid, g, o, o[0] === v)).join('')}</div></div>`;
   }).join('')).join('');
@@ -1561,7 +1561,7 @@ document.addEventListener('click', async e => {
     case 'mkUndo': MK.shapes.pop(); MK.draw(); break;
     case 'mkRevert': MK.shapes = []; MK.draw(); break;
     case 'mkSave': await mkSave(); break;
-    case 'sel': case 'cvSel': { const ar = job.areas.find(x => x.id === d.a), x = ar && ar.items.find(i => i.id === d.i); if (!x) break; x.sel = x.sel || {}; x.sel[d.t] = x.sel[d.t] || {}; x.sel[d.t][d.sid] = Object.assign(x.sel[d.t][d.sid] || {}, { [d.g]: d.v }); save(); rerenderKeepScroll(); break; }
+    case 'sel': case 'cvSel': { const ar = job.areas.find(x => x.id === d.a), x = ar && ar.items.find(i => i.id === d.i); if (!x) break; x.sel = x.sel || {}; x.sel[d.t] = x.sel[d.t] || {}; x.sel[d.t][d.sid] = Object.assign(x.sel[d.t][d.sid] || {}, { [d.g]: d.v }); if (d.g === 'pattern') { const lv = { herring: 'complex' }[d.v] || 'simple'; (x.qa = x.qa || {})['patio.pattern'] = lv; OCQ.apply(x, E); } save(); rerenderKeepScroll(); break; }
     case 'qa': (it.qa = it.qa || {})[d.k] = d.v; OCQ.apply(it, E); save(); rerenderKeepScroll(); break;
     case 'chk': { const c = (it.chk = it.chk || {}); const l = c[d.sid] = c[d.sid] || []; const i = +d.i; const k = l.indexOf(i); k < 0 ? l.push(i) : l.splice(k, 1); save(); rerenderKeepScroll(); break; }
     case 'measure': sheet = { type: 'measure' }; renderSheet(); break;

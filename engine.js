@@ -83,7 +83,8 @@
         if (wall && b === 'aggregate') q = len * 2 * depth / 324;
         else if (wall && b === 'drainstone') q = len * 1 * ht / 27;
         else q = area * depth / 324;
-      } else if (u === 'sq ft') q = area;
+      } else if (u === 'sq ft' && b === 'edgingBlock') q = len * 0.75; // paver border: a 9 in wide band along the run
+      else if (u === 'sq ft') q = area;
       else if (u === 'lin ft') q = (b === 'timber') ? len * Math.ceil(ht / 0.5) : len;
       else if (b === 'slabUnits') q = area / 4;
       else if (b === 'wall') q = len * ht / (mat.face || 0.75);

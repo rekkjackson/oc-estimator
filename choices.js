@@ -7,15 +7,15 @@
   const SLAB_PATTERNS = [['grid', 'Grid', 'grid'], ['offset', 'Offset', 'offset']];
   // Belgard 2026 Canada West colours for Classic Standard and Old Country Stone (also Harvest, Cheswick on order)
   const TONES_PAVER = [['charcoal', 'Charcoal', '#3d3f41'], ['natural', 'Natural', '#b49e82'], ['shadedgrey', 'Shaded Grey', '#8d8b85']];
-  const TONES_SLAB = [['grey', 'Natural grey', '#a3a39d'], ['charcoal', 'Charcoal (traditional slab only)', '#4a4c4e']];
+  const TONES_SLAB = [['grey', 'Natural grey', '#a3a39d'], ['charcoal', 'Charcoal', '#4a4c4e']];
   const SETS = {
     slabs: [
       { id: 'finish', label: 'Slab', kind: 'text', options: [['utility', 'Grey utility slab', null, 'Grey utility slab 24" x 24"'], ['smooth', 'Traditional smooth slab (costs more)', null, 'Traditional Smooth Slab 24" x 24"'], ['aggregate', 'Exposed aggregate slab (costs more)', null, 'Exposed Aggregate Slab']] },
-      { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_SLAB },
+      { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_SLAB, only: ['finish', 'smooth'] },
       { id: 'pattern', label: 'Pattern', kind: 'pattern', options: SLAB_PATTERNS },
     ],
     pavers: [
-      { id: 'style', label: 'Paver', kind: 'text', options: [['standard', 'Classic Standard (smooth)', null, 'Belgard Classic Standard paver'], ['rough', 'Old Country Stone (tumbled)', null, 'Belgard Old Country Stone paver']] },
+      { id: 'style', label: 'Paver', kind: 'text', options: [['standard', 'Classic Standard (smooth)', null, 'Belgard Classic Standard paver'], ['rough', 'Old Country Stone (tumbled, costs more)', null, 'Belgard Old Country Stone paver']] },
       { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_PAVER },
       { id: 'pattern', label: 'Pattern', kind: 'pattern', options: PAVER_PATTERNS },
     ],
@@ -33,7 +33,7 @@
       { id: 'stone', label: 'Wall material', kind: 'text', options: [['stone', 'Natural basalt wallstone', null, 'Natural Basalt Wallstone'], ['boulder', 'Basalt boulders']] },
     ],
     border: [
-      { id: 'style', label: 'Border', kind: 'text', options: [['paver', 'Classic Standard (smooth)', null, 'Belgard Classic Standard paver'], ['tumbled', 'Old Country Stone (tumbled)', null, 'Belgard Old Country Stone paver']] },
+      { id: 'style', label: 'Border', kind: 'text', options: [['paver', 'Classic Standard (smooth)', null, 'Belgard Classic Standard paver'], ['tumbled', 'Old Country Stone (tumbled, costs more)', null, 'Belgard Old Country Stone paver']] },
       { id: 'tone', label: 'Colour', kind: 'colour', options: TONES_PAVER },
       { id: 'layout', label: 'Layout', kind: 'pattern', options: [['sailor', 'Laid flat (single row)', 'sailor'], ['soldier', 'On end (soldier course)', 'soldier']] },
     ],
@@ -57,10 +57,10 @@
     474938: 'mulch', 474939: 'mulch', 474940: 'mulch', 474941: 'mulch', 474943: 'mulch',
     474952: 'rock', 474962: 'chips', 474963: 'chips', 474964: 'chips',
   };
-  function groups(sid) { return SETS[BY[sid]] || []; }
+  function groups(sid, item, t) { const gs = SETS[BY[sid]] || []; return item ? gs.filter(g => !g.only || value(item, t, sid, g.only[0]) === g.only[1]) : gs; }
   // choices that change the material bought (and so the price): set.group.value -> slot + material id
   // a key may join conditions with '&' (finish and colour); the most specific match wins
-  const MATS = { 'stone.stone.cowboy': { slot: 'stone', mid: 'SC-CC-2' }, 'rock.rock.river': { slot: 'stone', mid: 'AGG-009' }, 'rock.rock.pea': { slot: 'stone', mid: 'AGG-006' }, 'chips.stone.drive': { slot: 'stone', mid: 'AGG-003' }, 'chips.stone.cart': { slot: 'stone', mid: 'AGG-005' }, 'mulch.mulch.finedark': { slot: 'mulch', mid: 'MUL-002' }, 'mulch.mulch.medium': { slot: 'mulch', mid: 'MUL-001' }, 'slabs.finish.aggregate': { slot: 'slabUnits', mid: 'ALB-001' }, 'slabs.finish.smooth': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD' }, 'slabs.finish.smooth&tone.charcoal': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD-C' } };
+  const MATS = { 'stone.stone.cowboy': { slot: 'stone', mid: 'SC-CC-2' }, 'pavers.style.standard': { slot: 'pavers', mid: 'OC-PAVER-CLASSIC' }, 'pavers.style.rough': { slot: 'pavers', mid: 'OC-PAVER-TUMBLED' }, 'border.style.paver': { slot: 'edgingBlock', mid: 'OC-PAVER-CLASSIC' }, 'border.style.tumbled': { slot: 'edgingBlock', mid: 'OC-PAVER-TUMBLED' }, 'rock.rock.river': { slot: 'stone', mid: 'AGG-009' }, 'rock.rock.pea': { slot: 'stone', mid: 'AGG-006' }, 'chips.stone.drive': { slot: 'stone', mid: 'AGG-003' }, 'chips.stone.cart': { slot: 'stone', mid: 'AGG-005' }, 'mulch.mulch.finedark': { slot: 'mulch', mid: 'MUL-002' }, 'mulch.mulch.medium': { slot: 'mulch', mid: 'MUL-001' }, 'slabs.finish.aggregate': { slot: 'slabUnits', mid: 'ALB-001' }, 'slabs.finish.smooth': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD' }, 'slabs.finish.smooth&tone.charcoal': { slot: 'slabUnits', mid: 'SC-SLAB-TRAD-C' } };
   // product photos, only where the maker labels exactly what the photo shows. key: set.group.value
   const BEL = 'https://www.belgard.com/wp-content/uploads/sites/2/';
   const IMG = {
@@ -103,7 +103,7 @@
   function value(item, t, sid, gid) { const g = groups(sid).find(x => x.id === gid); const v = (((item.sel || {})[t] || {})[sid] || {})[gid]; return v || (g && g.options[0][0]); }
   // services built from one standard product: no options to pick, the product is still named
   const FIXED = { 474977: 'Wall block: Allan Block AB Collection, Grey', 474824: 'Wall block: Keystone Compac SmoothStone' };
-  function summary(item, t, sid) { if (FIXED[sid]) return [FIXED[sid]]; return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
+  function summary(item, t, sid) { if (FIXED[sid]) return [FIXED[sid]]; return groups(sid, item, t).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
   const api = { SETS, BY, FIXED, FIXED_IMG, IMG_URLS, MATS, groups, swatch, value, summary, img, tileImg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCC = api;
 })(typeof self !== 'undefined' ? self : this);
