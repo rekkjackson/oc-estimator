@@ -323,7 +323,7 @@ function fieldsFor(it) {
       else if (u === 'trip') f.add('vol');
       else if (u === 'yd³') { if (tid.startsWith('EXC-')) { f.add(wall ? 'len' : 'area'); f.add('exc'); } else if (tid.startsWith('LOAD-')) f.add('vol'); else f.add(wall ? 'len' : 'area'); }
     });
-    (s.slots || []).forEach(sl => { const st = Object.assign({ on: sl.on }, (cfg.slots || {})[sl.slot] || {}); if (!st.on) return; const mt = E.MAT[st.mid || sl.def]; if (!mt) return; if (wall) { f.add('len'); f.add('height'); } else if (['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0])) f.add('len'); else if (['yd³', 'sq ft', 'bag'].includes(mt.unit) || sl.slot.startsWith('slab')) f.add('area'); else if (mt.unit === 'lin ft' || ['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0])) f.add('len'); });
+    (s.slots || []).forEach(sl => { const st = Object.assign({ on: sl.on }, (cfg.slots || {})[sl.slot] || {}); if (!st.on) return; const mt = E.MAT[st.mid || sl.def]; if (!mt) return; if (wall) { f.add('len'); f.add('height'); } else if (['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0]) || s.unit === 'linear ft') f.add('len'); else if (['yd³', 'sq ft', 'bag'].includes(mt.unit) || sl.slot.startsWith('slab')) f.add('area'); else if (mt.unit === 'lin ft' || ['border', 'edgingBlock', 'edgeAssembly'].includes(sl.slot.split('.')[0])) f.add('len'); });
   }));
   f.add('extraHours');
   const order = ['visits', 'area', 'len', 'height', 'depth', 'exc', 'count', 'zones', 'vol', 'hours', 'extraHours'];
@@ -654,7 +654,7 @@ function vPlanting(a, it) {
     <label style="margin-top:10px">Colour season</label><div class="chips">${[['Sp', 'Spring'], ['Su', 'Summer'], ['Au', 'Autumn'], ['Wi', 'Winter']].map(([v, l]) => `<button class="chip ${q.seasons.includes(v) ? 'on' : ''}" data-act="pseason" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${q.evergreen ? 'on' : ''}" data-act="ptog" data-k="evergreen">Evergreen</button><button class="chip ${q.native ? 'on' : ''}" data-act="ptog" data-k="native">Native</button></div>
     <label>Theme<select data-pqs="theme"><option value="">No theme</option>${M.themes.map(t => `<option value="${t.id}" ${q.theme === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
-    <label>Bed area (sq ft, optional)<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
+    <label>Bed area (sq ft, for Build planting plan)<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
     <div class="bar"><button data-act="planBuild">${(it.plants || []).length ? 'Rebuild planting plan' : 'Build planting plan'}</button>${(it.plants || []).length && it.planSeed ? '<button class="o" data-act="planShuffle">Try other plants</button>' : ''}<button class="o" data-act="picker">Open plant picker</button></div>
     <div class="mut sm">The plan uses the bed area, questions and theme: about one feature plant per 120 sq ft, one shrub per 25 sq ft and one perennial or groundcover per 7 sq ft, all from Green Thumb stock.</div></div>
   <div class="card"><h2>Plant schedule</h2>
@@ -1858,6 +1858,8 @@ function dataIssueBar() {
 }
 async function afterData() {
   try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
+  // offline: fetch every example photo once so they show without signal (the service worker stores them)
+  try { if (navigator.onLine) [...new Set(Object.values(LB.examples || {}).flat().map(x => x.img).filter(Boolean))].forEach(u => fetch(u).catch(() => { })); } catch (e) { }
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
   try { jobs = await DB.all('jobs'); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }

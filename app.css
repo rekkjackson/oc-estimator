@@ -277,3 +277,11 @@ body.client #nav, body.client .hRight { display: none !important; }
 @media print{.tiles{grid-template-columns:repeat(4,1fr)}.tile.on{box-shadow:none}}
 
 .cv-item .body > .tiers{margin-top:12px}
+
+/* print: keep each heading with its level cards; chosen finishes side by side */
+@media print{
+  .cv-item .body>h2,.cv-item .body>.lead,.cv-item .body>.mut,.cv-item .body>.ex,h2.cv-area,.choices h3,.chl{break-after:avoid;page-break-after:avoid}
+  .cv-item .body>.tiers,.choices{break-before:avoid;page-break-before:avoid}
+  .choices .chg{display:inline-block;vertical-align:top;width:150px;margin:4px 12px 4px 0}
+  .choices .tiles{display:block}.choices .tile{width:150px}
+}

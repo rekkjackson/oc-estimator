@@ -82,6 +82,7 @@
       if (u === 'yd³') {
         if (wall && b === 'aggregate') q = len * 2 * depth / 324;
         else if (wall && b === 'drainstone') q = len * 1 * ht / 27;
+        else if (s.unit === 'linear ft') q = len * 1 * depth / 324;
         else q = area * depth / 324;
       } else if (u === 'sq ft' && b === 'edgingBlock') q = len * 0.75; // paver border: a 9 in wide band along the run
       else if (u === 'sq ft') q = area;
@@ -203,6 +204,7 @@
         o.lab = q > 0 ? Math.max(s.min || 0, mx.sell * fx) : 0;
         if (cf > 1.1) o.flags.push(`Real jobs run ${Math.round((cf - 1) * 100)}% over budgeted hours; consider raising this price`);
         if (mode === 'tm') o.lab = q > 0 ? Math.max(s.min || 0, o.ph * TMR) : 0;
+        if (q > 0 && s.min > 0 && s.base > 0 && s.base_ph > 0 && mx.sell * fx < s.min) o.ph = Math.max(o.ph, s.min * s.base_ph / s.base); // the minimum charge budgets the minimum time
       } else {
         // hour-built: hours, custom builds and T&M
         const list = s.tasks || [];
@@ -236,6 +238,7 @@
         if (mode === 'tm') o.lab = hrs > 0 ? Math.max(s.min || 0, hrs * TMR) : 0;
         else if (opts.hourly === 'matrix' && mode !== 'custom') o.lab = hrs > 0 ? matrix(s, hrs).sell : 0;
         else o.lab = hrs > 0 ? Math.max(mode === 'custom' ? 0 : (s.min || 0), val) : 0;
+        if (mode !== 'custom' && hrs > 0 && s.min > 0 && s.base > 0 && s.base_ph > 0 && o.lab <= s.min + 0.005) o.ph = Math.max(o.ph, s.min * s.base_ph / s.base); // the minimum charge budgets the minimum time
         if (hrs <= 0 && anyOn) o.flags.push('No labour: check measurements');
         else if (o.need.length && !cfg.manualHours) o.flags.push('Measurement missing');
       }
