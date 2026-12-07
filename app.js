@@ -1508,7 +1508,7 @@ document.addEventListener('click', async e => {
   if (e.target.id === 'sheet') { if (MAP) { try { MAP.m.remove(); } catch (er) { } MAP = null; } sheet = null; render(); return; }
   const b = e.target.closest('[data-act]'); if (!b || (b.tagName === 'INPUT' && b.dataset.act !== 'markup')) return;
   const a = b.dataset.act, d = b.dataset;
-  if (CLIENT && view === 'present' && !['cvAll', 'cvPick', 'cvAdd', 'print', 'pinOpen', 'pinKey', 'pinDel', 'pinCancel'].includes(a)) return; // the client can pick options, nothing else
+  if (CLIENT && view === 'present' && !['cvAll', 'cvPick', 'cvSel', 'cvAdd', 'print', 'pinOpen', 'pinKey', 'pinDel', 'pinCancel'].includes(a)) return; // the client can pick options and finishes, nothing else
   const A = area(), it = itemOf();
   switch (a) {
     case 'go': view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) CLIENT = true; window.scrollTo(0, 0); render(); break;
