@@ -1,5 +1,5 @@
 /* OC Lockup offline cache. Bump VERSION on every release. */
-const VERSION = 'ocl-2026.12.03-2';
+const VERSION = 'ocl-2026.12.07-1';
 const CORE = ['./', 'index.html', 'app.css', 'icons.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', '../icons/logo-white.png',
   '../fonts/barlow-latin-400-normal.woff2', '../fonts/barlow-latin-500-normal.woff2', '../fonts/barlow-latin-600-normal.woff2', '../fonts/barlow-semi-condensed-latin-600-normal.woff2', '../fonts/barlow-semi-condensed-latin-700-normal.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

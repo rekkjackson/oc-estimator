@@ -36,6 +36,7 @@ if [ "$ACCEPT" = 1 ]; then step "record reference prices" python3 ops/test/golde
 else step "reference jobs keep their prices" python3 ops/test/golden.py check "$T/scenarios.json"; fi
 step "payroll engine" python3 -m unittest -q ops/payroll/test_engine.py ops/payroll/test_snapshot.py
 [ "$UI" = 1 ] && step "browser tests (phone, tablet, desktop)" python3 ops/test/ui.py
+[ "$UI" = 1 ] && step "lockup and payroll apps (browser)" python3 ops/test/apps.py
 echo "Expected Homeworks catalogue: $(python3 ops/quote/catalogue_line.py "$T/master.json" | md5sum | cut -c1-12) (full line: ops/quote/refresh.sh)"
 [ "$FAIL" = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
 exit $FAIL

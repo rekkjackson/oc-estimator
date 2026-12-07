@@ -6,6 +6,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const now = () => new Date().toISOString();
 const today = () => new Date().toLocaleDateString('en-CA');
+const dayOf = iso => new Date(iso).toLocaleDateString('en-CA'); // the laptop's own calendar day for a saved time
 const dayDiff = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
 const fmtDate = iso => iso ? new Date(iso.length === 10 ? iso + 'T12:00' : iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '—';
 const fmtWhen = iso => { if (!iso) return '—'; const d = (Date.now() - new Date(iso)) / 6e4; if (d < 2) return 'just now'; if (d < 60) return Math.round(d) + ' min ago'; if (d < 1440) return Math.round(d / 60) + ' h ago'; const days = Math.round(d / 1440); return days === 1 ? 'yesterday' : days + ' days ago'; };
@@ -133,8 +134,10 @@ let VIEW = 'fleet', FILTER = null, WHO = null, WHO_AT = 0;
 const NAV = [['fleet', 'Fleet'], ['board', 'Board'], ['checkin', 'Check-in'], ['stock', 'Stock'], ['materials', 'Materials'], ['setup', 'Audit & setup']];
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
 function go(v) { VIEW = v; FILTER = null; location.hash = v === 'fleet' ? '' : v; render(); window.scrollTo(0, 0); }
-function render() {
+function render(auto) {
   if (!S) return;
+  const ae = document.activeElement;
+  if (auto === true && ae && $('#main').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return renderSync(); // someone is typing: leave the page alone
   const tv = location.hash === '#tv';
   document.body.classList.toggle('tv', tv);
   const openCount = live(S.orders).filter(o => ['reported', 'tagged'].includes(o.stage)).length;
@@ -184,7 +187,7 @@ function orderCard(o) {
   const a = assetById(o.assetId) || { name: '(removed)', icon: 'generic' };
   const age = Math.floor((Date.now() - new Date(o.at)) / 864e5);
   const cls = o.stage === 'done' ? 's-ready' : o.safety || ['tagged', 'repair'].includes(o.stage) ? 's-down' : o.stage === 'approval' ? 's-release' : o.stage === 'testing' ? 's-due' : 's-unverified';
-  return '<button class="card ' + cls + (age >= 7 && o.stage !== 'done' ? ' old' : '') + '" draggable="true" data-order="' + o.id + '"><span class="ic">' + icon(a.icon) + '</span><span><b>' + esc(a.name) + '</b><span class="t">' + (o.safety ? '<span class="sf">UNSAFE</span>' : '') + esc(o.title) + '</span><span class="m">' + esc(o.by || '') + ' · ' + (o.stage === 'done' ? 'released ' + fmtDate(o.doneAt) : age ? age + ' day' + (age === 1 ? '' : 's') + ' open' : 'today') + '</span></span></button>';
+  return '<button class="card ' + cls + (age >= 7 && o.stage !== 'done' ? ' old' : '') + '" draggable="true" data-order="' + o.id + '"><span class="ic">' + icon(a.icon) + '</span><span><b>' + esc(a.name) + '</b><span class="t">' + (o.safety ? '<span class="sf">UNSAFE</span>' : '') + esc(o.title) + '</span><span class="m">' + (o.stage === 'done' ? 'Released ' + fmtDate(o.doneAt) : esc(o.by || '') + ' · ' + (age ? age + ' day' + (age === 1 ? '' : 's') + ' open' : 'today')) + '</span></span></button>';
 }
 function viewBoard() {
   let h = '<div class="row"><div><h1>Operations board</h1><p class="lede">What’s happening with every asset. Drag a card to move it, or tap it to update. Only Derek can release to service.</p></div><div class="sp"></div><button class="btn warn" data-act="report">Report a problem</button><button class="btn ghost" data-act="tv">TV view</button></div>';
@@ -210,7 +213,7 @@ function viewCheckin() {
   if (WHO && Date.now() - WHO_AT > 15 * 6e4) WHO = null;
   let h = '<h1>Crew check-in</h1><p class="lede">Tap your name, then what you’re doing. Takes 20 seconds.</p>' + whoHTML();
   h += '<div class="big"><button class="red" data-act="report">' + uicon('alert') + 'Report a problem<span>Broken, leaking, unsafe or missing</span></button><button data-act="truckcheck">' + uicon('check') + 'Truck & trailer check<span>Before you roll out</span></button><button data-act="meter">' + uicon('gauge') + 'Log hours / km<span>Keep service schedules right</span></button><button data-act="took">' + uicon('box') + 'Took from stock<span>Line, oil, filters, parts</span></button></div>';
-  const todays = live(S.checks).filter(c => c.at.slice(0, 10) === today());
+  const todays = live(S.checks).filter(c => dayOf(c.at) === today());
   const vehicles = live(S.assets).filter(a => ['vehicle', 'trailer'].includes(a.cat) && !a.retired);
   if (vehicles.length) {
     h += '<h2>Today’s truck checks <small>' + todays.length + ' of ' + vehicles.length + '</small></h2><div class="tiles">' + vehicles.map(a => { const c = todays.find(x => x.assetId === a.id); return '<button class="tile ' + (c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '" data-act="truckcheck" data-id="' + a.id + '" style="min-height:0"><div class="band"></div><div class="body"><div class="nm">' + esc(a.name) + '</div><span class="chip ' + (c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '"><i></i>' + (c ? (c.ok ? 'Checked by ' + esc(c.by) : 'Issue found · ' + esc(c.by)) : 'Not checked yet') + '</span></div></button>'; }).join('') + '</div>';
@@ -421,16 +424,28 @@ function orderSheet(id) {
 async function moveOrder(id, stage) {
   const o = S.orders.find(x => x.id === id); if (!o || o.stage === stage) return;
   if (stage === 'done' && L.pinHash) {
-    const p = prompt('Derek’s release PIN');
+    const p = await askPin();
     if (p == null) return;
     if (await hash(p) !== L.pinHash) { toast('Wrong PIN — not released'); return; }
   }
-  const by = stage === 'done' ? 'Derek' : (WHO || '');
+  const by = stage === 'done' && L.pinHash ? 'Derek' : (WHO || '');
   o.stage = stage; if (stage === 'done') o.doneAt = now();
   (o.log = o.log || []).push({ at: now(), by, text: 'Moved to ' + STAGENAME[stage] });
   touch(o); log(o.assetId, (stage === 'done' ? 'released to service: ' : STAGENAME[stage].toLowerCase() + ': ') + o.title, by);
   save(stage === 'done' ? 'Released to service' : 'Moved to ' + STAGENAME[stage]);
   if (!$('#sheet').hidden) orderSheet(id);
+}
+function askPin() {
+  return new Promise(res => {
+    const w = document.createElement('div'); w.id = 'pinAsk';
+    w.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(10,25,12,.55);display:grid;place-items:center;padding:16px';
+    w.innerHTML = '<form style="background:var(--paper);border-radius:16px;padding:22px;width:min(360px,100%)"><h2 style="margin:0 0 6px">Derek’s release PIN</h2><p class="note">Needed to return equipment to service.</p><input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Release PIN" style="font-size:28px;min-height:60px;margin-top:10px"><div class="row" style="margin-top:14px"><button class="btn pri" type="submit">Release</button><button class="btn ghost" type="button" id="pinNo">Cancel</button></div></form>';
+    document.body.append(w);
+    const done = v => { w.remove(); res(v); };
+    w.querySelector('form').addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); done(w.querySelector('#pinIn').value); });
+    w.querySelector('#pinNo').addEventListener('click', e => { e.stopPropagation(); done(null); });
+    w.querySelector('#pinIn').focus();
+  });
 }
 function serviceSheet(aid, tid) {
   const a = assetById(aid), t = a.tasks.find(x => x.id === tid), s = taskState(a, t);
@@ -514,12 +529,21 @@ function renderTV() {
     if (hidden > 0) { more.textContent = '+ ' + hidden + ' more item' + (hidden === 1 ? '' : 's') + ' not shown (healthiest last) — see the laptop for the full list'; while (m.scrollHeight > innerHeight && box.lastElementChild) { box.lastElementChild.remove(); hidden++; more.textContent = '+ ' + hidden + ' more items not shown (healthiest last) — see the laptop for the full list'; } }
   } else {
     m.innerHTML = '<h1>Lockup · Operations board</h1>' + boardHTML() + '<div class="tvfoot"><span>Report problems at the laptop · Check-in</span><span>' + clock + '</span></div>';
-    m.querySelectorAll('.col').forEach(col => { const cards = [...col.querySelectorAll('.card')]; const room = Math.max(1, Math.floor((innerHeight * 0.62) / 110)); if (cards.length > room) { cards.slice(room).forEach(c => c.remove()); const p = document.createElement('div'); p.className = 'hint'; p.style.fontSize = '1.8vh'; p.textContent = '+ ' + (cards.length - room) + ' more'; col.append(p); } });
+    // drop cards from the bottom of a column until what is left is fully visible, then say how many are hidden
+    m.querySelectorAll('.col').forEach(col => {
+      const total = col.querySelectorAll('.card').length; let more = null;
+      const fits = () => col.scrollHeight <= col.clientHeight + 1;
+      while (!fits() && col.querySelector('.card')) {
+        const cards = col.querySelectorAll('.card'); cards[cards.length - 1].remove();
+        if (!more) { more = document.createElement('div'); more.className = 'hint more'; col.append(more); }
+        more.textContent = '+ ' + (total - col.querySelectorAll('.card').length) + ' more — see the laptop';
+      }
+    });
   }
   m.querySelectorAll('[draggable]').forEach(e => e.removeAttribute('draggable'));
 }
 setInterval(() => { if (location.hash === '#tv') { tvPage++; render(); } }, 20000);
-setInterval(() => { if (S && document.visibilityState === 'visible' && $('#sheet').hidden) render(); }, 60000);
+setInterval(() => { if (S && document.visibilityState === 'visible' && $('#sheet').hidden) render(true); }, 60000);
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
@@ -652,7 +676,7 @@ async function syncNow(manual) {
   SYNCING = true; renderSync();
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      let sha = null, remote = null;
+      let sha = null, remote = null; const sentAt = S.updatedAt || '';
       const meta = await gh('/contents/lockup.json');
       if (meta.status === 401 || meta.status === 403) throw new Error('Token not accepted for ' + L.repo);
       if (meta.status === 404) { const repo = await gh(''); if (repo.status === 404) throw new Error('Repo not found: ' + L.repo); }
@@ -665,14 +689,19 @@ async function syncNow(manual) {
       const put = await gh('/contents/lockup.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Lockup sync ' + new Date().toISOString().slice(0, 16), content: enc64(body), sha: sha || undefined }) });
       if (put.status === 409 || put.status === 422) continue;
       if (!put.ok) throw new Error('Could not save to GitHub (' + put.status + ')');
-      S = merged; await DB.put('kv', 'state', S);
+      const cur = S, keep = (now_, sent) => { const m = new Map((sent || []).map(x => [x.id, x])); (now_ || []).forEach(x => { const r = m.get(x.id); if (!r || (x.updatedAt || '') > (r.updatedAt || '')) m.set(x.id, x); }); return [...m.values()]; };
+      const changed = (cur.updatedAt || '') > sentAt;
+      S = Object.assign({}, merged, { assets: keep(cur.assets, merged.assets), orders: keep(cur.orders, merged.orders), stock: keep(cur.stock, merged.stock), materials: keep(cur.materials, merged.materials), checks: keep(cur.checks, merged.checks), logs: keep(cur.logs, merged.logs).sort((a, b) => a.at.localeCompare(b.at)).slice(-3000) });
+      if (changed) { S.crew = cur.crew; S.updatedAt = cur.updatedAt; }
+      await DB.put('kv', 'state', S);
+      if (changed) scheduleSync();
       await syncPhotos();
       L.lastSync = now(); L.syncErr = null; await saveLocal();
       if (manual) toast('Synced');
       break;
     }
   } catch (err) { L.syncErr = err.message || String(err); await saveLocal(); if (manual) toast(L.syncErr); }
-  SYNCING = false; render();
+  SYNCING = false; render(true);
 }
 async function syncPhotos() {
   const keys = await DB.keys('photos');
@@ -685,7 +714,7 @@ window.addEventListener('offline', renderSync);
 setInterval(() => { if (navigator.onLine) syncNow(false); }, 10 * 6e4);
 
 /* ---------- boot ---------- */
-const APPV = '2026.12.03-2';
+const APPV = '2026.12.07-1';
 (async function boot() {
   try {
     await DB.open();
