@@ -737,7 +737,7 @@ function addSheet() {
 }
 function extraSheet() {
   const q = (sheet.q || '').toLowerCase();
-  const mats = M.materials.filter(m => !q || (m.name + ' ' + m.cat + ' ' + m.id).toLowerCase().includes(q)).slice(0, 50);
+  const mats = M.materials.filter(m => !/^RETIRED/.test(m.status || '') && (!q || (m.name + ' ' + m.cat + ' ' + m.id).toLowerCase().includes(q))).slice(0, 50); // retired items stay in the data for old estimates but are not offered
   const rents = M.rentals.filter(r => !q || r.name.toLowerCase().includes(q)).slice(0, 20);
   return `<div class="in"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Add material or rental</h2><button class="s o" data-act="closeSheet">Close</button></div>
   <label style="margin-top:10px">Search<input id="exSearch" value="${esc(sheet.q || '')}" placeholder="disposal, mulch, sod cutter…"></label>
