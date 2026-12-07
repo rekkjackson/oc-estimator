@@ -25,7 +25,10 @@
       { id: 'obst', label: 'Obstacles to trim around', opts: [['few', 'Few', {}], ['many', 'Many', { f: 1.2 }]], def: 'few' },
       { id: 'clip', label: 'Clippings', opts: [['mulch', 'Mulched', {}], ['bag', 'Bagged and removed', { f: 1.15 }]], def: 'mulch' },
     ] },
-    cleanup: { svcs: [474907, 474908, 474909, 474910, 474983, 474981], qs: [
+    overgrowth: { svcs: [474981], qs: [
+      { id: 'density', label: 'How overgrown', opts: [['light', 'Light: tall weeds and grass', { f: 0.5 }], ['normal', 'Moderate: brush and overgrown shrubs', {}], ['heavy', 'Heavy: dense brush and brambles', { f: 2 }]], def: 'normal' },
+    ] },
+    cleanup: { svcs: [474907, 474908, 474909, 474910, 474983], qs: [
       { id: 'debris', label: 'Leaves and debris', opts: [['light', 'Light', { f: 0.8 }], ['normal', 'Normal', {}], ['heavy', 'Heavy', { f: 1.5 }]], def: 'normal' },
       { id: 'cutback', label: 'Cut back perennials', opts: [['no', 'No', {}], ['yes', 'Yes', { f: 1.15 }]], def: 'no' },
     ] },
@@ -48,6 +51,8 @@
     ] },
     earth: { svcs: [474963, 474964, 474942], qs: [
       { id: 'exc', label: 'Dig depth (in)', type: 'num', def: 4, m: 'exc', help: 'Used for excavation and soil disposal.' },
+      { id: 'base', label: 'Gravel base depth (in)', type: 'num', def: 6, depth: 'aggregate', only: 'GRAVEL-PLACE' },
+      { id: 'top', label: 'Gravel top layer (in)', type: 'num', def: 2, depth: 'stone', only: 'GRAVEL-PLACE' },
       { id: 'dig', label: 'Digging', opts: [['auto', 'Auto', {}], ['machine', 'Mini excavator', {}], ['hand', 'By hand', {}]], def: 'auto', item: 'dig', only: ['PATIO-EXC', 'EXC-MINI'], help: 'Auto: mini excavator when access is direct and the dig is 3 yd³ or more, otherwise by hand. Excavator digs add the rental to the job.' },
     ] },
     wall: { svcs: [474976, 474977, 474824], qs: [
@@ -70,9 +75,7 @@
       { id: 'cond', label: 'Moss and staining', opts: [['light', 'Light', { f: 0.85 }], ['normal', 'Normal', {}], ['heavy', 'Heavy moss', { f: 1.3 }]], def: 'normal' },
     ] },
     lights: { svcs: [474987], qs: [
-      { id: 'roof', label: 'Roofline (ft)', type: 'num', def: '', tq: 'LIGHT-ROOF' },
-      { id: 'trees', label: 'Tree and shrub wrap (ft)', type: 'num', def: '', tq: 'LIGHT-TREE' },
-      { id: 'storeys', label: 'Roof height', opts: [['1', 'One storey', {}], ['2', 'Two storeys', { tf: [['LIGHT-ROOF'], 1.4] }]], def: '1' },
+      { id: 'diff', label: 'Difficulty', opts: [['easy', 'Easy: one storey, simple roofline ($7/ft)', {}], ['mod', 'Moderate: two storeys or some wrapping ($9/ft)', { f: 9 / 7 }], ['hard', 'Hard: steep, high or lots of wrapping ($11/ft)', { f: 11 / 7 }]], def: 'mod' },
     ] },
     trees: { svcs: [474914], qs: [
       { id: 'size', label: 'Tree size', opts: [['small', 'Small (from the ground)', { f: 0.8 }], ['med', 'Medium (ladder)', {}], ['large', 'Large', { f: 1.6 }]], def: 'med' },
