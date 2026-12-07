@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Outside Concepts — P4P + payroll engine (greater of P4P share or hourly, crew-day method).
+"""Outside Concepts — P4P + payroll engine (greater of P4P share or hourly pay including overtime, crew-day method).
 
 Pure calculation: a Homeworks snapshot (JSON) and a config (JSON, holds wage rates — never commit it)
 go in; exact results come out. No network access. Python 3.9+, standard library only.
@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-ENGINE_VERSION = "2026.12.04-4"
+ENGINE_VERSION = "2026.12.07-1"
 D = Decimal
 CENT = D("0.01")
 TENTH = D("0.1")
@@ -244,7 +244,7 @@ def p4p_period(cx: Ctx, pstart: date, pend: date, require_verified: bool = True,
                      "workDays": len({dd for (uu, dd) in work_days if uu == u}),
                      "workDayHours": paid[u], "heldHours": held[u], "carriedInHours": carried[u],
                      "comparisonHours": h[u], "otherHours": other[u], "weighted": w,
-                     "share": share, "hourlyOnWorkDays": hourly, "topUp": max(D(0), share - hourly), "points": pts}
+                     "share": share, "hourlyOnWorkDays": hourly, "points": pts}
     return {"window": [lo.isoformat(), pend.isoformat()], "B": B, "H": H, "capped": capped, "B_paid": B_pay,
             "pool": pool, "points": points, "safety": safety, "people": people, "jobs": jobs,
             "heldJobs": {k: v for k, v in held_jobs.items()}, "workDays": work_days}
@@ -333,29 +333,33 @@ def statement(snap: dict, cfg: dict, period_end: str | None = None, to_date: str
     r = p4p_period(cx, pstart, pend, True)
     people = []
     for u, p in r["people"].items():
-        row = {"userId": u, "name": p["name"], "role": p["role"], "owner": p["owner"], "rate": str(money(d(cx.people[u].get("rate", 0)))),
+        # The P4P share is compared with hourly pay INCLUDING overtime: overtime pay comes out of the share first,
+        # so the top-up is only what is left. Working overtime never adds to the bonus (the plan is to avoid overtime).
+        rate = d(cx.people[u].get("rate", 0))
+        reg, o15, o2 = overtime(cx, u, pstart, pend)
+        ot_prem = rate * (D("0.5") * o15 + D(1) * o2)          # what overtime adds on top of straight time
+        hourly_ot = p["hourlyOnWorkDays"] + ot_prem
+        top = max(D(0), p["share"] - hourly_ot)
+        row = {"userId": u, "name": p["name"], "role": p["role"], "owner": p["owner"], "rate": str(money(rate)),
                "workDays": p["workDays"], "comparisonHours": str(hrs(p["comparisonHours"])), "heldHours": str(hrs(p["heldHours"])),
                "carriedInHours": str(hrs(p["carriedInHours"])), "otherHours": str(hrs(p["otherHours"])),
-               "hourlyOnWorkDays": str(money(p["hourlyOnWorkDays"])), "p4pShare": str(money(p["share"])),
-               "topUp": str(money(p["topUp"])), "winner": "P4P" if p["topUp"] > 0 else "Hourly", "points": str(p["points"].quantize(TENTH, ROUND_HALF_UP))}
-        if not p["owner"]:
-            reg, o15, o2 = overtime(cx, u, pstart, pend)
-            rate = d(cx.people[u].get("rate", 0))
-            total_h = reg + o15 + o2
+               "hourlyOnWorkDays": str(money(p["hourlyOnWorkDays"])), "overtimePremium": str(money(ot_prem)),
+               "hourlyPlusOvertime": str(money(hourly_ot)), "p4pShare": str(money(p["share"])),
+               "topUp": str(money(top)), "winner": "P4P" if top > 0 else "Hourly", "points": str(p["points"].quantize(TENTH, ROUND_HALF_UP))}
+        if not p["owner"]:  # the owner clocks in like everyone else, but the owner's share stays in the company: no payroll lines
             gross = rate * reg + rate * D("1.5") * o15 + rate * D(2) * o2
-            otp = (p["topUp"] / total_h) * (D("0.5") * o15 + D(1) * o2) if total_h and p["topUp"] > 0 else D(0)
             stats = [stat_pay(cx, u, s) for s in sorted(cx.stats) if pstart <= s <= pend]
             stat_total = sum((s["averageDayPay"] + s["premiumIfWorked"] for s in stats), D(0))
-            vac = (gross + p["topUp"] + otp + stat_total) * cx.vac
+            vac = (gross + top + stat_total) * cx.vac
             row.update({"payroll": {"regularHours": str(hrs(reg)), "ot15Hours": str(hrs(o15)), "ot2Hours": str(hrs(o2)),
-                                    "hourlyGross": str(money(gross)), "topUp": str(money(p["topUp"])), "otPremiumOnTopUp": str(money(otp)),
+                                    "hourlyGross": str(money(gross)), "topUp": str(money(top)), "otPremiumOnTopUp": "0.00",  # no overtime on the top-up (kept for older app versions)
                                     "statHolidays": [{**s, "averageDayPay": str(s["averageDayPay"]), "premiumIfWorked": str(s["premiumIfWorked"]), "hoursWorkedOnStat": str(s["hoursWorkedOnStat"])} for s in stats],
                                     "statPay": str(money(stat_total)), "vacationPay4pct": str(money(vac)),
-                                    "totalGross": str(money(gross + p["topUp"] + otp + stat_total + vac)),
+                                    "totalGross": str(money(gross + top + stat_total + vac)),
                                     # what to type into QuickBooks: hours at the employee's rate, stat pay, one bonus amount.
                                     # QuickBooks adds the 4% vacation itself (the Bonus pay type must count toward vacation).
                                     "enter": {"regularHours": str(hrs(reg)), "overtimeHours": str(hrs(o15)), "doubleTimeHours": str(hrs(o2)),
-                                              "statPay": str(money(stat_total)), "bonus": str(money(p["topUp"]) + money(otp))}}})
+                                              "statPay": str(money(stat_total)), "bonus": str(money(top))}}})
         people.append(row)
     pm = [{"eventId": j["eventId"], "title": j["title"], "customer": j["customer"], "budget": j["budget"],
            "bonus": str(money(d(j["budget"]) * cx.pm_rate))}
@@ -420,7 +424,7 @@ def tv(snap: dict, cfg: dict, today: str) -> dict:
 def to_csv(result: dict, out):
     """QuickBooks entry sheet: hours, stat pay and one bonus amount per person. Vacation is NOT a column — QuickBooks adds 4%."""
     w = csv.writer(out)
-    w.writerow(["Period", "Person", "Regular hours", "Overtime hours (1.5x)", "Double-time hours (2x)", "Stat holiday pay $", "Bonus $ (P4P top-up + OT premium)",
+    w.writerow(["Period", "Person", "Regular hours", "Overtime hours (1.5x)", "Double-time hours (2x)", "Stat holiday pay $", "Bonus $ (P4P top-up)",
                 "Check: hourly gross $", "Check: est. vacation 4% $ (QuickBooks adds)", "Check: est. total gross $"])
     per = result["period"]["start"] + " to " + result["period"]["end"]
     for p in result["people"]:

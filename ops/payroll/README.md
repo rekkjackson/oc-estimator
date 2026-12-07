@@ -1,7 +1,8 @@
 # Outside Concepts — P4P + payroll engine
 
-Pure calculation for the crew Pay-for-Performance plan (version 3: greater of P4P share or hourly, crew-day method)
-plus BC payroll lines (daily/weekly overtime, overtime premium on top-ups, stat holiday average day's pay, 4% vacation).
+Pure calculation for the crew Pay-for-Performance plan (version 4: greater of P4P share or hourly pay INCLUDING overtime, crew-day method)
+plus BC payroll lines (daily/weekly overtime, stat holiday average day's pay, 4% vacation). Overtime pay comes out of the P4P share first,
+so overtime never adds to the bonus. The owner clocks in like the crew; the owner's share stays in the company (no payroll lines).
 
 - `engine.py` — the math. Snapshot + config in, JSON out. Standard library only.
 - `build_snapshot.py` — turns raw Homeworks GraphQL responses into a snapshot (also reads checklist ticks).
