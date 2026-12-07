@@ -3,8 +3,8 @@
 (function (root) {
   /* Supplier: Sharecost Rental & Sales (sharecost.ca). Products named in the Service Reference (Classic Standard paver,
      Allan Block AB Collection) and on Sharecost's lists. Colours are the ones made for BC; confirm stock at the yard. */
-  const PAVER_PATTERNS = [['running', 'Running bond', 'running'], ['herring', 'Herringbone', 'herring'], ['basket', 'Basketweave', 'basket']];
-  const SLAB_PATTERNS = [['grid', 'Grid', 'grid'], ['offset', 'Offset', 'offset'], ['diagonal', 'Diagonal', 'diagonal']];
+  const PAVER_PATTERNS = [['running', 'Running bond', 'running'], ['herring', 'Herringbone', 'herring']];
+  const SLAB_PATTERNS = [['grid', 'Grid', 'grid'], ['offset', 'Offset', 'offset']];
   // Belgard 2026 Canada West colours for Classic Standard and Old Country Stone (also Harvest, Cheswick on order)
   const TONES_PAVER = [['charcoal', 'Charcoal', '#3d3f41'], ['natural', 'Natural', '#b49e82'], ['shadedgrey', 'Shaded Grey', '#8d8b85']];
   const TONES_SLAB = [['grey', 'Natural grey', '#a3a39d'], ['charcoal', 'Charcoal (traditional slab only)', '#4a4c4e']];
@@ -20,7 +20,7 @@
       { id: 'pattern', label: 'Pattern', kind: 'pattern', options: PAVER_PATTERNS },
     ],
     stone: [
-      { id: 'stone', label: 'Flagstone', kind: 'text', options: [['sanjuan', 'San Juan Grey slate', null, 'San Juan Grey slate flagstone'], ['cowboy', 'Cowboy Coffee mica (costs more)', null, 'Cowboy Coffee mica flagstone']] },
+      { id: 'stone', label: 'Flagstone', kind: 'text', options: [['sanjuan', 'San Juan Grey slate', '#6e7273', 'San Juan Grey slate flagstone'], ['cowboy', 'Cowboy Coffee mica (costs more)', '#7b5d41', 'Cowboy Coffee mica flagstone']] },
     ],
     smoothwall: [
       { id: 'tone', label: 'Colour', kind: 'colour', options: [['natural', 'Natural', '#b9b2a6'], ['charcoal', 'Charcoal', '#4a4c4e'], ['graphite', 'Graphite', '#6b6d70']] },
@@ -68,29 +68,40 @@
     'border.style.tumbled': [BEL + '1584045d4690e3073fd70d2d44fd1754b736d8f7.jpg', 'Belgard Old Country Stone', 'Belgard'],
   };
   const FIXED_IMG = { 474977: ['https://old.allanblock.com/images/ProducersColors/expocrete_grey_walls.jpg', 'Allan Block AB Collection in Grey', 'Allan Block'] };
+  const LS = 'https://www.landscapesupply.com/catalog/attachments/';
+  const TONE_IMG = {
+    standard: { charcoal: LS + 'classic-standard_charcoal.jpg', natural: LS + 'classic-standard_natural.jpg', shadedgrey: LS + 'classic-standard_shaded-grey.jpg' },
+    rough: { charcoal: LS + 'old-country_charcoal.jpg', natural: LS + 'old-country_natural.jpg', shadedgrey: LS + 'old-country_shadow.jpg' },
+  };
+  // picture for one option tile: maker photo where one exists, else null (the tile draws the colour or pattern)
+  function tileImg(item, t, sid, gid, v) {
+    const set = BY[sid];
+    if (gid === 'tone' && (set === 'pavers' || set === 'border')) { const st = value(item, t, sid, 'style'); const k = set === 'border' ? (st === 'tumbled' ? 'rough' : 'standard') : st; return (TONE_IMG[k] || {})[v] || null; }
+    const x = IMG[`${set}.${gid}.${v}`]; return x ? x[0] : null;
+  }
   function img(sid, gid, v) { return IMG[`${BY[sid]}.${gid}.${v}`] || null; }
-  const IMG_URLS = [...new Set(Object.values(IMG).concat(Object.values(FIXED_IMG)).map(x => x[0]))];
+  const IMG_URLS = [...new Set(Object.values(IMG).concat(Object.values(FIXED_IMG)).map(x => x[0]).concat(Object.values(TONE_IMG).flatMap(o => Object.values(o))))];
   // small drawings so patterns read without photos
-  function swatch(kind, key) {
-    if (kind === 'colour') return `<span class="sw" style="background:${key}"></span>`;
+  function swatch(kind, key, big) {
+    if (kind === 'colour') return big ? `<span class="tfill" style="background:${key}"></span>` : `<span class="sw" style="background:${key}"></span>`;
     const st = 'fill="#e9ece8" stroke="#55605a" stroke-width="1.2"';
     const R = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" ${st}/>`;
     let g = '';
     if (key === 'running' || key === 'offset') { for (let r = 0; r < 4; r++) for (let c = -1; c < 4; c++) g += R(c * 12 + (r % 2 ? 6 : 0), r * 9, 12, 9); }
     else if (key === 'grid') { for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) g += R(c * 12, r * 12, 12, 12); }
     else if (key === 'diagonal') { g = `<g transform="rotate(45 18 18)">`; for (let r = -2; r < 5; r++) for (let c = -2; c < 5; c++) g += R(c * 10, r * 10, 10, 10); g += '</g>'; }
-    else if (key === 'herring') { for (let r = -1; r < 5; r++) for (let c = 0; c < 4; c++) { const x = c * 9, y = r * 9 + c * 4.5; g += (c % 2) ? R(x, y, 9, 4.5) + R(x, y + 4.5, 4.5, 9) : R(x, y, 4.5, 9) + R(x + 4.5, y, 9, 4.5); } }
+    else if (key === 'herring') { const u = 4.5; for (let sh = -8; sh < 10; sh++) for (let k = -10; k < 12; k++) { const x = k * u + sh * 2 * u, y = k * u - sh * 2 * u; g += R(x, y, 2 * u, u) + R(x, y + u, u, 2 * u); } }
     else if (key === 'basket') { for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { const x = c * 12, y = r * 12; g += ((r + c) % 2) ? R(x, y, 12, 6) + R(x, y + 6, 12, 6) : R(x, y, 6, 12) + R(x + 6, y, 6, 12); } }
     else if (key === 'random' || key === 'ashlar') { const pts = key === 'random' ? [[0, 0, 16, 11], [16, 0, 20, 14], [0, 11, 11, 15], [11, 14, 14, 10], [25, 14, 11, 12], [0, 26, 18, 10], [18, 24, 18, 12]] : [[0, 0, 18, 12], [18, 0, 18, 6], [18, 6, 9, 6], [27, 6, 9, 6], [0, 12, 12, 12], [12, 12, 24, 12], [0, 24, 24, 12], [24, 24, 12, 12]]; pts.forEach(p => g += R(...p)); }
     else if (key === 'sailor') { for (let c = 0; c < 4; c++) g += R(c * 9, 13, 9, 10); g = `<rect x="0" y="0" width="36" height="13" fill="#cfe6c9"/>` + g + `<rect x="0" y="23" width="36" height="13" fill="#d9c8b4"/>`; }
     else if (key === 'soldier') { for (let c = 0; c < 8; c++) g += R(c * 4.5, 8, 4.5, 20); g = `<rect x="0" y="0" width="36" height="8" fill="#cfe6c9"/>` + g + `<rect x="0" y="28" width="36" height="8" fill="#d9c8b4"/>`; }
-    return `<svg class="pat" viewBox="0 0 36 36" aria-hidden="true"><clipPath id="c${key}"><rect width="36" height="36" rx="4"/></clipPath><g clip-path="url(#c${key})"><rect width="36" height="36" fill="#e9ece8"/>${g}</g></svg>`;
+    return `<svg class="${big ? 'tpat' : 'pat'}" viewBox="0 0 36 36" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><clipPath id="c${key}"><rect width="36" height="36" rx="4"/></clipPath><g clip-path="url(#c${key})"><rect width="36" height="36" fill="#e9ece8"/>${g}</g></svg>`;
   }
   // chosen value for a tier, falling back to the first option
   function value(item, t, sid, gid) { const g = groups(sid).find(x => x.id === gid); const v = (((item.sel || {})[t] || {})[sid] || {})[gid]; return v || (g && g.options[0][0]); }
   // services built from one standard product: no options to pick, the product is still named
   const FIXED = { 474977: 'Wall block: Allan Block AB Collection, Grey', 474824: 'Wall block: Keystone Compac SmoothStone' };
   function summary(item, t, sid) { if (FIXED[sid]) return [FIXED[sid]]; return groups(sid).map(g => { const v = value(item, t, sid, g.id); const o = g.options.find(x => x[0] === v) || g.options[0]; return `${g.label}: ${g.kind === 'text' && o[3] ? o[3] : o[1]}`; }); }
-  const api = { SETS, BY, FIXED, FIXED_IMG, IMG_URLS, MATS, groups, swatch, value, summary, img };
+  const api = { SETS, BY, FIXED, FIXED_IMG, IMG_URLS, MATS, groups, swatch, value, summary, img, tileImg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCC = api;
 })(typeof self !== 'undefined' ? self : this);

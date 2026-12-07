@@ -776,9 +776,17 @@ function observations() {
 function choicesHtml(a, it, t, act) {
   const fig = (x) => x ? `<figure class="optimg"><img src="${esc(x[0])}" alt="${esc(x[1])}" loading="lazy" decoding="async" onerror="this.parentNode.remove()"><figcaption>${esc(x[1])} <span class="mut">· photo: ${esc(x[2])}</span></figcaption></figure>` : '';
   const sids = tierSvcs(it, t).filter(sid => OCC.groups(sid).length || OCC.FIXED_IMG[sid]); if (!sids.length) return '';
+  // one picture tile per option: maker photo, else the colour or a large pattern drawing, else words only
+  const tile = (sid, g, o, on) => {
+    const src = OCC.tileImg(it, t, sid, g.id, o[0]);
+    const vis = src ? `<span class="tv"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'tfill',style:'background:${esc(o[2] || '#dfe3dc')}'}))"></span>`
+      : g.kind !== 'text' || o[2] ? `<span class="tv">${OCC.swatch(g.kind === 'text' ? 'colour' : g.kind, o[2], true)}</span>` : '';
+    const lbl = o[1].replace(/ \(costs more\)$/, ''), more = / \(costs more\)$/.test(o[1]);
+    return `<button class="tile ${vis ? '' : 'tx'} ${on ? 'on' : ''}" aria-pressed="${on}" data-act="${act}" data-a="${a.id}" data-i="${it.id}" data-t="${t}" data-sid="${sid}" data-g="${g.id}" data-v="${esc(o[0])}">${vis}<span class="tl">${esc(lbl)}${more ? '<em>costs more</em>' : ''}</span></button>`;
+  };
   return sids.map(sid => OCC.FIXED_IMG[sid] && !OCC.groups(sid).length ? `<div class="chg"><div class="mut sm">${esc(OCC.FIXED[sid] || '')}</div>${fig(OCC.FIXED_IMG[sid])}</div>` : OCC.groups(sid).map(g => {
     const v = OCC.value(it, t, sid, g.id);
-    return `<div class="chg"><div class="mut sm">${esc(g.label)}</div><div class="chips">${g.options.map(o => `<button class="chip opt ${o[0] === v ? 'on' : ''}" data-act="${act}" data-a="${a.id}" data-i="${it.id}" data-t="${t}" data-sid="${sid}" data-g="${g.id}" data-v="${esc(o[0])}">${g.kind !== 'text' ? OCC.swatch(g.kind, o[2]) : ''}${esc(o[1])}</button>`).join('')}</div>${fig(OCC.img(sid, g.id, v))}</div>`;
+    return `<div class="chg"><div class="chl">${esc(g.label)}</div><div class="tiles">${g.options.map(o => tile(sid, g, o, o[0] === v)).join('')}</div></div>`;
   }).join('')).join('');
 }
 // service banner from Homeworks: shown whole, never cropped, never enlarged past its real width (keeps it sharp)
