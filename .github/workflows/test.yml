@@ -1,0 +1,45 @@
+# Runs every estimator and website-quote check on each push. A failure emails the repo owner.
+# Needs one repository secret: OC_PASS = the estimator passcode (Settings > Secrets and variables > Actions).
+name: checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OC_PASS: ${{ secrets.OC_PASS }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Passcode secret present
+        id: pass
+        run: |
+          if [ -z "$OC_PASS" ]; then
+            echo "::warning::OC_PASS secret is not set, so no checks ran. Add it under Settings > Secrets and variables > Actions."
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.pass.outputs.ok == '1'
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        if: steps.pass.outputs.ok == '1'
+        with:
+          python-version: '3.12'
+      - name: Install test tools
+        if: steps.pass.outputs.ok == '1'
+        run: |
+          pip install --quiet cryptography playwright
+          python -m playwright install --with-deps chromium
+      - name: Run every check
+        if: steps.pass.outputs.ok == '1'
+        run: bash ops/test/run.sh

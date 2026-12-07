@@ -143,7 +143,7 @@
         case 'each': return +m.count || 0;
         case 'yd³': {
           if (tid.startsWith('EXC-')) return digVol(s, m);
-          if (tid.startsWith('BACKFILL') && WALLS.includes(s.id)) return digVol(s, m) * 0.5; // about half the trench goes back behind the wall
+          if (tid.startsWith('BACKFILL')) return digVol(s, m) * (WALLS.includes(s.id) ? 0.5 : 1); // walls: about half the trench goes back; holes and trenches: all of it
           // linked to a material slot: placed volume
           let v = 0;
           slotsOut.forEach(x => { if (x.unit === 'yd³' && x.tasks.includes(tid)) v += x.q; });

@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Browser tests for the field estimator. Exit 1 on any failure.
+   OC_PASS=<passcode> python3 ops/test/ui.py [section ...]
+Sections: services tiles client responsive dig rules handoff functions (default: all)."""
+import json, sys, tempfile, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness import open_app, exit_pin
+from playwright.sync_api import sync_playwright
+
+FAILS, CHECKS = [], [0]
+
+
+def check(name, ok, detail=''):
+    CHECKS[0] += 1
+    if not ok:
+        FAILS.append(f'{name}: {detail}')
+        print('  FAIL', name, detail)
+
+
+def overflow(pg):
+    return pg.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")
+
+
+def price(pg):
+    return pg.locator('.pricebar .money').first.text_content() if pg.locator('.pricebar .money').count() else '?'
+
+
+def dollars(s):
+    return float(s.replace('$', '').replace(',', ''))
+
+
+def close_sheet(pg):
+    loc = pg.locator('[data-act=closeSheet]')
+    if loc.count() and loc.first.is_visible():
+        loc.first.click()
+        pg.wait_for_timeout(350)
+
+
+def go(pg, v):
+    pg.locator(f'[data-act=go][data-v={v}]').first.click()
+    pg.wait_for_timeout(500)
+
+
+def new_area(pg):
+    go(pg, 'site')
+    pg.locator('[data-act=addArea]').first.click()
+    pg.wait_for_timeout(500)
+
+
+def add_work(pg, key, vals=None):
+    pg.click('[data-act=addWork]')
+    pg.wait_for_timeout(300)
+    pg.locator(f'[data-act=addKey][data-k="{key}"]').first.click()
+    pg.wait_for_timeout(450)
+    for f, v in (vals or {}).items():
+        loc = pg.locator(f'#main input[data-m={f}]').first
+        loc.fill(v)
+        loc.dispatch_event('change')
+        pg.wait_for_timeout(200)
+
+
+def back_to_area(pg):
+    pg.evaluate("document.querySelector('#main button.s.o')?.click()")
+    pg.wait_for_timeout(350)
+    if not pg.locator('[data-act=addWork]').count():
+        go(pg, 'site')
+        pg.locator('[data-act=openArea]').first.click()
+        pg.wait_for_timeout(300)
+
+
+# ---- every add-work entry opens and prices on every level
+def services(p):
+    VALS = {'area': '200', 'len': '40', 'height': '2', 'count': '4', 'zones': '6', 'hours': '3'}
+    b, pg, errs = open_app(p, 800, 1280, True, demo=False)
+    new_area(pg)
+    pg.click('[data-act=addWork]')
+    pg.wait_for_timeout(400)
+    keys = pg.evaluate("[...document.querySelectorAll('[data-act=addKey]')].map(b=>b.dataset.k)")
+    pg.click('[data-act=closeSheet]')
+    pg.wait_for_timeout(200)
+    check('add-work list', len(keys) >= 60, f'{len(keys)} entries')
+    for k in keys:
+        n0 = len(errs)
+        add_work(pg, k)
+        if k != 'planting':
+            for f in pg.evaluate("[...document.querySelectorAll('#main input[data-m]')].map(i=>i.dataset.m)"):
+                if f in VALS:
+                    loc = pg.locator(f'#main input[data-m={f}]').first
+                    loc.fill(VALS[f])
+                    loc.dispatch_event('change')
+                    pg.wait_for_timeout(120)
+        pg.wait_for_timeout(200)
+        check(f'{k} opens', not pg.locator('text=Something went wrong').count())
+        for t in (pg.evaluate("[...document.querySelectorAll('.tabs button')].map(b=>b.dataset.t)") or [None]):
+            if t:
+                pg.locator(f'.tabs button[data-t={t}]').first.click()
+                pg.wait_for_timeout(200)
+            pr = price(pg)
+            check(f'{k} {t or ""} prices', pr.startswith('$') and 'NaN' not in pr, pr)
+            if k != 'planting':
+                flags = [x.strip()[:80] for x in pg.locator('#main .flag').all_text_contents() if 'Measurement missing' in x or 'No labour' in x]
+                check(f'{k} {t or ""} complete with standard measurements', not flags, '; '.join(flags))
+        check(f'{k} fits 800 px', overflow(pg) <= 0, f'overflow {overflow(pg)}')
+        check(f'{k} no script errors', len(errs) == n0, '; '.join(errs[n0:]))
+        back_to_area(pg)
+    for v in ('send', 'present'):
+        go(pg, v)
+        pg.wait_for_timeout(1500)
+        check(f'{v} screen with every service', not pg.locator('text=Something went wrong').count() and overflow(pg) <= 0)
+    b.close()
+
+
+# ---- picture tiles select on touch and are never stuck
+def tiles(p):
+    b, pg, errs = open_app(p, 800, 1280, True)
+    seen = 0
+    for ai in range(2):
+        go(pg, 'site')
+        pg.locator('[data-act=openArea]').nth(ai).click()
+        pg.wait_for_timeout(400)
+        for ii in range(pg.locator('[data-act=openItem]').count()):
+            go(pg, 'site')
+            pg.locator('[data-act=openArea]').nth(ai).click()
+            pg.wait_for_timeout(400)
+            pg.locator('[data-act=openItem]').nth(ii).click()
+            pg.wait_for_timeout(700)
+            title = pg.locator('h1').first.text_content()
+            for t in (pg.evaluate("[...document.querySelectorAll('.tabs button')].map(b=>b.dataset.t)") or [None]):
+                if t:
+                    pg.click(f'.tabs button[data-t={t}]')
+                    pg.wait_for_timeout(400)
+                for tl in pg.evaluate("[...document.querySelectorAll('#main .tile')].map(b=>b.dataset.g+'='+b.dataset.v)"):
+                    g, v = tl.split('=')
+                    pg.locator(f'#main .tile[data-g={g}][data-v="{v}"]').first.tap()
+                    pg.wait_for_timeout(300)
+                    seen += 1
+                    check(f'tile {title} {t} {v}', pg.evaluate(f"!!document.querySelector('#main .tile.on[data-g={g}][data-v=\"{v}\"]')"), 'stuck')
+    check('tiles found', seen >= 20, f'{seen} tiles')
+    check('tiles no script errors', not errs, '; '.join(errs))
+    b.close()
+
+
+# ---- client presentation mode: picks work, PIN exits
+def client(p):
+    for W, H in ((800, 1280), (1280, 800)):
+        b, pg, errs = open_app(p, W, H, True)
+        pg.locator('[data-act=go][data-v=site]').first.tap()
+        pg.wait_for_timeout(400)
+        pg.locator('[data-act=go][data-v=present]').first.tap()
+        pg.wait_for_timeout(1500)
+        check(f'client mode on at {W}', pg.evaluate("document.body.classList.contains('client')") and not pg.locator('[data-act=go][data-v=site]').first.is_visible())
+        tot = lambda: pg.locator('.cv-total .money').first.text_content()
+        t0 = tot()
+        for g, v in (('style', 'rough'), ('tone', 'natural'), ('pattern', 'herring'), ('mulch', 'medium')):
+            pg.locator(f'.tile[data-g={g}][data-v={v}]').first.tap()
+            pg.wait_for_timeout(450)
+            check(f'client pick {v} at {W}', pg.locator(f'.tile.on[data-g={g}][data-v={v}]').count() > 0, 'stuck')
+        pg.locator('[data-act=cvPick][data-t=P]').first.tap()
+        pg.wait_for_timeout(400)
+        check(f'client level change moves the total at {W}', tot() != t0, f'{t0} -> {tot()}')
+        check(f'client view fits {W}', overflow(pg) <= 0)
+        pg.locator('[data-act=pinOpen]').first.tap()
+        pg.wait_for_timeout(400)
+        for k in exit_pin():
+            pg.locator(f'[data-act=pinKey][data-k="{k}"]').first.tap()
+            pg.wait_for_timeout(150)
+        pg.wait_for_timeout(500)
+        check(f'PIN exits client mode at {W}', not pg.evaluate("document.body.classList.contains('client')") and pg.locator('[data-act=go][data-v=site]').first.is_visible())
+        check(f'client no script errors at {W}', not errs, '; '.join(errs))
+        b.close()
+
+
+# ---- nothing overflows from phone to desktop
+def responsive(p):
+    for W, H, t in ((390, 844, True), (800, 1280, True), (1280, 800, True), (1920, 1080, False)):
+        b, pg, errs = open_app(p, W, H, t)
+
+        def chk(name):
+            pg.wait_for_timeout(500)
+            ov = pg.evaluate("(()=>{const w=document.documentElement.clientWidth;const bad=[...document.querySelectorAll('#main *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.right>w+1)}).slice(0,3).map(e=>e.tagName+'.'+(e.className||'').toString().slice(0,30));return [document.documentElement.scrollWidth-w,bad]})()")
+            check(f'{name} fits {W} px', ov[0] <= 0, f'overflow {ov[0]} {ov[1]}')
+            tiny = pg.evaluate("[...document.querySelectorAll('#main button, #main .tile')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.height<40}).length")
+            check(f'{name} tap targets at {W} px', tiny == 0, f'{tiny} buttons under 40 px')
+        chk('proposal')
+        for v in ('client', 'site', 'send'):
+            go(pg, v)
+            chk(v)
+        go(pg, 'site')
+        pg.locator('[data-act=openArea]').first.click()
+        chk('area')
+        pg.locator('[data-act=openItem]').first.click()
+        chk('item')
+        check(f'no script errors at {W}', not errs, '; '.join(errs))
+        b.close()
+
+
+# ---- digging by machine or by hand, and the excavator rental
+def dig(p):
+    b, pg, errs = open_app(p, 390, 844, True, demo=False)
+    new_area(pg)
+    add_work(pg, 'f:patio', {'area': '200', 'len': '60'})
+    segs = lambda: pg.evaluate("[...document.querySelectorAll('[data-act=qa][data-k$=\".dig\"]')].map(b=>b.textContent+(b.classList.contains('on')?'*':''))")
+    check('200 sq ft patio, direct access: Auto picks the excavator', segs()[:1] == ['Auto (excavator)*'], str(segs()))
+    auto = dollars(price(pg))
+    pg.locator('[data-act=qa][data-k="patio.dig"][data-v=hand]').first.click()
+    pg.wait_for_timeout(400)
+    hand = dollars(price(pg))
+    check('digging by hand costs more labour', hand > auto + 300, f'{auto} -> {hand}')
+    lg = lambda: pg.evaluate("[...document.querySelectorAll('input[data-lgon]')].filter(i=>i.checked).map(i=>i.dataset.lgon)")
+    go(pg, 'site')
+    check('no excavator rental when digging by hand', 'exc' not in lg(), str(lg()))
+    pg.locator('[data-act=openArea]').first.click()
+    pg.wait_for_timeout(300)
+    pg.locator('[data-act=openItem]').first.click()
+    pg.wait_for_timeout(500)
+    pg.locator('[data-act=qa][data-k="patio.dig"][data-v=machine]').first.click()
+    pg.wait_for_timeout(400)
+    check('machine price returns', abs(dollars(price(pg)) - auto) < 0.01, price(pg))
+    check('dig question fits a phone', overflow(pg) <= 0)
+    go(pg, 'site')
+    check('excavator rental added once when digging by machine', lg().count('exc') == 1, str(lg()))
+    check('excavator delivery listed but not charged until ticked', pg.locator('input[data-lgon=excdel]').count() == 1 and 'excdel' not in lg())
+    # restricted access: Auto goes to hand
+    pg.locator('[data-act=openArea]').first.click()
+    pg.wait_for_timeout(300)
+    pg.locator('[data-act=factor][data-k=access][data-v=restricted]').first.click()
+    pg.wait_for_timeout(400)
+    pg.locator('[data-act=openItem]').first.click()
+    pg.wait_for_timeout(500)
+    pg.locator('[data-act=qa][data-k="patio.dig"][data-v=auto]').first.click()
+    pg.wait_for_timeout(400)
+    check('restricted access: Auto digs by hand', segs()[:1] == ['Auto (by hand)*'], str(segs()))
+    check('dig no script errors', not errs, '; '.join(errs))
+    b.close()
+
+
+# ---- pricing rules the owner set
+def rules(p):
+    b, pg, errs = open_app(p, 390, 844, True, demo=False)
+    new_area(pg)
+    add_work(pg, '474987', {'len': '100'})
+    check('lights 100 ft default is $9 a foot', price(pg) == '$900.00', price(pg))
+    for v, want in (('easy', '$700.00'), ('hard', '$1,100.00')):
+        pg.locator(f'[data-act=qa][data-v={v}]').first.click()
+        pg.wait_for_timeout(350)
+        check(f'lights 100 ft {v}', price(pg) == want, price(pg))
+    check('lights fits a phone', overflow(pg) <= 0)
+    back_to_area(pg)
+    add_work(pg, '474981', {'area': '3000'})
+    base = dollars(price(pg))
+    check('overgrowth is not priced at leaf-cleanup speed', base >= 1000, price(pg))
+    pg.locator('[data-act=qa][data-v=heavy]').first.click()
+    pg.wait_for_timeout(350)
+    check('heavy overgrowth doubles', abs(dollars(price(pg)) - 2 * base) < 0.01, price(pg))
+    back_to_area(pg)
+    add_work(pg, '474963', {'area': '400'})
+    ph = pg.evaluate("Object.fromEntries([...document.querySelectorAll('#main input[data-qa]')].map(i=>[i.dataset.qa,i.placeholder]))")
+    check('gravel build: 8 in dig, 6 in base, 2 in top', (ph.get('earth.exc'), ph.get('earth.base'), ph.get('earth.top')) == ('8', '6', '2'), str(ph))
+    tasks = pg.evaluate("[...document.querySelectorAll('input[data-task]')].filter(i=>i.checked).map(i=>i.dataset.task.split('|')[1])")
+    check('gravel charges base placement', 'PATIO-BASE' in tasks, str(tasks))
+    back_to_area(pg)
+    add_work(pg, '474916', {'area': '5000'})
+    check('fertilizing includes the product', dollars(price(pg)) > 80, price(pg))
+    check('rules no script errors', not errs, '; '.join(errs))
+    b.close()
+
+
+# ---- the job file sent to Homeworks adds up
+def handoff(p):
+    b, pg, errs = open_app(p, 800, 1280, True)
+    go(pg, 'site')
+    go(pg, 'send')
+    pg.wait_for_timeout(1000)
+    with pg.expect_download() as d:
+        pg.locator('[data-act=download]').first.tap()
+    path = os.path.join(tempfile.mkdtemp(), 'job.json')
+    d.value.save_as(path)
+    e = json.load(open(path))['estimate']
+    s = sum(l['price'] * (l.get('quantity') or 1) for l in e['lines'] if l['include'])
+    check('job file lines add up to the total before GST', abs(s - e['totals']['pre']) < 0.02, f"{round(s, 2)} vs {e['totals']['pre']}")
+    check('every service line carries its Homeworks item', all(l.get('itemId') for l in e['lines'] if l['name'] != 'Delivery, disposal and travel'))
+    check('every included line has a description', all(l.get('description') for l in e['lines'] if l['include']))
+    check('handoff no script errors', not errs, '; '.join(errs))
+    os.remove(path)
+    b.close()
+
+
+# ---- everyday functions
+def functions(p):
+    b, pg, errs = open_app(p, 800, 1280, True)
+    T = lambda sel, i=0: (pg.locator(sel).nth(i).tap(), pg.wait_for_timeout(450))
+    T('[data-act=go][data-v=site]'); T('[data-act=openArea]'); T('[data-act=openItem]')
+    T('[data-act=measure]'); T('[data-act=shAdd]')
+    ins = pg.locator('input[data-sh]')
+    for i in range(ins.count()):
+        ins.nth(i).fill('10'); ins.nth(i).dispatch_event('input'); ins.nth(i).dispatch_event('change')
+    pg.wait_for_timeout(300)
+    T('[data-act=shUse][data-k=area]')
+    check('measure shapes fills the area', pg.locator('#main input[data-m=area]').first.input_value() == '100')
+    x0, p0 = pg.locator('[data-act=delExtra]').count(), price(pg)
+    T('[data-act=addExtra]'); T('[data-act=exAdd]')
+    close_sheet(pg)
+    check('add an extra material', pg.locator('[data-act=delExtra]').count() == x0 + 1 and price(pg) != p0, f"{x0} -> {pg.locator('[data-act=delExtra]').count()}, {p0} -> {price(pg)}")
+    T('[data-act=addCustom]')
+    check('custom material sheet opens', pg.locator('#sheet input').count() > 0)
+    close_sheet(pg)
+    p0 = price(pg); pg.locator('input[data-act=tm]').first.check(); pg.wait_for_timeout(400)
+    held = pg.locator('input[data-act=tm]').first.is_checked()
+    pg.locator('input[data-act=tm]').first.uncheck(); pg.wait_for_timeout(300)
+    check('time and materials toggle holds and undoes', held and not pg.locator('input[data-act=tm]').first.is_checked() and price(pg) == p0, f'{held} {p0} {price(pg)}')
+    T('[data-act=moveItem]')
+    check('move item lists areas', pg.locator('[data-act=moveTo]').count() > 0)
+    close_sheet(pg)
+    T('#main button.s.o')
+    if not pg.locator('[data-act=addPlanting]').count():
+        T('[data-act=go][data-v=site]'); T('[data-act=openArea]')
+    T('[data-act=addPlanting]')
+    bed = pg.locator('input[data-pqs=bed]').first
+    bed.fill('120'); bed.dispatch_event('change'); pg.wait_for_timeout(300)
+    T('[data-act=planBuild]'); pg.wait_for_timeout(700)
+    check('planting plan builds', pg.locator('[data-act=delPlant]').count() > 0)
+    T('[data-act=picker]'); pg.wait_for_timeout(500)
+    check('plant picker lists plants', pg.locator('[data-act=pkAdd]').count() > 0)
+    close_sheet(pg)
+    pg.locator('[data-act=go][data-v=jobs]').first.tap(); pg.wait_for_timeout(500)
+    n0 = pg.locator('[data-act=openJob]').count()
+    if pg.locator('[data-act=dupJob]').count():
+        T('[data-act=dupJob]'); pg.locator('[data-act=go][data-v=jobs]').first.tap(); pg.wait_for_timeout(400)
+        check('duplicate estimate', pg.locator('[data-act=openJob]').count() == n0 + 1)
+    check('functions no script errors', not errs, '; '.join(errs))
+    b.close()
+
+
+SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions}
+if __name__ == '__main__':
+    want = sys.argv[1:] or list(SECTIONS)
+    with sync_playwright() as p:
+        for name in want:
+            n0, f0 = CHECKS[0], len(FAILS)
+            try:
+                SECTIONS[name](p)
+            except Exception as e:  # a crashed section is a failure, not a skipped one
+                check(name + ' ran to the end', False, str(e).split('\n')[0][:300])
+            print(f'{name}: {CHECKS[0] - n0} checks, {len(FAILS) - f0} failed', flush=True)
+    print(json.dumps({'checked': CHECKS[0], 'failed': len(FAILS)}))
+    sys.exit(1 if FAILS else 0)

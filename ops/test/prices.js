@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+/* Price checks on the full master (decrypted to a temp file by run.sh; never commit it).
+   node prices.js <master.json>             sanity sweep: exit 1 on any anomaly
+   node prices.js <master.json> --scenarios  print the job totals of the reference jobs as JSON (for golden.py) */
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const R = path.join(__dirname, '../..');
+global.self = global;
+const OCE = require(path.join(R, 'engine.js')); global.OCC = require(path.join(R, 'choices.js')); const OCQ = require(path.join(R, 'questions.js'));
+const M = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), E = OCE.Engine(M);
+// the estimator's own job-level charges (delivery, dump fees, excavator rental), pulled out of app.js and run unchanged
+const app = fs.readFileSync(path.join(R, 'app.js'), 'utf8');
+const grab = (a, b) => { const i = app.search(a), j = app.slice(i).search(b); return app.slice(i, i + j); };
+const src = grab(/const ORGANIC = /, /\n\/\/ ---------- measuring/) + '\n' + grab(/const ZONE_BY_TOWN = /, /\n/) + '\nfunction zoneFor(j) { if (!j) return 1; if (j.settings.zone) return +j.settings.zone; const c = (j.prop.city || "").trim().toLowerCase(); return ZONE_BY_TOWN[c] || 1; }';
+const ctx = { E, M, PIDX: {}, job: null, calMap: () => null, num: (n, d) => (+n).toFixed(d == null ? 0 : d), money: n => '$' + (+n).toFixed(2), Math, console };
+vm.createContext(ctx); vm.runInContext(src + '\nthis.logistics = logistics;', ctx);
+
+function jobOf(base, m, f, tier, qa) {
+  const it = Object.assign({ id: 'i', m: Object.assign({}, m), qa: qa || {}, cfg: {} }, base); if (tier) it.pick = tier;
+  OCQ.apply(it, E);
+  return { areas: [{ id: 'a', f: f || {}, items: [it] }], prop: { city: 'parksville' }, settings: { level: 1, crew: 2, minOn: true, hourly: 'flat' }, logi: {} };
+}
+function total(base, m, f, tier, qa) {
+  const j = jobOf(base, m, f, tier, qa), t = E.jobTotals(j, {}, null, null, null), lg = ctx.logistics(j, null).reduce((a, x) => a + x.sell, 0);
+  return { work: +t.sub.toFixed(2), extras: +lg.toFixed(2), hours: +t.ph.toFixed(2), flags: t.flags };
+}
+const sv = id => ({ kind: 'svc', svc: id }), fam = id => ({ kind: 'family', fam: id });
+
+if (process.argv.includes('--scenarios')) {
+  // reference jobs: every family on every level at two sizes, every single service at one size, plus the site answers that move prices
+  const out = {}, big = { area: 400, len: 80, height: 3, count: 6, zones: 6, hours: 4 }, small = { area: 120, len: 30, height: 2, count: 2, zones: 3, hours: 2 };
+  for (const f of M.families) for (const t of Object.keys(f.tiers)) for (const [n, m] of [['small', small], ['large', big]]) out[`${f.id} ${t} ${n}`] = total(fam(f.id), m, {}, t);
+  for (const s of M.services) out[`${s.id} ${s.name}`] = total(sv(s.id), s.unit === 'sq ft' ? Object.assign({}, big, { area: 3000 }) : big, {});
+  out['patio S restricted access'] = total(fam('patio'), big, { access: 'restricted' }, 'S');
+  out['patio S dug by hand'] = total(fam('patio'), big, {}, 'S', { 'patio.dig': 'hand' });
+  out['patio S herringbone'] = total(fam('patio'), big, {}, 'S', { 'patio.pattern': 'complex' });
+  out['wall S rock, steep'] = total(fam('wall'), big, { ground: 'rock', slope: 'steep' }, 'S');
+  out['lights easy 100 ft'] = total(sv(474987), { len: 100 }, {}, null, { 'lights.diff': 'easy' });
+  out['lights hard 100 ft'] = total(sv(474987), { len: 100 }, {}, null, { 'lights.diff': 'hard' });
+  out['overgrowth heavy 3000'] = total(sv(474981), { area: 3000 }, {}, null, { 'overgrowth.density': 'heavy' });
+  for (const k in out) { out[k] = [out[k].work, out[k].extras, out[k].hours]; }
+  process.stdout.write(JSON.stringify(out));
+  process.exit(0);
+}
+
+// ---- sanity sweep: a bigger job never costs less, a higher level never costs less, labour never sells under $60 an hour
+const bad = [], sizes = [[25, 10, 1, 1], [100, 20, 1.5, 2], [400, 60, 2, 6], [1500, 150, 3, 15], [6000, 400, 4, 40]];
+const mk = ([a, l, h, c]) => ({ area: a, len: l, height: h, count: c, zones: Math.min(c, 12), hours: 0, vol: c });
+const P = (it, t) => E.priceItem(it, t, { level: 1, hourly: 'flat', f: {} }, {});
+let n = 0;
+for (const s of M.services) {
+  let prev = -1; const seq = [];
+  for (const z of sizes) {
+    const it = { kind: 'svc', svc: s.id, m: mk(z), cfg: {} }; OCQ.apply(it, E);
+    const r = P(it, 'X'); if (r.assess) break; n++; seq.push(Math.round(r.sell));
+    if (!isFinite(r.sell) || r.sell < 0) bad.push(`BAD NUMBER ${s.id} ${s.name}`);
+    if (r.sell < prev - 0.01 && !(r.parts[0].dig && r.parts[0].dig.method === 'machine')) bad.push(`SHRINKS ${s.id} ${s.name}: ${seq.join(' → ')}`); // switching to the excavator may lower the labour: the rental is a job-level line
+    prev = r.sell;
+    if (r.ph > 0 && r.lab / r.ph < 60) bad.push(`UNDER $60/h ${s.id} ${s.name} at size ${z[0]}: $${(r.lab / r.ph).toFixed(0)}/h`);
+    for (const p of r.parts) for (const t of p.tasks || []) if (p.on && p.on.includes(t.row || t.id) && !(t.q > 0)) bad.push(`TASK ON WITH NO QUANTITY ${s.id} ${s.name}: ${t.id}`);
+  }
+}
+for (const f of M.families) for (const z of sizes) {
+  const it = { kind: 'family', fam: f.id, m: mk(z), cfg: {} }; OCQ.apply(it, E);
+  const v = E.itemTiers(it).map(t => P(it, t)).filter(r => !r.assess).map(r => Math.round(r.sell)); n++;
+  for (let i = 1; i < v.length; i++) if (v[i] <= v[i - 1]) bad.push(`LEVEL ORDER ${f.id} at size ${z[0]}: ${v.join(' / ')}`);
+}
+[...new Set(bad)].forEach(x => console.error(x));
+console.log(JSON.stringify({ checked: n, problems: new Set(bad).size }));
+process.exit(bad.length ? 1 : 0);

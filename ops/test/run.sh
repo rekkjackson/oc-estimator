@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Every check for the estimator and the website quote, in one run. Exit 1 on any failure.
+#   OC_PASS=<estimator passcode> bash ops/test/run.sh            everything
+#   OC_PASS=... bash ops/test/run.sh --no-ui                     skip the browser tests (about 8 minutes)
+#   OC_PASS=... bash ops/test/run.sh --accept                    record current prices as the reference after a deliberate price change
+# The passcode is read from the environment only. The decrypted master stays in a temp folder and is deleted.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+[ -n "${OC_PASS:-}" ] || { echo "Set OC_PASS to the estimator passcode"; exit 1; }
+UI=1; ACCEPT=0
+for a in "$@"; do case "$a" in --no-ui) UI=0;; --accept) ACCEPT=1;; esac; done
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+FAIL=0
+step() { local name="$1"; shift; echo "== $name"; if "$@"; then echo "   ok"; else echo "   FAILED: $name"; FAIL=1; fi; }
+
+python3 - "$T/master.json" <<'PY' || { echo "Could not open the master: wrong passcode?"; exit 1; }
+import json, base64, gzip, hashlib, os, sys
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+env = json.load(open('data/master.enc'))
+key = hashlib.pbkdf2_hmac('sha256', os.environ['OC_PASS'].encode(), base64.b64decode(env['salt']), env['it'], 32)
+open(sys.argv[1], 'wb').write(gzip.decompress(AESGCM(key).decrypt(base64.b64decode(env['iv']), base64.b64decode(env['ct']), None)))
+PY
+
+step "scripts parse" bash -c 'for f in app.js engine.js questions.js choices.js atlas.js hw.js sw.js quote/quote.js; do node --check "$f" || exit 1; done'
+stale() { node ops/quote/build_prices.js "$T/master.json" > "$T/prices.json" && node -e '
+  const a=require(process.argv[1]), b=require(process.argv[2]); delete a.published; delete b.published;
+  if (JSON.stringify(a)!==JSON.stringify(b)) { console.error("quote/prices.json is out of date with the master: run ops/quote/refresh.sh"); process.exit(1); }' "$T/prices.json" "$PWD/quote/prices.json"; }
+step "website prices are built from the current master" stale
+step "website quote = estimator (every offering, level, size, factor)" node ops/quote/verify.js "$T/master.json" quote/prices.json
+step "website totals = estimator job totals in V9P, no hidden charges" node ops/quote/parity.js "$T/master.json" quote/prices.json
+filer() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outfile="$T/filer.mjs" --log-level=warning && node ops/quote/test_filer.mjs "$T/filer.mjs" | tail -1; }
+step "quote filer" filer
+step "price sanity sweep" node ops/test/prices.js "$T/master.json"
+node ops/test/prices.js "$T/master.json" --scenarios > "$T/scenarios.json"
+if [ "$ACCEPT" = 1 ]; then step "record reference prices" python3 ops/test/golden.py accept "$T/scenarios.json"
+else step "reference jobs keep their prices" python3 ops/test/golden.py check "$T/scenarios.json"; fi
+step "payroll engine" python3 -m unittest -q ops/payroll/test_engine.py ops/payroll/test_snapshot.py
+[ "$UI" = 1 ] && step "browser tests (phone, tablet, desktop)" python3 ops/test/ui.py
+echo "Expected Homeworks catalogue: $(python3 ops/quote/catalogue_line.py "$T/master.json" | md5sum | cut -c1-12) (full line: ops/quote/refresh.sh)"
+[ "$FAIL" = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
+exit $FAIL
