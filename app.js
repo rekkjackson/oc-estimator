@@ -820,7 +820,7 @@ function features(it, t, a) {
 }
 function guarantees() {
   const g = new Set();
-  job.areas.forEach(a => a.items.forEach(it => { const t = E.chosenTier(it); tierSvcs(it, t).forEach(sid => { const s = E.S[sid]; (s && s.tasks || []).forEach(tid => { const tk = E.T[tid]; if (tk && tk.warr) g.add(tk.warr); }); }); }));
+  job.areas.forEach(a => a.items.forEach(it => { const t = E.chosenTier(it); tierSvcs(it, t).forEach(sid => { const s = E.S[sid]; (s && s.tasks || []).forEach(tid => { const tk = E.T[tid]; if (tk && tk.warr && !/not guaranteed|^No guarantee/i.test(tk.warr)) g.add(tk.warr); }); }); }));
   return [...g].slice(0, 6);
 }
 function addonsFor(a, it) {
@@ -832,7 +832,7 @@ function addonsFor(a, it) {
     const ok = r.sell > 0 && !r.assess && !r.flags.some(f => /Measurement missing|Enter hours|No labour/.test(f));
     const s0 = E.S[(tierSvcs(tmp, E.chosenTier(tmp)) || [])[0]] || {};
     const start = s0.kind === 'unit' ? Math.max(s0.base || 0, s0.min || 0) : (s0.min || 0);
-    return { k, name: targetName(k).replace(' (3 options)', ''), price: ok ? r.sell : (start > 0 && !r.assess ? start : null), assess: r.assess };
+    return { k, name: targetName(k).replace(' (3 options)', '').replace(/\s*\|\s*/, ': '), price: ok ? r.sell : (start > 0 && !r.assess ? start : null), assess: r.assess };
   });
 }
 function vPresent() {
@@ -866,13 +866,13 @@ function vPresent() {
         prev = new Set(f); prevT = t; return col;
       });
       return `<div class="cv-item">${bannerHtml(s)}<div class="body">
-        <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${it.kind === 'family' && OCA.intro(it.fam) ? `<div class="mut" style="margin-top:4px">${esc(OCA.intro(it.fam))}</div>` : ''}
+        <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc((it.kind === 'family' && OCA.lead(it.fam)) || s.lead || '')}</div>${it.kind === 'family' && OCA.intro(it.fam) ? `<div class="mut" style="margin-top:4px">${esc(OCA.intro(it.fam))}</div>` : ''}
         ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}
         <div class="tiers">${cols.map(({ t, f, sup }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}" aria-pressed="${t === ch}">
           <div class="th"><span class="nm">${TN[t]}</span>${t === ch ? '<span class="sel">Selected</span>' : t === 'S' ? '<span class="tag S">Recommended</span>' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>
-          ${(c => c ? `<div class="sm" style="margin:-2px 0 6px">${esc(c[1])}</div><ul class="feat key">${c[2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '')(it.kind === 'family' ? OCA.card(it.fam, t) : null)}${sup ? `<div class="evr">Everything in ${TN[sup]}${f.length ? ', plus:' : ''}</div>` : ''}<ul class="feat">${f.slice(0, it.kind === 'planting' ? 9 : (it.kind === 'family' && OCA.card(it.fam, t) && !sup) ? 4 : 6).map(z => `<li class="${z.plus && !sup ? 'plus' : sup ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul></button>`).join('')}</div>
+          ${(c => c ? `<div class="sm" style="margin:-2px 0 6px">${esc(c[1])}</div><ul class="feat key">${c[2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '')(it.kind === 'family' ? OCA.card(it.fam, t) : null)}${it.kind === 'family' && OCA.card(it.fam, t) ? '' : `${sup ? `<div class="evr">Everything in ${TN[sup]}${f.length ? ', plus:' : ''}</div>` : ''}<ul class="feat">${f.slice(0, it.kind === 'planting' ? 9 : (it.kind === 'family' && OCA.card(it.fam, t) && !sup) ? 4 : 6).map(z => `<li class="${z.plus && !sup ? 'plus' : sup ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul>`}</button>`).join('')}</div>
         ${choicesHtml(a, it, ch, 'cvSel') ? `<div class="choices"><h3>Your ${TN[ch]} choices</h3>${choicesHtml(a, it, ch, 'cvSel')}</div>` : ''}
-        ${(s.scope || []).length && it.kind !== 'planting' ? `<div class="mut" style="margin-top:8px">${esc(s.scope[0])}</div>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
+        ${(s.scope || []).length && it.kind !== 'planting' && !(it.kind === 'family' && OCA.card(it.fam, ch)) ? `<div class="mut" style="margin-top:8px">${esc(s.scope[0])}</div>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
     }).join('');
     return cards ? `<h2 class="cv-area">${esc(a.name)}</h2>${cards}` : '';
   }).join('');
@@ -887,11 +887,11 @@ function vPresent() {
 
   ${job.wants.text || (job.wants.tiles || []).length ? `<h2 class="cv-area">What you asked for</h2><div class="cv-item"><div class="body">${job.wants.text ? `<div class="lead" style="margin:0">“${esc(job.wants.text.trim())}”</div>` : ''}${(job.wants.tiles || []).length ? `<div class="chips" style="margin-top:8px">${job.wants.tiles.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}</div></div>` : ''}
 
-  ${blocks ? `<h2 class="cv-area" style="font-size:28px">Our recommendation</h2>${anyTier ? `<div class="mut" style="margin:-4px 0 10px">Each part of the work comes in three levels. <b>+</b> marks what each step up adds. Tap a level to choose it.</div>` : ''}${blocks}` : ''}
+  ${blocks ? `<h2 class="cv-area" style="font-size:28px">Our recommendation</h2>${anyTier ? `<div class="mut" style="margin:-4px 0 10px">Each part of the work comes in three levels. Tap a level to choose it.</div>` : ''}${blocks}` : ''}
   ${fixed.length ? `<h2 class="cv-area">Also included</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${r.recurring ? ' (per visit)' : ''}${s.lead ? ': ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
 
-  ${(() => { const ex = []; job.areas.forEach(a => a.items.forEach(it => { if (it.kind === 'planting') return; const ch = E.chosenTier(it); tierSvcs(it, ch).forEach(sid => { const s2 = E.S[sid]; const line = s2 && (s2.scope || [])[1]; if (line && !ex.some(x => x[1] === line)) ex.push([itemTitle(it), line]); }); })); const g = []; ex.forEach(([n, l]) => { const y = g.find(z => z[0] === n); if (y) y[1].push(l); else g.push([n, [l]]); });
+  ${(() => { const ex = []; job.areas.forEach(a => a.items.forEach(it => { if (it.kind === 'planting') return; const ch = E.chosenTier(it); const cx = it.kind === 'family' && OCA.excl(it.fam, ch); if (cx) { if (!ex.some(x => x[1] === cx && x[0] === itemTitle(it))) ex.push([itemTitle(it), cx]); return; } tierSvcs(it, ch).forEach(sid => { const s2 = E.S[sid]; const line = s2 && (s2.scope || [])[1]; if (line && !ex.some(x => x[1] === line)) ex.push([itemTitle(it), line]); }); })); const g = []; ex.forEach(([n, l]) => { const y = g.find(z => z[0] === n); if (y) y[1].push(l); else g.push([n, [l]]); });
       return ex.length ? `<h2 class="cv-area">What is and isn't included</h2><div class="cv-item"><div class="body"><ul class="exl">${g.map(([n, ls]) => `<li><b>${esc(n)}.</b> ${ls.map(esc).join(' ')}</li>`).join('')}</ul><div class="mut sm">Anything not listed in your proposal is quoted separately before we start.</div></div></div>` : ''; })()}
   <h2 class="cv-area">Why Outside Concepts</h2>
   <div class="why">
@@ -913,11 +913,11 @@ function vPresent() {
   </ol></div></div>
 
   ${anyTier ? `<h2 class="cv-area" style="font-size:28px">Your investment</h2><div class="tiers" style="margin:0 0 10px">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our recommended finish', P: 'Premium materials and finishes' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
-   <div class="mut">Totals include GST, delivery and disposal. Choose one level for everything, or mix and match above.</div>` : ''}
-  ${tC.logiSum ? `<div class="mut" style="margin-top:6px">Includes material delivery, disposal fees and travel to your property.</div>` : ''}
+   <div class="mut">Totals include GST${tC.logiSum ? ', material delivery, disposal and travel' : ''}. Choose one level for everything, or mix and match above.</div>` : ''}
+  ${!anyTier && tC.logiSum ? `<div class="mut" style="margin-top:6px">Includes GST, material delivery, disposal and travel to your property.</div>` : ''}
   <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}.${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div>
 
-  ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Assessment visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
+  ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Priced at a site visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
   <div class="cv-foot"><img src="icons/logo-full.png" alt="Outside Concepts Landscaping"><div class="sm mut">Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca${(CO().phone || '').trim() ? ' · ' + esc(CO().phone.trim()) : ''}</div>${CO().review ? `<a class="sm" href="${esc(CO().review)}" target="_blank" rel="noopener">Read our Google reviews</a>` : ''}</div></div>`;
 }
 function plantBullets(it, t) {
