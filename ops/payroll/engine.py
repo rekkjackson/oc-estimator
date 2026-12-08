@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-ENGINE_VERSION = "2026.12.07-1"
+ENGINE_VERSION = "2026.12.08-1"
 D = Decimal
 CENT = D("0.01")
 TENTH = D("0.1")
@@ -117,10 +117,12 @@ class Ctx:
         return parse_ts(e["closedAt"]).astimezone(self.tz).date()
 
     def auto_closed(self, ent) -> bool:
+        """Homeworks stops a forgotten timer at 23:59:59 on ITS clock, which still falls back an hour in winter
+        (07:59:59 UTC from November to March, 06:59:59 UTC the rest of the year) although BC stays on UTC-7."""
         if not ent["end"]:
             return False
-        loc = ent["end"].astimezone(self.tz)
-        return loc.hour == 23 and loc.minute == 59
+        u = ent["end"].astimezone(timezone.utc)
+        return u.minute == 59 and u.second == 59 and u.hour in (6, 7)
 
     def period_of(self, day: date):
         k = (day - self.anchor_end - timedelta(days=1)).days // 14

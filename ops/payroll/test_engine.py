@@ -217,6 +217,20 @@ class TestP4P(unittest.TestCase):
         r = self.st(s)
         self.assertEqual(r["checkTimers"], [{"name": "Sam", "date": "2026-12-15"}])
 
+    def test_auto_closed_flagged_on_homeworks_winter_clock(self):
+        # Homeworks' own clock is an hour behind BC in winter: it stops a forgotten timer at 07:59:59 UTC (00:59:59 in BC)
+        s = doc_example(40)
+        day = date(2026, 12, 15)
+        s.t(RYAN, day, 15.98, "GLOBAL_TIMER", None, 9, end_override=datetime(2026, 12, 16, 7, 59, 59, tzinfo=timezone.utc))
+        r = self.st(s)
+        self.assertEqual(r["checkTimers"], [{"name": "Sam", "date": "2026-12-15"}])
+
+    def test_normal_clock_out_not_flagged(self):
+        s = doc_example(40)
+        day = date(2026, 12, 15)
+        s.t(RYAN, day, 1, "GLOBAL_TIMER", None, 16)
+        self.assertEqual(self.st(s)["checkTimers"], [])
+
     def test_not_a_period_end(self):
         with self.assertRaises(SystemExit):
             engine.statement(doc_example().json(), CFG, "2026-12-15")
