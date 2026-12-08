@@ -19,6 +19,8 @@ import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+// the only answers kept for "How did you hear about us?" (same list as quote/app.js)
+const HEARD = ['Google search', 'A neighbour or friend', 'Door hanger', 'Mail flyer', 'Saw your truck or a job sign', 'Facebook', 'Other'];
 const clean = (v, n = 300) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, n);
 const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
 
@@ -128,7 +130,7 @@ export async function onRequestPost({ request, env }) {
     kind: 'quote', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck,
     receivedAt: new Date().toISOString(),
     subject: clean(q.subject, 200),
-    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), notes: clean(c.nt, 2000) },
+    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), heard: HEARD.includes(clean(c.hr, 40)) ? clean(c.hr, 40) : '', notes: clean(c.nt, 2000) },
     marketing: q.marketing === true,
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
     lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine)) : [],

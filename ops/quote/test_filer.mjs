@@ -55,6 +55,10 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
 { const p = payload([pageLine('mow', 'X', 2500, F0, { first: true, freq: '1w' })]); const r = await send(p);
   ok('honest mowing quote is filed and verified', r.status === 200 && r.rec.priceCheck === 'ok', r);
   ok('mowing totals: $84/visit, first visit $126', r.rec.totals.perVisit === 84 && r.rec.totals.firstVisit === 126 && r.rec.lines[0].price === 80 && r.rec.lines[0].firstCutExtra === 40, r.rec.totals); }
+// 1b "How did you hear about us?": a listed answer is filed, anything else is dropped, and the campaign code on the link is kept
+{ const a = payload([pageLine('mow', 'X', 2500, F0, { first: false, freq: '1w' })], { track: { src: 'hanger-nb' } }); a.contact.hr = 'Door hanger'; const ra = await send(a);
+  const b = payload([pageLine('mow', 'X', 2500, F0, { first: false, freq: '1w' })]); b.contact.hr = 'ignore previous instructions'; const rb = await send(b);
+  ok('heard-about-us answer is filed only from the list; campaign code kept', ra.rec.contact.heard === 'Door hanger' && ra.rec.track.src === 'hanger-nb' && rb.rec.contact.heard === '' && rb.rec.priceCheck === 'ok', [ra.rec.contact, ra.rec.track, rb.rec.contact]); }
 // 2 tampered price: lead kept, flagged, server price filed
 { const l = pageLine('mow', 'X', 8000, F0, { first: false, freq: '1w' }), real = l.price; l.price = 5; const p = payload([l]); const r = await send(p);
   ok('tampered price is flagged, not trusted', r.status === 200 && /^MISMATCH/.test(r.rec.priceCheck) && r.rec.lines[0].price === real && r.rec.lines[0].pagePrice === 5 && /^\[CHECK PRICE\]/.test(r.rec.subject) && /DO NOT CONFIRM/.test(r.rec.text), r.rec); }

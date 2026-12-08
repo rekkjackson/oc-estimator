@@ -31,7 +31,7 @@ function restore() {
       return { id: o.id, tier: o.tiers ? (o.tiers[x.tier] ? x.tier : Object.keys(o.tiers)[0]) : 'X', q, preset: pre.findIndex(p => p[1] === q), first: x.first !== false, freq: x.freq === '2w' ? '2w' : '1w', times: x.times === 2 ? 2 : 1 }; });
     S.sel = sel; S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true;
     Object.keys(S.f).forEach(k => { if (d.f && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], d.f[k])) S.f[k] = d.f[k]; });
-    if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'nt', 'pc2'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
+    if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'hr', 'nt', 'pc2'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
     if (/^OCQ-\d{6}-[A-Z0-9]{4}$/.test(d.ref || '')) S.ref = d.ref;
     if (/^V[a-z0-9]{10}$/.test(d.vid || '')) S.vid = d.vid;
     if (d.visit && /^\d{4}-\d{2}-\d{2}$/.test(d.visit.date || '') && /^[a-z]{2}$/.test(d.visit.part || '')) S.visit = { date: d.visit.date, part: d.visit.part };
@@ -57,6 +57,10 @@ const money0 = n => '$' + Math.round(+n || 0).toLocaleString('en-CA');
 const num = n => (+n || 0).toLocaleString('en-CA');
 const params = new URLSearchParams(location.search);
 const track = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'src', 'gclid'].forEach(k => { if (params.get(k)) track[k] = params.get(k).slice(0, 80); });
+// "How did you hear about us?": the choices, and the one a campaign code on the link (?src=hanger-nb, ?src=mail-qb …) stands for
+const HEARD = ['Google search', 'A neighbour or friend', 'Door hanger', 'Mail flyer', 'Saw your truck or a job sign', 'Facebook', 'Other'];
+const heardFrom = () => { const c = String(track.src || track.utm_source || '').toLowerCase();
+  return /^(hanger|door)/.test(c) ? HEARD[2] : /^(mail|flyer|postcard)/.test(c) ? HEARD[3] : /^(google|gbp|lsa|g$)/.test(c) || track.gclid ? HEARD[0] : /^(fb|facebook|meta)/.test(c) ? HEARD[5] : /^(ref|neighbo)/.test(c) ? HEARD[1] : /^(sign|truck)/.test(c) ? HEARD[4] : ''; };
 const off = id => P.offerings.find(o => o.id === id);
 const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
 const pcNorm = v => { const m = String(v || '').toUpperCase().replace(/[\s-]+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m && PC_RE.test(m[1] + ' ' + m[2]) ? m[1] + ' ' + m[2] : ''; };
@@ -239,6 +243,8 @@ function renderInner() {
     ${T.book.some(l => !l.outside) ? visitPicker() : ''}
     <label class="l" for="wh">When would you like it done? <span class="muted small">(optional)</span></label>
     <select class="f" id="wh"><option>As soon as possible</option><option>Within the next month</option><option>Next season</option><option>Just getting prices for now</option></select>
+    <label class="l" for="hr">How did you hear about us? <span class="muted small">(optional)</span></label>
+    <select class="f" id="hr"><option value="">Choose one</option>${HEARD.map(h => `<option>${esc(h)}</option>`).join('')}</select>
     <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: gate codes, dogs, questions)</span></label><textarea class="f" id="nt" maxlength="1500"></textarea>
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div class="err" id="err" role="alert"></div>
@@ -364,6 +370,7 @@ function quoteText(L, T, c) {
   const pc = pcNorm(c.pc), ar = pc ? areaOf(pc) : null;
   const out = ['INSTANT QUOTE ' + S.ref, 'Name: ' + c.nm, 'Phone: ' + c.ph, 'Email: ' + c.em, 'Address: ' + c.ad + (pc ? ' ' + pc : '') + (ar && ar.name ? ' (' + ar.name + ')' : ''), 'Timing: ' + c.wh,
     'Marketing emails: ' + (S.mk ? 'yes (ticked)' : 'no')];
+  if (c.hr) out.push('Heard about us: ' + c.hr);
   if (c.nt) out.push('Notes: ' + c.nt);
   const fk = factorsNeeded(); if (fk.length) out.push('Site: ' + fk.map(k => k + ' ' + S.f[k]).join(', '));
   out.push('', ...chosen(L));
@@ -451,7 +458,7 @@ function tsInit() {
 async function submit(e) {
   e.preventDefault();
   if (sending) return;
-  const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: $('#pc2').value.trim(), wh: $('#wh').value, nt: $('#nt').value.trim().slice(0, 1500) };
+  const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: $('#pc2').value.trim(), wh: $('#wh').value, hr: HEARD.includes($('#hr').value) ? $('#hr').value : '', nt: $('#nt').value.trim().slice(0, 1500) };
   const err = $('#err');
   dbg('send pressed');
   const bad = (id, msg) => { err.textContent = msg; const el = $('#' + id); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); } };
@@ -563,7 +570,7 @@ function bind() {
   if (f) {
     f.onsubmit = submit;
     // the contact email and postal code follow step 2 until the visitor changes them here
-    ['nm', 'ph', 'em', 'ad', 'wh', 'nt', 'pc2'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, pc2: pcNorm(S.pc) }[k];
+    ['nm', 'ph', 'em', 'ad', 'wh', 'hr', 'nt', 'pc2'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, pc2: pcNorm(S.pc), hr: heardFrom() }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;
       el.oninput = el.onchange = () => { S.c[k] = el.value; el.removeAttribute('aria-invalid'); keep(); }; });
 
