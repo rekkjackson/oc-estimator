@@ -1,0 +1,220 @@
+{
+ "credit": "Plant photos: Green Thumb Nurseries",
+ "pics": {
+  "Cupressocyparis x leylandii 'Emerald Isle'": "plants/leyland.jpg",
+  "Thuja plicata 'Excelsa'": "plants/excelsa.jpg",
+  "Prunus lusitanica 'Lolita' (Portuguese Laurel)": "plants/laurel.jpg",
+  "Taxus x media 'Hicksii' (Hicks Yew)": "plants/yew.jpg",
+  "Rhododendron 'Vulcan'": "plants/rhodo.jpg",
+  "Choisya ternata (Mexican Mock Orange)": "plants/choisya.jpg",
+  "Stipa (Nasella) tenuissima (Mexican Feather Grass)": "plants/feathergrass.jpg",
+  "Acer palmatum seedling (Japanese Maple)": "plants/jmaple.jpg",
+  "Magnolia grandiflora 'Kay Parris'": "plants/magnolia.jpg",
+  "Lavandula x intermedia 'Phenomenal'": "plants/lavender.jpg",
+  "Polystichum munitum (Western Sword Fern)": "plants/swordfern.jpg",
+  "Erica carnea 'Schneekuppe' (Schneekuppe Heath)": "plants/heath.jpg",
+  "Gaultheria shallon (Salal)": "plants/salal.jpg",
+  "Salvia nemorosa 'East Friesland' (East Friesland Sage)": "plants/salvia.jpg",
+  "Pennisetum alopecuroides 'Hameln' (Dwarf Fountain Grass)": "plants/fountaingrass.jpg"
+ },
+ "names": {
+  "Cupressocyparis x leylandii 'Emerald Isle'": "Leyland cypress",
+  "Thuja plicata 'Excelsa'": "Excelsa cedar",
+  "Prunus lusitanica 'Lolita' (Portuguese Laurel)": "Portuguese laurel",
+  "Taxus x media 'Hicksii' (Hicks Yew)": "Hicks yew",
+  "Rhododendron 'Vulcan'": "Rhododendron 'Vulcan'",
+  "Choisya ternata (Mexican Mock Orange)": "Mexican orange blossom",
+  "Stipa (Nasella) tenuissima (Mexican Feather Grass)": "Mexican feather grass",
+  "Acer palmatum seedling (Japanese Maple)": "Japanese maple",
+  "Magnolia grandiflora 'Kay Parris'": "Evergreen magnolia 'Kay Parris'",
+  "Lavandula x intermedia 'Phenomenal'": "Lavender 'Phenomenal'",
+  "Polystichum munitum (Western Sword Fern)": "Western sword fern",
+  "Erica carnea 'Schneekuppe' (Schneekuppe Heath)": "Winter heath",
+  "Gaultheria shallon (Salal)": "Salal",
+  "Salvia nemorosa 'East Friesland' (East Friesland Sage)": "Salvia 'East Friesland'",
+  "Pennisetum alopecuroides 'Hameln' (Dwarf Fountain Grass)": "Dwarf fountain grass"
+ },
+ "themes": {
+  "coastal": [
+   "plants/lavender.jpg",
+   "plants/feathergrass.jpg"
+  ],
+  "pollinator": [
+   "plants/salvia.jpg",
+   "plants/lavender.jpg"
+  ],
+  "deer": [
+   "plants/choisya.jpg",
+   "plants/lavender.jpg"
+  ],
+  "shade": [
+   "plants/swordfern.jpg",
+   "plants/rhodo.jpg"
+  ],
+  "formal": [
+   "plants/laurel.jpg",
+   "plants/yew.jpg"
+  ],
+  "colour": [
+   "plants/jmaple.jpg",
+   "plants/heath.jpg"
+  ],
+  "native": [
+   "plants/swordfern.jpg",
+   "plants/salal.jpg"
+  ]
+ },
+ "pairs": [
+  {
+   "id": "hedge-tall",
+   "label": "Tall privacy hedge",
+   "hedge": true,
+   "options": [
+    {
+     "id": "leyland",
+     "name": "Leyland cypress",
+     "spacing": 3,
+     "facts": [
+      "The fastest screen: about 3 ft of growth a year",
+      "Needs trimming every year or it gets away on you",
+      "Will not regrow if cut back into old brown wood"
+     ],
+     "variety": "Cupressocyparis x leylandii 'Emerald Isle'",
+     "img": "plants/leyland.jpg"
+    },
+    {
+     "id": "excelsa",
+     "name": "Excelsa cedar",
+     "spacing": 3,
+     "facts": [
+      "Fast: about 2 ft of growth a year",
+      "A selection of our native western red cedar",
+      "Takes trimming well and handles damp soil"
+     ],
+     "variety": "Thuja plicata 'Excelsa'",
+     "img": "plants/excelsa.jpg"
+    }
+   ]
+  },
+  {
+   "id": "hedge-formal",
+   "label": "Formal evergreen hedge",
+   "hedge": true,
+   "options": [
+    {
+     "id": "laurel",
+     "name": "Portuguese laurel",
+     "spacing": 2.5,
+     "facts": [
+      "Glossy broad leaves, dense to the ground",
+      "Steady: 1 to 1.5 ft of growth a year",
+      "Trim once or twice a year"
+     ],
+     "variety": "Prunus lusitanica 'Lolita' (Portuguese Laurel)",
+     "img": "plants/laurel.jpg"
+    },
+    {
+     "id": "yew",
+     "name": "Hicks yew",
+     "spacing": 2,
+     "facts": [
+      "Fine dark needles: the classic clipped hedge",
+      "Slow: 6 to 12 in a year, so less trimming",
+      "Regrows from old wood. All parts are toxic if eaten"
+     ],
+     "variety": "Taxus x media 'Hicksii' (Hicks Yew)",
+     "img": "plants/yew.jpg"
+    }
+   ]
+  },
+  {
+   "id": "flowering",
+   "label": "Flowering evergreen shrub",
+   "qty": 3,
+   "options": [
+    {
+     "id": "rhodo",
+     "name": "Rhododendron",
+     "facts": [
+      "Big red flower trusses in late spring",
+      "Likes part shade and acidic soil",
+      "Slow and tidy: little pruning"
+     ],
+     "variety": "Rhododendron 'Vulcan'",
+     "img": "plants/rhodo.jpg"
+    },
+    {
+     "id": "choisya",
+     "name": "Mexican orange blossom",
+     "facts": [
+      "Scented white flowers in spring, often again in fall",
+      "Sun or part shade. Deer usually leave it alone",
+      "Rounded, about 5 to 6 ft. Light trim after flowering"
+     ],
+     "variety": "Choisya ternata (Mexican Mock Orange)",
+     "img": "plants/choisya.jpg"
+    }
+   ]
+  },
+  {
+   "id": "grass",
+   "label": "Ornamental grass",
+   "qty": 5,
+   "role": "small",
+   "options": [
+    {
+     "id": "feathergrass",
+     "name": "Mexican feather grass",
+     "facts": [
+      "Soft, fine and always moving",
+      "About 2 ft tall. Loves sun and dry soil",
+      "Self-seeds: comb out the old growth in spring"
+     ],
+     "variety": "Stipa (Nasella) tenuissima (Mexican Feather Grass)",
+     "img": "plants/feathergrass.jpg"
+    },
+    {
+     "id": "fountaingrass",
+     "name": "Dwarf fountain grass",
+     "facts": [
+      "Arching mound with bottlebrush plumes",
+      "About 2 to 3 ft. Best from summer into fall",
+      "Cut back once in late winter"
+     ],
+     "variety": "Pennisetum alopecuroides 'Hameln' (Dwarf Fountain Grass)",
+     "img": "plants/fountaingrass.jpg"
+    }
+   ]
+  },
+  {
+   "id": "feature",
+   "label": "Feature tree",
+   "qty": 1,
+   "role": "feature",
+   "options": [
+    {
+     "id": "jmaple",
+     "name": "Japanese maple",
+     "facts": [
+      "Fine leaves and strong fall colour",
+      "Small tree, about 15 to 20 ft. Sun or part shade",
+      "Drops its leaves for winter"
+     ],
+     "variety": "Acer palmatum seedling (Japanese Maple)",
+     "img": "plants/jmaple.jpg"
+    },
+    {
+     "id": "magnolia",
+     "name": "Evergreen magnolia 'Kay Parris'",
+     "facts": [
+      "Evergreen: glossy leaves, bronze underneath",
+      "Large scented white flowers in summer",
+      "Narrow, about 20 ft. Wants sun and shelter"
+     ],
+     "variety": "Magnolia grandiflora 'Kay Parris'",
+     "img": "plants/magnolia.jpg"
+    }
+   ]
+  }
+ ]
+}

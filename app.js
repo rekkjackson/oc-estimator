@@ -603,6 +603,19 @@ function partHtml(it, p) {
 }
 
 // ---------- planting ----------
+// Plant photos, theme pictures and "this or that" pairs come from data/plantpics.json (photos: Green Thumb contractor kit).
+let PP = { pics: {}, themes: {}, pairs: [] };
+const ppImg = (src, cls) => src ? `<img class="${cls || ''}" src="${esc(src)}" alt="" loading="lazy">` : '';
+function ttQty(it, g, o) { const len = +((it.ttl || {})[g.id]) || 0; return g.hedge ? (len > 0 ? Math.max(2, Math.ceil(len / (o.spacing || 3)) + 1) : 1) : (g.qty || 1); }
+function ttGroup(it, g) {
+  const cur = (it.tt || {})[g.id];
+  return `<h3>${esc(g.label)}</h3>${g.hedge ? `<label>Hedge length (ft)<input type="number" inputmode="decimal" data-ttl="${esc(g.id)}" value="${esc((it.ttl || {})[g.id] || '')}"></label>` : ''}
+    <div class="ttgrid">${g.options.map(o => `<button class="ttcard ${cur === o.id ? 'on' : ''}" data-act="ttPick" data-g="${esc(g.id)}" data-o="${esc(o.id)}" aria-pressed="${cur === o.id}">${ppImg(o.img)}<b>${cur === o.id ? '✓ ' : ''}${esc(o.name)}</b><ul>${o.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>${(PIDX.byVar[o.variety] || []).length ? '' : '<span class="mut sm">Not in the current stock list</span>'}</button>`).join('')}</div>`;
+}
+function plantStrip(it) {
+  const ps = (it.plants || []).filter(p => +p.qty > 0 && PP.pics[p.variety]);
+  return ps.length ? `<h3 style="margin-bottom:0">Plants in this plan</h3><div class="pstrip">${ps.map(p => `<figure>${ppImg(PP.pics[p.variety])}<figcaption>${esc((PP.names || {})[p.variety] || p.variety.replace(/\s*\(.*\)$/, ''))}</figcaption></figure>`).join('')}</div><div class="mut sm">${esc(PP.credit || '')}</div>` : '';
+}
 function plantFilter(q) {
   const th = M.themes.find(t => t.id === q.theme);
   return r => {
@@ -656,15 +669,16 @@ function vPlanting(a, it) {
     <label style="margin-top:10px">Height limit</label>${seg('height', [['any', 'Any'], ['medium', 'Under ~6 ft'], ['small', 'Low only']])}
     <label style="margin-top:10px">Colour season</label><div class="chips">${[['Sp', 'Spring'], ['Su', 'Summer'], ['Au', 'Autumn'], ['Wi', 'Winter']].map(([v, l]) => `<button class="chip ${q.seasons.includes(v) ? 'on' : ''}" data-act="pseason" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${q.evergreen ? 'on' : ''}" data-act="ptog" data-k="evergreen">Evergreen</button><button class="chip ${q.native ? 'on' : ''}" data-act="ptog" data-k="native">Native</button></div>
-    <label>Theme<select data-pqs="theme"><option value="">No theme</option>${M.themes.map(t => `<option value="${t.id}" ${q.theme === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+    <label style="margin-top:10px">Theme: which look does the client like?</label><div class="thgrid">${M.themes.map(t => `<button class="thcard ${q.theme === t.id ? 'on' : ''}" data-act="ptheme" data-v="${t.id}" aria-pressed="${q.theme === t.id}"><span class="thpics">${(PP.themes[t.id] || []).slice(0, 2).map(x => ppImg(x)).join('')}</span><span>${q.theme === t.id ? '✓ ' : ''}${esc(t.name)}</span></button>`).join('')}</div>
     <label>Bed area (sq ft, for Build planting plan)<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
     <div class="bar"><button data-act="planBuild">${(it.plants || []).length ? 'Rebuild planting plan' : 'Build planting plan'}</button>${(it.plants || []).length && it.planSeed ? '<button class="o" data-act="planShuffle">Try other plants</button>' : ''}<button class="o" data-act="picker">Open plant picker</button></div>
     <div class="mut sm">The plan uses the bed area, questions and theme: about one feature plant per 120 sq ft, one shrub per 25 sq ft and one perennial or groundcover per 7 sq ft, all from Green Thumb stock.</div></div>
+  ${(PP.pairs || []).length ? `<div class="card"><h2>This or that</h2><div class="mut sm">Show the client both and tap the one they like. It goes straight into the plant schedule; tap it again to take it out.</div>${PP.pairs.map(g => ttGroup(it, g)).join('')}<div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>` : ''}
   <div class="card"><h2>Plant schedule</h2>
     ${(it.plants || []).length ? `<table class="tbl"><thead><tr><th>Plant</th><th class="num">Qty</th><th>${TN[tierTab]} size</th><th></th></tr></thead><tbody>${it.plants.map((pl, i) => {
       const opts2 = PIDX.byVar[pl.variety] || [];
       const sel = (pl.pick || {})[tierTab];
-      return `<tr><td>${esc(pl.variety)}<div class="mut sm">${esc(pl.type || '')}${pl.role ? ' · ' + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : ''}</div></td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(pl.qty)}"></td>
+      return `<tr><td>${ppImg(PP.pics[pl.variety], 'pth')}${esc(pl.variety)}<div class="mut sm">${esc(pl.type || '')}${pl.role ? ' · ' + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : ''}</div></td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(pl.qty)}"></td>
       <td><select data-plpot="${i}">${opts2.map(r => `<option value="${r.i}" ${r.i === sel ? 'selected' : ''}>${esc(r.pot)}${r.size && r.size !== '-' ? ' ' + esc(r.size) : ''} · ${money(r.price[0] * (1 + M.plant_markup))} · ${r.qty} in stock</option>`).join('')}</select></td>
       <td><button class="s d" data-act="delPlant" data-i="${i}" aria-label="Remove">×</button></td></tr>`;
     }).join('')}</tbody></table>` : '<div class="mut">No plants yet. Answer the questions, then open the plant picker.</div>'}
@@ -688,7 +702,7 @@ function pickerSheet(it) {
     <div class="mut sm">${byV.size} varieties match${byV.size > 80 ? ', showing 80' : ''}. Untagged genera are shown unless "Matches tags only" is on. Stock ${esc(PL.stock_date)}.</div>
     <div id="pkList">${list.map(([v, l]) => {
       const r0 = l[0];
-      return `<div class="it"><div class="n"><b>${esc(v)}</b><div class="mut sm">${esc(r0.type)}${r0.sun ? ` · ${{ F: 'full sun', P: 'part sun', S: 'shade' }[r0.sun] || ''}${r0.deer === 'R' ? ' · deer resistant' : ''}${r0.water === 'L' ? ' · drought tolerant' : ''}${r0.evergreen === 'Y' ? ' · evergreen' : ''}` : ' · untagged'}</div><div class="sm">${l.map(r => `<span class="tag">${esc(r.pot)} ${money0(r.price[0] * (1 + M.plant_markup))} · ${r.qty}</span>`).join(' ')}</div></div>
+      return `<div class="it">${ppImg(PP.pics[v], 'pth')}<div class="n"><b>${esc(v)}</b><div class="mut sm">${esc(r0.type)}${r0.sun ? ` · ${{ F: 'full sun', P: 'part sun', S: 'shade' }[r0.sun] || ''}${r0.deer === 'R' ? ' · deer resistant' : ''}${r0.water === 'L' ? ' · drought tolerant' : ''}${r0.evergreen === 'Y' ? ' · evergreen' : ''}` : ' · untagged'}</div><div class="sm">${l.map(r => `<span class="tag">${esc(r.pot)} ${money0(r.price[0] * (1 + M.plant_markup))} · ${r.qty}</span>`).join(' ')}</div></div>
       ${has.has(v) ? '<span class="tag">added</span>' : `<input class="qty" type="number" min="1" step="1" inputmode="numeric" value="3" data-pkq="${esc(v)}"><button class="s" data-act="pkAdd" data-v="${esc(v)}">Add</button>`}</div>`;
     }).join('') || '<div class="mut">No plants match. Loosen the questions or turn off In stock.</div>'}</div></div>`;
 }
@@ -870,7 +884,7 @@ function vPresent() {
       });
       return `<div class="cv-item">${bannerHtml(s)}<div class="body">
         <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc((it.kind === 'family' && OCA.lead(it.fam)) || s.lead || '')}</div>${it.kind === 'family' && OCA.intro(it.fam) ? `<div class="mut" style="margin-top:4px">${esc(OCA.intro(it.fam))}</div>` : ''}
-        ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}
+        ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}${it.kind === 'planting' ? plantStrip(it) : ''}
         <div class="tiers">${cols.map(({ t, f, sup }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}" aria-pressed="${t === ch}">
           <div class="th"><span class="nm">${TN[t]}</span>${t === ch ? '<span class="sel">Selected</span>' : t === 'S' ? '<span class="tag S">Recommended</span>' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>
           ${(c => c ? `<div class="sm" style="margin:-2px 0 6px">${esc(c[1])}</div><ul class="feat key">${c[2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '')(it.kind === 'family' ? OCA.card(it.fam, t) : null)}${it.kind === 'family' && OCA.card(it.fam, t) ? '' : `${sup ? `<div class="evr">Everything in ${TN[sup]}${f.length ? ', plus:' : ''}</div>` : ''}<ul class="feat">${f.slice(0, it.kind === 'planting' ? 9 : (it.kind === 'family' && OCA.card(it.fam, t) && !sup) ? 4 : 6).map(z => `<li class="${z.plus && !sup ? 'plus' : sup ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul>`}</button>`).join('')}</div>
@@ -1618,6 +1632,18 @@ document.addEventListener('click', async e => {
     case 'pq': it.q[d.k] = d.v; save(); rerenderKeepScroll(); break;
     case 'pseason': { const l = it.q.seasons; const i = l.indexOf(d.v); i < 0 ? l.push(d.v) : l.splice(i, 1); save(); rerenderKeepScroll(); break; }
     case 'ptog': it.q[d.k] = !it.q[d.k]; save(); rerenderKeepScroll(); break;
+    case 'ptheme': it.q.theme = it.q.theme === d.v ? '' : d.v; save(); rerenderKeepScroll(); break;
+    case 'ttPick': {
+      const g = PP.pairs.find(x => x.id === d.g), o = g && g.options.find(x => x.id === d.o); if (!o) break;
+      it.tt = it.tt || {}; const off = it.tt[g.id] === o.id;
+      it.plants = (it.plants || []).filter(p => p.tt !== g.id);
+      if (off) delete it.tt[g.id];
+      else {
+        it.tt[g.id] = o.id; const r0 = (PIDX.byVar[o.variety] || [])[0];
+        if (r0) it.plants.push({ variety: o.variety, type: r0.type, qty: ttQty(it, g, o), role: g.role || 'shrub', tt: g.id, pick: { F: autoPot(o.variety, 'F'), S: autoPot(o.variety, 'S'), P: autoPot(o.variety, 'P') } });
+      }
+      save(); rerenderKeepScroll(); toast(off ? `${o.name} removed` : `${g.label}: ${o.name}`); break;
+    }
     case 'picker': sheet = { type: 'picker', f: {} }; renderSheet(); break;
     case 'pkTog': sheet.f[d.k] = !(Object.assign({ inStock: true }, it.q, sheet.f)[d.k]); renderSheet(); break;
     case 'pkAdd': {
@@ -1631,7 +1657,7 @@ document.addEventListener('click', async e => {
       it.planSeed = a === 'planShuffle' ? (it.planSeed || 1) + 7919 : (it.planSeed || Date.now() % 100000);
       const r = buildPlan(it, it.planSeed);
       if (r.err) { toast(r.err); return; }
-      it.plants = r.plants; save(); rerenderKeepScroll();
+      it.plants = (it.plants || []).filter(p => p.tt).concat(r.plants); save(); rerenderKeepScroll();
       toast(`${r.plants.reduce((x, p) => x + p.qty, 0)} plants planned${r.miss.length ? '. No stock matched for: ' + r.miss.join(', ') : ''}`); break;
     }
     case 'delPlant': it.plants.splice(+d.i, 1); save(); rerenderKeepScroll(); break;
@@ -1745,6 +1771,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.plpot != null) { const pl = it.plants[+t.dataset.plpot]; pl.pick = pl.pick || {}; pl.pick[tierTab] = +t.value; save(); rerenderKeepScroll(); return; }
   if (t.dataset.xt != null) { it.extra[+t.dataset.xt].tier = t.value; save(); rerenderKeepScroll(); return; }
   if (t.dataset.pqs) { it.q[t.dataset.pqs] = t.value; save(); rerenderKeepScroll(); return; }
+  if (t.dataset.ttl) { it.ttl = it.ttl || {}; it.ttl[t.dataset.ttl] = t.value; const g = PP.pairs.find(x => x.id === t.dataset.ttl), o = g && g.options.find(x => x.id === (it.tt || {})[g.id]), pl = g && (it.plants || []).find(p => p.tt === g.id); if (o && pl) pl.qty = ttQty(it, g, o); save(); rerenderKeepScroll(); return; }
   if (t.id === 'pkType') { sheet.f.type = t.value; renderSheet(); return; }
   if (t.dataset.act === 'tm') { it.tm = t.checked; save(); rerenderKeepScroll(); return; }
   if (t.id === 'sgArea' && t.value === '__new') { const x = ensureArea('Area ' + job.areas.length); save(); toast('New area added; rename it on the Site tab'); rerenderKeepScroll(); return; }
@@ -1869,6 +1896,7 @@ function dataIssueBar() {
 }
 async function afterData() {
   try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
+  try { PP = Object.assign({ pics: {}, themes: {}, pairs: [] }, await fetch('data/plantpics.json').then(r => r.json())); } catch (e) { PP = { pics: {}, themes: {}, pairs: [] }; }
   // offline: fetch every example photo once so they show without signal (the service worker stores them)
   try { if (navigator.onLine) [...new Set(Object.values(LB.examples || {}).flat().map(x => x.img).filter(Boolean))].forEach(u => fetch(u).catch(() => { })); } catch (e) { }
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
