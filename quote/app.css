@@ -131,6 +131,7 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .need .go{align-self:center;padding:0 12px 0 0;font-size:28px;color:var(--fir2)}
 .needhd{margin:2px 0 10px}.needhd h3{margin:6px 0 4px;font:700 19px/1.2 var(--body);color:var(--ink);text-transform:none;letter-spacing:0}.needhd p{color:var(--mut);font-size:15px;margin-top:4px}
 .browse{margin:12px 0 0}.browse.up{margin:0 0 6px}
+.linkedhd{margin:2px 0 4px}.linkedhd p{color:var(--mut);font-size:16px}.linkedhd b{color:var(--ink)}
 .lnk{background:none;border:0;padding:8px 0;font:600 16px var(--body);color:var(--fir2);cursor:pointer;min-height:44px}
 .lnk:hover{text-decoration:underline}
 .note.photos{margin-top:14px}.note.photos .btn{margin-top:8px}

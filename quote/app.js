@@ -119,7 +119,7 @@ fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
   if (params.get('r') && fromLink(params.get('r'), params.get('f'))) { /* quote reopened from a follow-up link */ }
-  else if (linked.length) linked.forEach(id => add(id, false)); else restore();
+  else if (linked.length) { linked.forEach(id => add(id, false)); S.view = 'linked'; } else restore();
   const pc = pcNorm(params.get('pc')); if (pc) S.pc = pc;
   if (!S.pc) { try { const kpc = pcNorm(localStorage.getItem(KEEP_PC)); if (kpc) { S.pc = kpc; S.returning = true; } } catch (x) { /* nothing kept */ } }
   render();
@@ -151,6 +151,7 @@ const onlyBook = () => S.sel.length && S.sel.every(s => isBook(off(s.id)));
 const anyCheck = () => S.sel.some(s => off(s.id).photo || (mode() === 'far' && !isBook(off(s.id))));
 const anyBook = () => S.sel.some(s => isBook(off(s.id)));
 
+const listOf = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 const FOCUS_KEYS = ['need', 'save', 'tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg'];
 function focusSel() {
   const a = document.activeElement; if (!a || !a.dataset || !$('#app').contains(a)) return a && a.id ? '#' + a.id : null;
@@ -178,18 +179,21 @@ function renderInner() {
     <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="10" placeholder="V9P 1A1" value="${esc(S.pc)}">
     <div id="area" class="help" aria-live="polite">${areaLine(pcN ? areaOf(pcN) : null, S.pc)}</div></div>`;
   // services appear once we know the area (one field; decides instant price, quick check or site visit)
-  if (!pcN) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:14px">Enter your postal code to see the services and prices for your area.</p>`; $('#bar').hidden = true; bind(); return; }
+  if (!pcN) { $('#app').innerHTML = h + `<p class="muted" style="margin-top:14px">${S.view === 'linked' && S.sel.length ? `Enter your postal code to continue with ${esc(listOf(S.sel.map(x => off(x.id).name)))}.` : 'Enter your postal code to see the services and prices for your area.'}</p>`; $('#bar').hidden = true; bind(); return; }
   // 2 — what they need: six problem tiles first (a short list of matching services each); "browse all" keeps the full menu
   const NEEDS = ON().needs || [];
-  if (S.view == null || (S.view && S.view !== 'all' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
-  h += `<h2><span class="n">2</span> What do you need help with?</h2>`;
+  // 'linked' = opened from a website page that names its services: straight to those, the full list behind one button
+  if (S.view === 'linked' && !S.sel.length) S.view = null;
+  if (S.view == null || (S.view && S.view !== 'all' && S.view !== 'linked' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
+  h += `<h2><span class="n">2</span> ${S.view === 'linked' ? (S.sel.length > 1 ? 'Your services' : 'Your service') : 'What do you need help with?'}</h2>`;
   if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we price maintenance from a few photos of your yard (or we stop by, no charge). Projects and installs are booked as a site visit as usual.</div>`;
   if (S.view === '') {
     h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span><span class="go" aria-hidden="true">›</span></button>`).join('') + `</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
     if (!S.sel.length) { $('#app').innerHTML = h; $('#bar').hidden = true; bind(); return; }
   }
-  const need = S.view && S.view !== 'all' && NEEDS.find(n => n.id === S.view);
+  if (S.view === 'linked') h += `<div class="linkedhd"><p>We've started your quote with <b>${esc(listOf(S.sel.map(x => off(x.id).name)))}</b>. Check the details below.</p><button class="lnk" data-need="all">+ Add another service</button></div>`;
+  const need = S.view && S.view !== 'all' && S.view !== 'linked' && NEEDS.find(n => n.id === S.view);
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
     h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h3>${esc(need.title)}</h3>${need.pkg ? `<p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}${ids.some(id => isBook(off(id))) ? `<p>Projects are priced on site: ${mode() === 'local' ? 'the site visit is free in your area' : `${fee()} site assessment, credited to your project`}. Smaller touch-ups are priced from photos.</p>` : ''}</div>`;

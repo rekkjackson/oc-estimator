@@ -1,6 +1,6 @@
 # Website instant quote
 
-Page: `/quote/` on GitHub Pages (`https://rekkjackson.github.io/oc-estimator/quote/`). Link services directly with `?s=mow,cleanup`
+Page: `/quote/` on GitHub Pages (`https://rekkjackson.github.io/oc-estimator/quote/`). Link services directly with `?s=mow,cleanup` (the page then opens straight on those services, with the full list behind "+ Add another service"; add `&src=web-<page>` so the lead is tagged with the page it came from)
 and pass campaign tags (`utm_source`, `utm_campaign`, `src`) — they are included in every quote request.
 
 - `offerings.json` — services on the page, size presets, questions, tier blurbs (public). `"book": true` = shown without a
