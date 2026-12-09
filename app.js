@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09a';
+const APP_VERSION = '2026.12.09b';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -78,7 +78,9 @@ function buildPlants() {
   // pot after Green Thumb's list is replaced. Row numbers move with every export and are never saved.
   Object.values(PIDX.byVar).forEach(l => { const seen = {}; l.forEach(r => { const b = potKey(r); seen[b] = (seen[b] || 0) + 1; r.k = seen[b] > 1 ? b + '|' + seen[b] : b; }); l.sort((a, b) => a.n - b.n); });
   PIDX.byIdx = i => PIDX.rows[i];
-  PIDX.row = (variety, k) => (PIDX.byVar[variety] || []).find(r => r.k === k) || null;
+  // two rows of one plant can share a pot and size (the list repeats a plant per nursery location). If the numbered
+  // twin has gone, the saved plant falls back to the first row of that pot and size rather than reading as gone.
+  PIDX.row = (variety, k) => { const l = PIDX.byVar[variety] || []; return l.find(r => r.k === k) || (/\|\d+$/.test(String(k)) && String(k).split('|').length === 3 ? l.find(r => r.k === String(k).replace(/\|\d+$/, '')) : null) || null; };
   PIDX.pick = plantRow;
 }
 const potKey = r => `${r.pot}|${r.size && r.size !== '-' ? r.size : ''}`;
@@ -132,7 +134,18 @@ async function relinkPlants(quiet) {
   if (!quiet && moved) toast(`${moved} plant size${moved === 1 ? '' : 's'} re-matched to the new stock list. Look for "check size" on the plant schedule.`);
   return { moved, gone };
 }
-function potNum(p) { const x = parseFloat(String(p).replace(/[^0-9.]/g, '')); return isNaN(x) ? 99 : x; }
+// Pot size as a number of gallons, read from Green Thumb's pot column.
+//   "#7", "#10 Graft", "#20 - 4-6 ft", "#25s Pom Pom"  -> the number after the #
+//   "#1/2"                                              -> 0.5
+//   "10 cm" (plugs and small groundcover pots)          -> 0.5, never 10: a 10 cm pot is not a 10 gallon tree
+//   "B&B", "WB", "Root Bag", '36" Box'                  -> 99 (large stock)
+function potNum(p) {
+  const s = String(p == null ? '' : p).trim();
+  if (/\bcm\b/i.test(s)) return 0.5;
+  const fr = s.match(/^#\s*(\d+)\s*\/\s*(\d+)/); if (fr && +fr[2] > 0) return +fr[1] / +fr[2];
+  const g = s.match(/^#\s*(\d+(?:\.\d+)?)/); if (g) return +g[1];
+  return 99;
+}
 function autoPot(variety, tier) {
   let l = (PIDX.byVar[variety] || []); const st = l.filter(r => r.qty > 0); if (st.length) l = st;
   if (!l.length) return null;

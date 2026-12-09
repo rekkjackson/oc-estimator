@@ -46,6 +46,12 @@ const STOCK = () => [
   row('Hosta Untagged', 'Perennial', '#1', '-', 500, 8),
   row('Mystery Tree Untagged', 'Tree', '#10', '-', 300, 120),
   row('Hydrangea Candy', 'General', '#3', '-', 100, 26, ['P', 'S', 'H', 'M', 'N', 'Su']),
+  row('Vinca Plug', 'Ground Cover', '10 cm', '-', 400, 4.5, ['P', 'R', 'M', 'S', 'Y', 'Sp']),
+  row('Vinca Plug', 'Ground Cover', '#1', '-', 120, 10, ['P', 'R', 'M', 'S', 'Y', 'Sp']),
+  row('Sedum Half', 'Perennial', '#1/2', '-', 60, 6, ['F', 'R', 'L', 'S', 'Y', 'Su']),
+  row('Cherry Grafted', 'Tree', '#10 Graft', '6 ft', 14, 150, ['F', 'S', 'M', 'T', 'N', 'Sp']),
+  row('Spruce Big', 'Conifer', 'B&B', '2-2.5m', 42, 275, ['F', 'S', 'M', 'T', 'Y', '']),
+  row('Maple Twenty', 'Tree', '#20 - 4-6 ft', '-', 4, 175, ['P', 'S', 'M', 'T', 'N', 'Au']),
 ];
 const PLset = rows => A.set(M, { cols, rows, stock_date: '2026-11-24' });
 
@@ -158,6 +164,28 @@ const lot = (v, q) => [{ variety: v, qty: q, pick: A.picksFor(v) }];
 check('more plants never cost less', [1, 3, 6, 12, 30, 80].map(q => price(lot('Boxwood Test', q)).sell).every((x, i, a) => i === 0 || x >= a[i - 1]));
 check('a higher level never costs less', (() => { const p = lot('Rhododendron Test', 5); return price(p, 'F').sell <= price(p, 'S').sell && price(p, 'S').sell <= price(p, 'P').sell; })());
 check('quantity breaks lower the unit price', (() => { const a = price(lot('Lavender Test', 9)).mat / 9, b2 = price(lot('Lavender Test', 10)).mat / 10; return b2 < a; })());
+
+// ---- 10. pot sizes as Green Thumb writes them ----
+PLset(STOCK());
+const one = (v, t) => A.plantRow({ variety: v, pick: A.picksFor(v) }, t || 'S');
+check('a 10 cm pot is the smallest size, not a 10 gallon one', A.PIDX().byVar['Vinca Plug'].map(r => r.pot).join() === '10 cm,#1', A.PIDX().byVar['Vinca Plug'].map(r => [r.pot, r.n]));
+check('Premier never picks a 10 cm plug over the #1', one('Vinca Plug', 'P').pot === '#1' && one('Vinca Plug', 'F').pot === '#1', [one('Vinca Plug', 'F').pot, one('Vinca Plug', 'P').pot]);
+const plug = price([{ variety: 'Vinca Plug', qty: 12, pick: { F: '10 cm|', S: '10 cm|', P: '10 cm|' } }]), gal = price(lot('Heuchera Test', 12));
+check('10 cm plugs are planted as small plants, not as trees', plug.parts.length === 1 && plug.parts[0].sid === 474944 && plug.lab <= gal.lab + 0.001, plug.parts);
+const half = price(lot('Sedum Half', 12));
+check('a #1/2 pot is planted as a small plant', half.parts.length === 1 && half.parts[0].sid === 474944, half.parts);
+const graft = price(lot('Cherry Grafted', 2));
+check('"#10 Graft" is a 10 gallon plant: tree planting, no large-stock flag', graft.parts[0].sid === 474945 && !graft.flags.some(f => /large stock/.test(f)), graft.flags);
+check('"#10 Graft" is budgeted the 10 gallon hours', Math.abs(graft.parts[0].ph - Math.max(2 * M.tasks.find(t => t.id === 'PLANT-10G').bh[0], 2 + 1 * 1)) < 1e-9, graft.parts[0].ph);
+check('ball-and-burlap stock is flagged as large stock', price(lot('Spruce Big', 1)).flags.some(f => /large stock/.test(f)));
+check('"#20 - 4-6 ft" reads as a 20 gallon pot and is flagged as large stock', A.PIDX().byVar['Maple Twenty'][0].n === 20 && price(lot('Maple Twenty', 1)).flags.some(f => /large stock/.test(f)), A.PIDX().byVar['Maple Twenty'][0].n);
+check('sizes never step down from Foundation to Premier', A.PIDX().rows.every(r => { const p = { variety: r.variety, pick: A.picksFor(r.variety) }; const a = ['F', 'S', 'P'].map(t => A.plantRow(p, t).n); return a[0] <= a[1] && a[1] <= a[2]; }));
+// two rows of one plant with the same pot and size (one per nursery location)
+PLset(STOCK().concat([row('Boxwood Test', 'General', '#2', '-', 15, 17, ['P', 'R', 'M', 'S', 'Y', ''])]));
+const twin = { variety: 'Boxwood Test', qty: 3, pick: { F: '#2||2', S: '#2||2', P: '#2||2' } };
+check('twin rows get their own key', A.plantRow(twin, 'S').qty === 15, A.plantRow(twin, 'S'));
+PLset(STOCK());
+check('when the twin row goes, the plant falls back to the first row of that pot instead of reading as gone', A.plantRow(twin, 'S').qty === 60 && !A.plantRow(twin, 'S').gone, A.plantRow(twin, 'S'));
 
 console.log(JSON.stringify({ checked: n, failed: fails }));
 process.exit(fails ? 1 : 0);

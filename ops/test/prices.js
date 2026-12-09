@@ -100,6 +100,9 @@ for (const q of [6, 30]) {
   const labs = Object.keys(COST).map(pot => [pot, PP([plant(pot, q)]).lab]);
   for (let i = 1; i < labs.length; i++) if (labs[i][1] <= labs[i - 1][1] + 0.01) warn.push(`PLANTING LABOUR FLAT: ${q} × ${labs[i][0]} sells for the same labour as ${q} × ${labs[i - 1][0]}`);
 }
+// a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
+{ const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
+  if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }
 [...new Set(warn)].forEach(x => console.error('note: ' + x));
 [...new Set(bad)].forEach(x => console.error(x));
 console.log(JSON.stringify({ checked: n, problems: new Set(bad).size, planting_notes: new Set(warn).size }));

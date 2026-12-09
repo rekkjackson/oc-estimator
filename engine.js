@@ -277,8 +277,17 @@
     }
 
     // ---- planting ----
-    const POT_TASK = { '#1': 'PLANT-1G', '#2': 'PLANT-2G', '#3': 'PLANT-3G', '#5': 'PLANT-5G', '#7': 'PLANT-7G', '#10': 'PLANT-10G', '#15': 'PLANT-15G' };
-    function potNum(p) { const x = parseFloat(String(p).replace(/[^0-9.]/g, '')); return isNaN(x) ? 99 : x; }
+    // pot size in gallons from Green Thumb's pot column: "#10 Graft" is 10, "#1/2" and "10 cm" are 0.5 (a 10 cm pot
+    // is a plug, not a 10 gallon tree), "B&B", "WB", "Root Bag" and boxes are 99 (large stock). Same rule as app.js.
+    function potNum(p) {
+      const s = String(p == null ? '' : p).trim();
+      if (/\bcm\b/i.test(s)) return 0.5;
+      const fr = s.match(/^#\s*(\d+)\s*\/\s*(\d+)/); if (fr && +fr[2] > 0) return +fr[1] / +fr[2];
+      const g = s.match(/^#\s*(\d+(?:\.\d+)?)/); if (g) return +g[1];
+      return 99;
+    }
+    // the planting task whose hours fit a pot: the next size up to #15. Larger stock has no task: it is flagged.
+    function potTask(n) { for (const g of [1, 2, 3, 5, 7, 10, 15]) if (n <= g) return 'PLANT-' + g + 'G'; return null; }
     function plantUnit(row, qty) { const p = row.price; const i = qty >= 100 ? 3 : qty >= 50 ? 2 : qty >= 10 ? 1 : 0; return p[i] != null ? p[i] : p[0]; }
     function pricePlanting(item, tier, opts, P) {
       const o = { sid: 474944, name: 'Planting', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], plants: [], parts: [] };
@@ -301,13 +310,13 @@
         else if (qty > row.qty) o.flags.push(row.variety + ' ' + row.pot + ': only ' + row.qty + ' in stock');
         if (n > 15) o.flags.push(row.variety + ' ' + row.pot + ': large stock, handling by assessment');
         o.mats.push(line);
-        (n <= 7 ? small : large).push({ n: qty, pot: row.pot });
+        (n <= 7 ? small : large).push({ n: qty, pot: row.pot, g: n });
       });
       const f = opts.f || {};
       [[474944, small], [474945, large]].forEach(([sid, list]) => {
         const count = list.reduce((a, x) => a + x.n, 0); if (!count) return;
         const s = S[sid], mx = matrix(s, count), fx = serviceFactor(s, f);
-        let th = 0; list.forEach(x => { const t = T[POT_TASK[x.pot]]; if (t) th += bh(t, opts.level) * x.n * taskFactor(t.id, f); });
+        let th = 0; list.forEach(x => { const t = T[potTask(x.g)]; if (t) th += bh(t, opts.level) * x.n * taskFactor(t.id, f); });
         const lab = Math.max(s.min || 0, mx.sell * fx);
         o.parts.push({ sid, name: s.name, count, lab, ph: Math.max(mx.ph * fx, th) });
         o.lab += lab; o.ph += Math.max(mx.ph * fx, th);
