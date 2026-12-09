@@ -30,8 +30,8 @@ const sv = id => ({ kind: 'svc', svc: id }), fam = id => ({ kind: 'family', fam:
 const PLANTS = { pick: pl => pl.row };
 const COST = { '#1': 9, '#2': 16, '#3': 24, '#5': 38, '#7': 60, '#10': 110, '#15': 190 };
 const plant = (pot, qty) => ({ variety: 'Reference plant ' + pot, qty, row: { variety: 'Reference plant ' + pot, pot, size: '-', price: [COST[pot], COST[pot], COST[pot], COST[pot]], qty: 99999 } });
-function plantTotal(plants, f) {
-  const j = { areas: [{ id: 'a', f: f || {}, items: [{ id: 'i', kind: 'planting', pick: 'S', plants, m: {} }] }], prop: { city: 'parksville' }, settings: { level: 1, crew: 2, minOn: true, hourly: 'flat' }, logi: {} };
+function plantTotal(plants, f, extra) {
+  const j = { areas: [{ id: 'a', f: f || {}, items: [Object.assign({ id: 'i', kind: 'planting', pick: 'S', plants, m: {} }, extra)] }], prop: { city: 'parksville' }, settings: { level: 1, crew: 2, minOn: true, hourly: 'flat' }, logi: {} };
   ctx.PIDX = PLANTS;
   const t = E.jobTotals(j, PLANTS, null, null, null), lg = ctx.logistics(j, null).reduce((a, x) => a + x.sell, 0);
   return { work: +t.sub.toFixed(2), extras: +lg.toFixed(2), hours: +t.ph.toFixed(2), flags: t.flags };
@@ -56,6 +56,9 @@ if (process.argv.includes('--scenarios')) {
   out['planting 3 trees #15'] = plantTotal([plant('#15', 3)]);
   out['planting 12 small pots and one #10 tree'] = plantTotal([plant('#1', 8), plant('#3', 4), plant('#10', 1)]);
   out['planting 20 mixed, restricted access'] = plantTotal([plant('#1', 12), plant('#5', 8)], { access: 'restricted' });
+  // a planned 200 sq ft bed on the level model: quantities per level, soil and mulch on Signature and Premier, a staked feature tree on Premier
+  const bedPlants = () => [Object.assign(plant('#1', 28), { qt: { F: 22, S: 28, P: 35 } }), Object.assign(plant('#3', 8), { qt: { F: 6, S: 8, P: 10 } }), Object.assign(plant('#10', 2), { qt: { F: 0, S: 0, P: 2 } })];
+  for (const [t, name] of [['F', 'Foundation'], ['S', 'Signature'], ['P', 'Premier']]) out['planting planned bed 200 sq ft ' + name] = plantTotal(bedPlants(), {}, { pick: t, lv: 2, q: { bed: 200 }, stakes: t === 'P' });
   for (const k in out) { out[k] = [out[k].work, out[k].extras, out[k].hours]; }
   process.stdout.write(JSON.stringify(out));
   process.exit(0);
@@ -100,6 +103,10 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   const labs = Object.keys(COST).map(pot => [pot, PP([plant(pot, q)]).lab]);
   for (let i = 1; i < labs.length; i++) if (labs[i][1] <= labs[i - 1][1] + 0.01) bad.push(`PLANTING LABOUR NOT RISING WITH POT SIZE: ${q} × ${labs[i][0]} sells for no more labour than ${q} × ${labs[i - 1][0]}`);
 }
+// a planned bed: Foundation never costs more than Signature, nor Signature more than Premier
+{ const bedOf = () => ({ kind: 'planting', lv: 2, q: { bed: 200 }, m: {}, plants: [Object.assign(plant('#1', 28), { qt: { F: 22, S: 28, P: 35 } }), Object.assign(plant('#3', 8), { qt: { F: 6, S: 8, P: 10 } }), Object.assign(plant('#10', 2), { qt: { F: 0, S: 0, P: 2 } })] });
+  const lv = ['F', 'S', 'P'].map(t => E.priceItem(bedOf(), t, { level: 1, hourly: 'flat', f: {} }, PLANTS).sell); n++;
+  if (!(lv[0] < lv[1] && lv[1] < lv[2])) bad.push('PLANTING LEVELS OUT OF ORDER: ' + lv.map(x => Math.round(x)).join(' → ')); }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }

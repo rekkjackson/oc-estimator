@@ -325,6 +325,12 @@ def functions(p):
     p_kit = price(pg); pg.locator('input[data-act=plKit]').first.uncheck(); pg.wait_for_timeout(400)
     p_off = price(pg); pg.locator('input[data-act=plKit]').first.check(); pg.wait_for_timeout(400)
     check('the install kit is on by default, and switching it off and on moves the price and brings it back', p_off != p_kit and price(pg) == p_kit, f'{p_kit} {p_off} {price(pg)}')
+    lv = []
+    for t in ['F', 'S', 'P']:
+        T(f'[data-act=tier][data-t={t}]'); lv.append(price(pg))
+    T('[data-act=tier][data-t=S]')
+    check('a planned bed prices as a ladder: Foundation, Signature, Premier', lv[0] < lv[1] < lv[2], lv)
+    check('Signature and Premier price the soil and mulch finish', 'soil, mulch' in pg.locator('.pricebar').first.inner_text())
     T('[data-act=picker]'); pg.wait_for_timeout(500)
     check('plant picker lists plants', pg.locator('[data-act=pkAdd]').count() > 0)
     close_sheet(pg)

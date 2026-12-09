@@ -298,7 +298,16 @@
       min: 80,
       kit_g: [[1, 30], [3, 60], [7, 120], [15, 240], [999, 480]],
       kit: [{ id: 'KIT-BONE', name: 'Bone Magic 3-14-0 bone meal', landed: 6.83, markup: 0.25 }, { id: 'PAX-005', name: 'General garden fertilizer', landed: 7.35, markup: 0.25 }],
+      //   finish  Signature and Premier: garden soil and a bark mulch finish over the bed. Depth in inches. Material and
+      //           labour come from the master: the product's price, and the service's rate for each extra quarter yard
+      //           (no base charge: the crew is already on the bed).
+      finish: [{ id: 'soil', name: 'Garden blend soil', depth: 1, mat: 'OC-SOI', svc: 474941 }, { id: 'mulch', name: 'Bark mulch', depth: 3, mat: 'MUL-002', svc: 474938 }],
+      //   stakes  per staked tree (#10 and larger): two stakes, two ties, one TREE-STAKES task
+      stakes: { from: 10, mats: [['PAX-001', 2], ['PAX-002', 2]], task: 'TREE-STAKES' },
     }, M.planting || {});
+    // a plant's quantity on one level: a planned bed carries one per level (spacing tightens by level), a
+    // hand-picked plant has one quantity for all
+    const plantQty = (pl, tier) => pl.qt && pl.qt[tier] != null ? pl.qt[tier] : pl.qty;
     const stepUp = (table, n) => { for (const [g, v] of table) if (n <= g) return v; return null; };
     function plantHours(n) { return stepUp(PLANTING.hours, n); }
     function pricePlanting(item, tier, opts, P) {
@@ -310,7 +319,7 @@
         const rowIdx = (pl.pick || {})[tier];
         const row = P.pick ? P.pick(pl, tier) : (rowIdx != null ? P.byIdx(rowIdx) : null);
         if (!row) { o.flags.push(pl.variety + ': no ' + TIER_NAME[tier] + ' size'); return; }
-        const qty = +pl.qty || 0; if (!qty) return;
+        const qty = +plantQty(pl, tier) || 0; if (!qty) return;
         if (row.unpriced) { o.flags.push(pl.variety + ': no price yet. Enter the supplier price on the plant schedule'); return; }
         const unit = plantUnit(row, qty);
         const cost = unit * qty, sell = cost * (1 + M.plant_markup);
@@ -328,6 +337,7 @@
         o.mats.push(line);
         (n <= 7 ? small : large).push({ n: qty, h });
         const g = stepUp(PLANTING.kit_g, n) || 0; kitG.g = (kitG.g || 0) + g * qty;
+        if (n >= PLANTING.stakes.from) kitG.trees = (kitG.trees || 0) + qty;
       });
       const f = opts.f || {}, rate = (M.rates && M.rates.Standard) || 80;
       const fx = taskFactor('PLANT-1G', f); // ground conditions: roots, rock
@@ -346,10 +356,32 @@
         o.mats.push({ id: k.id, name: k.name || m.name, unit: 'kg', q: kg, ord: kg, cost: kg * landed, sell: kg * landed * (1 + markup), kit: true });
       });
       o.kit = o.mats.filter(x => x.kit).reduce((a, x) => a + x.sell, 0);
+      const any = o.mats.some(x => x.id === 'GTN');
+      // tree staking, switched on per item
+      if (item.stakes === true && kitG.trees > 0) {
+        const t = T[PLANTING.stakes.task], ph = (t ? bh(t, 1) : 0.5) * kitG.trees * (t ? taskFactor(t.id, f) : 1);
+        PLANTING.stakes.mats.forEach(([id, per]) => { const m = MAT[id]; if (!m) return; const q = per * kitG.trees; o.mats.push({ id, name: m.name, unit: m.unit || 'each', q, ord: q, cost: q * m.landed, sell: q * m.landed * (1 + (m.markup || 0)), stake: true }); });
+        o.parts.push({ sid: 474945, name: 'Tree staking', count: kitG.trees, lab: ph * rate, ph, extra: true });
+      }
+      // Signature and Premier of a level-model item: garden soil and bark mulch over the bed
+      o.finish = 0;
+      const bed = cnum((item.q || {}).bed) || 0;
+      if (any && item.lv === 2 && item.finish !== false && tier !== 'F') {
+        if (!(bed > 0)) o.flags.push('No bed area entered: the soil and mulch finish is not priced');
+        else PLANTING.finish.forEach(fn => {
+          const m = MAT[fn.mat], s = S[fn.svc]; if (!m || !s || !s.inc) return;
+          const yd = bed * fn.depth / 12 / 27, lab = yd * s.inc_price / s.inc, ph = s.inc_ph ? yd * s.inc_ph / s.inc : lab / rate;
+          const sell = yd * m.landed * (1 + (m.markup || 0));
+          o.mats.push({ id: fn.mat, name: m.name, unit: 'yd³', q: yd, ord: yd, cost: yd * m.landed, sell, fin: fn.id, depth: fn.depth });
+          o.parts.push({ sid: fn.svc, name: fn.name + ', ' + fn.depth + ' in over ' + bed + ' sq ft', count: 0, lab, ph, extra: true });
+          o.finish += sell + lab;
+        });
+      }
+      o.lab = o.parts.reduce((a, x) => a + x.lab, 0); o.ph = o.parts.reduce((a, x) => a + x.ph, 0);
       o.mat = o.mats.reduce((a, x) => a + x.sell, 0);
       o.sell = o.lab + o.mat;
       o.cost = o.ph * M.plan_cost + o.mats.reduce((a, x) => a + x.cost, 0);
-      if (!o.mats.some(x => !x.kit)) o.flags.push('No plants picked');
+      if (!any) o.flags.push('No plants picked');
       return o;
     }
 
@@ -374,7 +406,7 @@
         for (const k in (g.slots || {})) { const x = g.slots[k] || {}; sl[k] = Object.assign({}, x, x.depth != null ? { depth: cnum(x.depth) } : {}, x.q != null ? { q: cnum(x.q) } : {}); }
         c.cfg[sid] = Object.assign({}, g, { tasks: t, slots: sl }); } }
       if (item.extra) c.extra = item.extra.map(x => Object.assign({}, x, { q: cnum(x.q) || 0, cost: cnum(x.cost) || 0, waste: Math.min(100, cnum(x.waste) || 0) }, x.markup != null ? { markup: Math.min(5, cnum(x.markup) || 0) } : {}));
-      if (item.plants) c.plants = item.plants.map(x => Object.assign({}, x, { qty: Math.floor(cnum(x.qty) || 0) }));
+      if (item.plants) c.plants = item.plants.map(x => { const y = Object.assign({}, x, { qty: Math.floor(cnum(x.qty) || 0) }); if (x.qt) { y.qt = {}; ['F', 'S', 'P'].forEach(t => { if (x.qt[t] != null) y.qt[t] = Math.floor(cnum(x.qt[t]) || 0); }); } return y; });
       return c;
     }
     // typo guard: values past these are almost certainly a slip of the finger
@@ -436,7 +468,7 @@
         crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, PLANTING, plantHours, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
   const api = { Engine, TIERS, TIER_NAME };

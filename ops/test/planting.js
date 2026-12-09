@@ -13,7 +13,7 @@ const src = 'var PIDX = null, PL = null, M = null, jobs = [], job = null, DB = {
   + grab('// ---------- plants index ----------', '// ---------- titles, tiers ----------')
   + grab('// Which stock rows suit a bed.', 'function vPlanting(a, it) {')
   + grab('// ---------- one-tap planting plan ----------', '// ---------- add-work sheet ----------')
-  + '\nthis.api = { buildPlants, plantRow, picksFor, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
+  + '\nthis.api = { buildPlants, plantRow, picksFor, levelPicks, plQty, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
 const ctx = { console, Math, JSON, Object, Set, Map, String, Array, parseFloat, isNaN, E: null }; vm.createContext(ctx); vm.runInContext(src, ctx);
 const A = ctx.api;
 
@@ -218,6 +218,41 @@ check('the kit fertilizer takes its price and markup from the master when it has
 check('rocky ground scales planting labour', near(E2.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 30) }, 'S', { level: 1, f: { ground: 'rock' } }, A.PIDX()).lab, 240 * 1.75));
 const E3 = OCE.Engine(Object.assign({}, M, { planting: { hours: [[15, 0.5]], min: 50 } }));
 check('a planting table in the master replaces the built-in rates', near(E3.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 30) }, 'S', { level: 1, f: {} }, A.PIDX()).lab, 30 * 0.5 * 80));
+
+// ---- 12. levels: how finished the bed is on day one ----
+PLset(STOCK());
+const lvPlan = A.buildPlan(item({ bed: 240 }), 8).plants;
+const nonF = lvPlan.filter(p => p.role !== 'feature'), feat = lvPlan.filter(p => p.role === 'feature');
+check('every planned plant carries a quantity for each level', lvPlan.every(p => p.qt && ['F', 'S', 'P'].every(t => Number.isInteger(p.qt[t]))), lvPlan.map(p => p.qt));
+check('spacing tightens by level: Foundation fewest, Premier most', nonF.length > 0 && nonF.every(p => p.qt.F <= p.qt.S && p.qt.S <= p.qt.P) && nonF.reduce((a, p) => a + p.qt.F, 0) < nonF.reduce((a, p) => a + p.qt.P, 0), nonF.map(p => p.qt));
+check('feature plants are Premier only', feat.length > 0 && feat.every(p => p.qt.F === 0 && p.qt.S === 0 && p.qt.P > 0), feat.map(p => p.qt));
+check('perennials and groundcovers are one size on every level', lvPlan.filter(p => p.role === 'small').every(p => p.pick.F === p.pick.S && p.pick.S === p.pick.P));
+check('shrubs step up in size by level', (() => { const p = { variety: 'Rhododendron Test', pick: ctx.api.levelPicks('Rhododendron Test', 'shrub') }; return ['F', 'S', 'P'].map(t => A.plantRow(p, t).pot).join() === '#2,#3,#7'; })());
+check('no level is planned past the stock of its own pot', (() => { for (let s2 = 1; s2 <= 30; s2++) for (const p of A.buildPlan(item({ bed: 400 }), s2).plants) for (const t of ['F', 'S', 'P']) if (p.qt[t] > A.plantRow(p, t).qty) return false; return true; })());
+// the finish and staking are priced from the master's own products and services
+const M4 = Object.assign({}, M, {
+  materials: [{ id: 'OC-SOI', name: 'Garden blend', unit: 'yd³', landed: 82.39, markup: 0.3 }, { id: 'MUL-002', name: 'Fine Dark Bark', unit: 'yd³', landed: 63, markup: 0.35 }, { id: 'PAX-001', name: 'Tree stake', unit: 'each', landed: 4.21, markup: 0.25 }, { id: 'PAX-002', name: 'Tree tie', unit: 'each', landed: 1.61, markup: 0.25 }],
+  services: M.services.concat([{ id: 474941, name: 'Garden Soil Top-Up', unit: 'yd³', min: 80, base: 80, base_ph: 1, above: 1, inc: 0.25, inc_price: 20, inc_ph: 0.25 }, { id: 474938, name: 'Garden Bed Refresh', unit: 'yd³', min: 80, base: 120, base_ph: 1.5, above: 1, inc: 0.25, inc_price: 30, inc_ph: 0.375 }]),
+  tasks: M.tasks.concat([{ id: 'TREE-STAKES', bh: [0.5, 0.625, 0.833] }]),
+});
+const E4 = OCE.Engine(M4), P4 = (it2, t) => E4.pricePlanting(it2, t, { level: 1, f: {} }, A.PIDX());
+const lvItem = extra => Object.assign({ kind: 'planting', lv: 2, q: { bed: 200 }, plants: [{ variety: 'Rhododendron Test', qty: 4, qt: { F: 3, S: 4, P: 5 }, role: 'shrub', pick: ctx.api.levelPicks('Rhododendron Test', 'shrub') }, { variety: 'Heuchera Test', qty: 10, qt: { F: 8, S: 10, P: 12 }, role: 'small', pick: ctx.api.levelPicks('Heuchera Test', 'small') }, { variety: 'Maple Test', qty: 1, qt: { F: 0, S: 0, P: 1 }, role: 'feature', pick: A.picksFor('Maple Test') }] }, extra);
+const lF = P4(lvItem(), 'F'), lS = P4(lvItem(), 'S'), lP = P4(lvItem(), 'P');
+check('each level uses its own quantities', lF.mats.filter(m => m.id === 'GTN').map(m => m.q).join() === '3,8' && lS.mats.filter(m => m.id === 'GTN').map(m => m.q).join() === '4,10' && lP.mats.filter(m => m.id === 'GTN').map(m => m.q).join() === '5,12,1', [lF, lS, lP].map(x => x.mats.filter(m => m.id === 'GTN').map(m => m.q)));
+check('the levels price as a ladder', lF.sell < lS.sell && lS.sell < lP.sell, [lF.sell, lS.sell, lP.sell]);
+const soilYd = 200 * 1 / 12 / 27, mulchYd = 200 * 3 / 12 / 27;
+check('Foundation has no soil or mulch finish', !lF.mats.some(m => m.fin) && lF.finish === 0);
+check('Signature lays 1 in of soil and 3 in of mulch over the bed at the master prices', near(lS.mats.find(m => m.fin === 'soil').q, soilYd) && near(lS.mats.find(m => m.fin === 'mulch').q, mulchYd) && near(lS.finish, soilYd * (82.39 * 1.3 + 80) + mulchYd * (63 * 1.35 + 120)), lS.finish);
+check('the finish adds its own labour hours', near(lS.ph - P4(lvItem({ finish: false }), 'S').ph, soilYd * 1 + mulchYd * 1.5));
+check('the finish can be switched off', !P4(lvItem({ finish: false }), 'P').mats.some(m => m.fin));
+const noBed = P4(lvItem({ q: {} }), 'S');
+check('no bed area: the finish is left out and said so, without blocking', !noBed.mats.some(m => m.fin) && noBed.flags.some(f => /soil and mulch finish is not priced/.test(f)) && !noBed.flags.some(f => BLOCK.test(f)), noBed.flags);
+check('planting items made before the level rework are not given the finish', !P4(Object.assign(lvItem(), { lv: undefined }), 'S').mats.some(m => m.fin));
+const stk = P4(lvItem({ stakes: true }), 'P'), nostk = P4(lvItem(), 'P');
+check('staking: two stakes, two ties and half an hour per tree', stk.mats.filter(m => m.stake).map(m => m.q).join() === '2,2' && near(stk.lab - nostk.lab, 0.5 * 80) && near(stk.mat - nostk.mat, 2 * 4.21 * 1.25 + 2 * 1.61 * 1.25), [stk.lab - nostk.lab, stk.mat - nostk.mat]);
+check('staking only where there is a tree', !P4(lvItem({ stakes: true }), 'S').mats.some(m => m.stake));
+check('quantities typed as text are cleaned per level', (() => { const it2 = lvItem(); it2.plants[0].qt = { F: '3', S: ' 4 ', P: '5.9' }; const r = E4.priceItem(it2, 'P', { level: 1, hourly: 'flat', f: {} }, A.PIDX()); return r.parts[0].mats.find(m => m.name === 'Rhododendron Test').q === 5; })());
+check('a hand-picked plant has one quantity on every level', ['F', 'S', 'P'].every(t => P4({ kind: 'planting', lv: 2, q: {}, finish: false, plants: lot('Lavender Test', 7) }, t).mats[0].q === 7));
 
 console.log(JSON.stringify({ checked: n, failed: fails }));
 process.exit(fails ? 1 : 0);
