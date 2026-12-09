@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09b';
+const APP_VERSION = '2026.12.09c';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -746,7 +746,7 @@ function plantBrief(it) {
   if ((q.seasons || []).length) site.push(['Sp', 'Su', 'Au', 'Wi'].filter(x => q.seasons.includes(x)).map(x => SEASON_NAME[x]).join(', ').replace(/, ([^,]*)$/, ' and $1') + ' colour');
   if (q.evergreen) site.push('evergreen');
   if (q.native) site.push('native plants');
-  return { theme: th ? th.name : '', site: site.filter(Boolean), bed: +q.bed > 0 ? +q.bed : 0 };
+  return { theme: th ? th.name : '', site: site.filter(Boolean), bed: +q.bed > 0 ? +q.bed : 0, irr: q.irr === 'yes' ? 'working irrigation on these plants' : q.irr === 'no' ? 'no irrigation: client waters by hand to the schedule' : '' };
 }
 function vPlanting(a, it) {
   const q = it.q; const o = opts(a);
@@ -755,7 +755,7 @@ function vPlanting(a, it) {
   const seg = (k, vals) => `<div class="seg">${vals.map(([v, l]) => `<button class="${q[k] === v ? 'on' : ''}" data-act="pq" data-k="${k}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
   return `${backBar(a)}
   <h1>${esc(itemTitle(it))}</h1>
-  <div class="pricebar sticky"><div><div class="mut">${TN[tierTab]} · ${esc(tierWhat(it, tierTab))}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${(it.plants || []).reduce((s, p) => s + (+p.qty || 0), 0)} plants · plants ${money(r.mat)} · planting ${money(r.lab)}</div></div>
+  <div class="pricebar sticky"><div><div class="mut">${TN[tierTab]} · ${esc(tierWhat(it, tierTab))}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${(it.plants || []).reduce((s, p) => s + (+p.qty || 0), 0)} plants · plants ${money(r.mat - ((r.parts[0] || {}).kit || 0))}${(r.parts[0] || {}).kit ? ' · kit ' + money(r.parts[0].kit) : ''} · planting ${money(r.lab)} · ${num(r.ph, 1)} h</div></div>
   <div class="tabs">${['F', 'S', 'P'].map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
   <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>
   ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
@@ -767,7 +767,8 @@ function vPlanting(a, it) {
     <label style="margin-top:10px">Colour season</label><div class="chips">${[['Sp', 'Spring'], ['Su', 'Summer'], ['Au', 'Autumn'], ['Wi', 'Winter']].map(([v, l]) => `<button class="chip ${q.seasons.includes(v) ? 'on' : ''}" data-act="pseason" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${q.evergreen ? 'on' : ''}" data-act="ptog" data-k="evergreen">Evergreen</button><button class="chip ${q.native ? 'on' : ''}" data-act="ptog" data-k="native">Native</button></div>
     <label style="margin-top:10px">Theme: which look does the client like?</label><div class="thgrid">${M.themes.map(t => `<button class="thcard ${q.theme === t.id ? 'on' : ''}" data-act="ptheme" data-v="${t.id}" aria-pressed="${q.theme === t.id}"><span class="thpics">${(PP.themes[t.id] || []).slice(0, 2).map(x => ppImg(x)).join('')}</span><span>${q.theme === t.id ? '✓ ' : ''}${esc(t.name)}</span></button>`).join('')}</div>
-    <label>Bed area (sq ft, for Build planting plan)<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
+    <label style="margin-top:10px">Irrigation on these plants (sets the warranty wording)</label>${seg('irr', [['yes', 'Yes, working'], ['no', 'No, hand watering']])}
+    <label style="margin-top:10px">Bed area (sq ft, for Build planting plan)<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
     <div class="bar"><button data-act="planBuild">${(it.plants || []).length ? 'Rebuild planting plan' : 'Build planting plan'}</button>${(it.plants || []).length && it.planSeed ? '<button class="o" data-act="planShuffle">Try other plants</button>' : ''}<button class="o" data-act="picker">Open plant picker</button></div>
     <div class="mut sm">The plan uses the bed area, questions and theme: about one feature plant per 120 sq ft, one shrub per 25 sq ft and one perennial or groundcover per 7 sq ft, all from Green Thumb stock.</div></div>
   ${(PP.pairs || []).length ? `<div class="card"><h2>This or that</h2><div class="mut sm">Show the client both and tap the one they like. It goes straight into the plant schedule; tap it again to take it out.</div>${PP.pairs.map(g => ttGroup(it, g)).join('')}<div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>` : ''}
@@ -775,15 +776,19 @@ function vPlanting(a, it) {
     ${(it.plants || []).length ? `<table class="tbl"><thead><tr><th>Plant</th><th class="num">Qty</th><th>${TN[tierTab]} size</th><th></th></tr></thead><tbody>${it.plants.map((pl, i) => {
       const opts2 = PIDX.byVar[pl.variety] || [];
       const sel = (pl.pick || {})[tierTab], row = plantRow(pl, tierTab);
-      const tags = [pl.manual ? 'order in' : row && row.gone ? 'no longer listed' : row && !(row.qty > 0) ? 'out of stock' : '', pl.chk ? 'check size' : '', pl.unv ? 'unverified' : ''].filter(Boolean).map(x => `<span class="tag w">${x}</span>`).join(' ');
+      // large stock (#20 and up, B&B, wire basket, boxed) has no planting rate: hours for one plant are typed here
+      const big = row && !row.unpriced && E.plantHours(E.potNum(row.pot)) == null;
+      const hrs = big ? `<input type="number" inputmode="decimal" min="0" step="0.25" data-plh="${i}" value="${esc(pl.hrs || '')}" placeholder="Hours to plant each" aria-label="Hours to plant each" class="${+pl.hrs > 0 ? '' : 'need'}" style="margin-top:6px">` : '';
+      const tags = [pl.manual ? 'order in' : row && row.gone ? 'no longer listed' : row && !(row.qty > 0) ? 'out of stock' : '', big ? 'large stock' : '', pl.chk ? 'check size' : '', pl.unv ? 'unverified' : ''].filter(Boolean).map(x => `<span class="tag w">${x}</span>`).join(' ');
       const size = pl.manual
         ? `<div class="row"><select data-plmpot="${i}" aria-label="Pot size">${MANUAL_POTS.map(x => `<option ${x === (pl.manual.pot || '#5') ? 'selected' : ''}>${x}</option>`).join('')}</select><input type="number" inputmode="decimal" min="0" step="0.01" data-plmc="${i}" value="${esc(pl.manual.cost || '')}" placeholder="Supplier price each" aria-label="Supplier price each"></div>`
         : `<select data-plpot="${i}">${row && row.gone ? `<option value="${esc(sel)}" selected>${esc(row.pot)}${row.size && row.size !== '-' ? ' ' + esc(row.size) : ''} · ${money(row.price[0] * (1 + M.plant_markup))} · no longer listed</option>` : ''}${opts2.map(r => `<option value="${esc(r.k)}" ${r.k === sel ? 'selected' : ''}>${esc(r.pot)}${r.size && r.size !== '-' ? ' ' + esc(r.size) : ''} · ${money(r.price[0] * (1 + M.plant_markup))} · ${r.qty} in stock</option>`).join('')}</select>`;
       return `<tr><td>${ppImg(PP.pics[pl.variety], 'pth')}${esc(pl.variety)}<div class="mut sm">${esc(pl.type || '')}${pl.role ? (pl.type ? ' · ' : '') + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : ''} ${tags}</div></td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(pl.qty)}"></td>
-      <td>${size}</td>
+      <td>${size}${hrs}</td>
       <td><button class="s d" data-act="delPlant" data-i="${i}" aria-label="Remove">×</button></td></tr>`;
     }).join('')}</tbody></table>` : '<div class="mut">No plants yet. Answer the questions, then open the plant picker.</div>'}
-    <div class="mut sm" style="margin-top:8px">Green Thumb price by quantity break, plus ${Math.round(M.plant_markup * 100)}%. Each option picks the nearest pot size in stock; change any size here.</div></div>
+    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:10px"><input type="checkbox" data-act="plKit" ${it.kit !== false ? 'checked' : ''}> Install kit with every plant: bone meal and fertilizer</label>
+    <div class="mut sm" style="margin-top:8px">Green Thumb price by quantity break, plus ${Math.round(M.plant_markup * 100)}%. Each option picks the nearest pot size in stock; change any size here. Planting labour goes by pot size, from ${money(E.plantHours(1) * M.rates.Standard)} for a #1 to ${money(E.plantHours(15) * M.rates.Standard)} for a #15, with a ${money(E.PLANTING.min)} minimum. Large stock needs its hours typed in.</div></div>
   <div class="card"><label>Name on estimate<input data-bind-item="name" value="${esc(it.name || '')}" placeholder="Planting"></label>
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials</label>
     <label style="margin-top:10px">Item notes (internal)<textarea data-bind-item="note">${esc(it.note || '')}</textarea></label>
@@ -832,7 +837,8 @@ function buildPlan(it, seed) {
     x.stock += r.qty;
   });
   // a variety can only be planned up to the stock of the pot the estimate's level would use
-  const capOf = v => { const r = PIDX.row(v, autoPot(v, tier)); return r && r.qty > 0 ? r.qty : 0; };
+  // Large stock (#20 and up, B&B) is never planned automatically: it has no planting rate and needs hours typed in.
+  const capOf = v => { const r = PIDX.row(v, autoPot(v, tier)); return r && r.qty > 0 && E.plantHours(E.potNum(r.pot)) != null ? r.qty : 0; };
   const rnd = rng(seed || 1);
   // a bed with a height limit gets no feature plant: nothing tall has been ruled in
   const need = { feature: bed >= 60 && (q.height || 'any') === 'any' ? Math.max(1, Math.round(bed / 120)) : 0, shrub: Math.max(1, Math.round(bed / 25)), small: Math.max(3, Math.round(bed / 7)) };
@@ -966,9 +972,16 @@ function features(it, t, a) {
   [...new Set(out)].forEach(x => { const k = key(x); if (!res.some(y => { const ky = key(y); return ky === k || (k.length > 4 && ky.includes(k)) || (ky.length > 4 && k.includes(ky)); })) res.push(x); });
   return res;
 }
+// Plant warranty: one replacement, on the master's wording and time window. What it depends on follows the answer to
+// "Irrigation on these plants": working irrigation, or the watering schedule left with the client.
+const PLANT_WARR_IF = { yes: 'as long as the irrigation on them is kept running', no: 'as long as the watering schedule we leave with you is followed' };
+function plantWarranty(it) {
+  const base = (E.T['PLANT-1G'] || {}).warr || '', cond = PLANT_WARR_IF[(it.q || {}).irr];
+  return base && cond ? base.replace(/,?\s*as long as.*$/i, '') + ', ' + cond : base;
+}
 function guarantees() {
   const g = new Set();
-  job.areas.forEach(a => a.items.forEach(it => { const t = E.chosenTier(it); tierSvcs(it, t).forEach(sid => { const s = E.S[sid]; (s && s.tasks || []).forEach(tid => { const tk = E.T[tid]; if (tk && tk.warr && !/not guaranteed|^No guarantee/i.test(tk.warr)) g.add(tk.warr); }); }); }));
+  job.areas.forEach(a => a.items.forEach(it => { if (it.kind === 'planting') { const w = plantWarranty(it); if (w) g.add(w); return; } const t = E.chosenTier(it); tierSvcs(it, t).forEach(sid => { const s = E.S[sid]; (s && s.tasks || []).forEach(tid => { const tk = E.T[tid]; if (tk && tk.warr && !/not guaranteed|^No guarantee/i.test(tk.warr)) g.add(tk.warr); }); }); }));
   return [...g].slice(0, 6);
 }
 function addonsFor(a, it) {
@@ -1154,8 +1167,12 @@ function crewSheet(j) {
         if (br.theme) b.li.push('Garden style: ' + br.theme);
         if (br.site.length) b.li.push('Planned for: ' + br.site.join(', '));
         if (br.bed) b.li.push('Bed area: ' + br.bed + ' sq ft');
-        const pl = r.parts[0].mats.map(m => { const nm = `${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''}`; addOrd('plant:' + nm, nm, 'each', m.q); return `${m.q} × ${nm}${m.orderIn ? ' (order in)' : ''}`; });
+        if (br.irr) b.li.push('Watering: ' + br.irr);
+        const pl = r.parts[0].mats.filter(m => !m.kit).map(m => { const nm = `${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''}`; addOrd('plant:' + nm, nm, 'each', m.q); return `${m.q} × ${nm}${m.orderIn ? ' (order in)' : ''}`; });
         if (pl.length) b.li.push({ t: 'Plants', k: pl });
+        const kit = r.parts[0].mats.filter(m => m.kit);
+        kit.forEach(m => addOrd('kit:' + m.id, m.name, 'kg', Math.round(m.q * 100) / 100));
+        if (kit.length) b.li.push('With every plant: ' + kit.map(m => m.name).join(' and '));
       } else {
         const tk = [], ms = [];
         r.parts.forEach(p => {
@@ -1234,8 +1251,9 @@ function buildPayload() {
         if (mm) b.li.push('Measurements: ' + mm);
         if (it.kind === 'planting') {
           const p = r.parts[0], br = plantBrief(it);
-          if (br.theme || br.site.length || br.bed) b.li.push('Planting brief: ' + [br.theme && 'style ' + br.theme, br.site.join(', '), br.bed && 'bed ' + br.bed + ' sq ft'].filter(Boolean).join(' · '));
-          p.mats.forEach(m => b.li.push(`${m.q} × ${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''} · cost ${money(m.cost)} · sell ${money(m.sell)}${m.orderIn ? ' · ORDER IN' : m.q > m.stock ? ' · STOCK ' + m.stock : ''}`));
+          if (br.theme || br.site.length || br.bed || br.irr) b.li.push('Planting brief: ' + [br.theme && 'style ' + br.theme, br.site.join(', '), br.bed && 'bed ' + br.bed + ' sq ft', br.irr].filter(Boolean).join(' · '));
+          p.mats.filter(m => m.kit).forEach(m => b.li.push(`Install kit ${m.name}: ${num(m.q, 2)} kg · cost ${money(m.cost)} · sell ${money(m.sell)}`));
+          p.mats.filter(m => !m.kit).forEach(m => b.li.push(`${m.q} × ${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''} · cost ${money(m.cost)} · sell ${money(m.sell)} · ${num(m.h, 2)} h each${m.orderIn ? ' · ORDER IN' : m.q > m.stock ? ' · STOCK ' + m.stock : ''}`));
           p.parts.forEach(x => b.li.push(`Labour ${x.name}: ${x.count} plants · ${num(x.ph, 2)} h · ${money(x.lab)}`));
         } else {
           r.parts.forEach(p => { if (OCC.groups(p.sid).length || OCC.FIXED[p.sid]) b.li.push('Selections: ' + OCC.summary(it, t, p.sid).join('; ')); b.li.push(partNote(p)); });
@@ -1918,6 +1936,8 @@ document.addEventListener('change', async e => {
   if (t.dataset.smid) { const [sid, sl] = t.dataset.smid.split('|'); const c = it.cfg[sid] = it.cfg[sid] || { tasks: {}, slots: {} }; c.slots = c.slots || {}; c.slots[sl] = Object.assign(c.slots[sl] || {}, { mid: t.value }); save(); rerenderKeepScroll(); return; }
   if (t.dataset.plpot != null) { const pl = it.plants[+t.dataset.plpot]; pl.pick = pl.pick || {}; pl.pick[tierTab] = t.value; delete pl.chk; fixPlants(job); save(); rerenderKeepScroll(); return; }
   if (t.dataset.plmpot != null) { const pl = it.plants[+t.dataset.plmpot]; if (pl.manual) pl.manual.pot = t.value; save(); rerenderKeepScroll(); return; }
+  if (t.dataset.plh != null) { const pl = it.plants[+t.dataset.plh]; pl.hrs = t.value; save(); rerenderKeepScroll(); return; }
+  if (t.dataset.act === 'plKit') { it.kit = t.checked; save(); rerenderKeepScroll(); return; }
   if (t.dataset.plmc != null) { const pl = it.plants[+t.dataset.plmc]; if (pl.manual) pl.manual.cost = t.value; save(); rerenderKeepScroll(); return; }
   if (t.dataset.xt != null) { it.extra[+t.dataset.xt].tier = t.value; save(); rerenderKeepScroll(); return; }
   if (t.dataset.pqs) { it.q[t.dataset.pqs] = t.value; save(); rerenderKeepScroll(); return; }

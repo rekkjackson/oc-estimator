@@ -14,7 +14,7 @@ const src = 'var PIDX = null, PL = null, M = null, jobs = [], job = null, DB = {
   + grab('// Which stock rows suit a bed.', 'function vPlanting(a, it) {')
   + grab('// ---------- one-tap planting plan ----------', '// ---------- add-work sheet ----------')
   + '\nthis.api = { buildPlants, plantRow, picksFor, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
-const ctx = { console, Math, JSON, Object, Set, Map, String, Array, parseFloat, isNaN }; vm.createContext(ctx); vm.runInContext(src, ctx);
+const ctx = { console, Math, JSON, Object, Set, Map, String, Array, parseFloat, isNaN, E: null }; vm.createContext(ctx); vm.runInContext(src, ctx);
 const A = ctx.api;
 
 // ---- a made-up price table: the two planting services and the per-pot tasks ----
@@ -27,7 +27,7 @@ const M = {
   materials: [], rentals: [], families: [], factor_tasks: {}, factors: {}, plant_markup: 0.4, plan_cost: 45, gst: 0.05, job_min: 0, day_bh: 8, tm_deposit: 0.5,
   themes: [{ id: 'formal', name: 'Formal and clipped', types: null, f: {} }],
 };
-const E = OCE.Engine(M);
+const E = OCE.Engine(M); ctx.E = E; // the plan builder asks the engine which pots are large stock
 const cols = ['variety', 'type', 'pot', 'size', 'qty', 'price', 'sun', 'deer', 'water', 'height', 'evergreen', 'season'];
 // variety, type, pot, size, stock, cost, [sun, deer, water, height, evergreen, season]
 const row = (v, type, pot, size, qty, cost, tags) => [v, type, pot, size, qty, [cost, cost * 0.95, cost * 0.9, cost * 0.85], ...(tags || [undefined, undefined, undefined, undefined, undefined, undefined])];
@@ -107,7 +107,7 @@ const u = price([offList]);
 check('unpriced order-in line blocks sending', u.flags.some(f => BLOCK.test(f) && /no price yet/.test(f)), u.flags);
 offList.manual.cost = '42.50';
 const pz = price([offList]);
-check('priced order-in line: supplier price plus the plant markup', Math.abs(pz.mat - 11 * 42.5 * 1.4) < 0.001, pz.mat);
+check('priced order-in line: supplier price plus the plant markup', Math.abs(pz.mat - pz.kit - 11 * 42.5 * 1.4) < 0.001, pz.mat - pz.kit);
 check('priced order-in line carries planting labour', pz.lab > 0 && pz.parts[0].count === 11, pz.parts);
 check('priced order-in line is flagged, not blocked', pz.flags.some(f => /Order in and confirm/.test(f)) && !pz.flags.some(f => BLOCK.test(f)), pz.flags);
 check('order-in line is left alone by the re-link', (A.fixPlants(jobWith([offList])), offList.manual.cost === '42.50' && !offList.chk));
@@ -141,6 +141,7 @@ check('same seed, same plan', JSON.stringify(A.buildPlan(item({}), 9).plants) ==
 check('another seed can give other plants', (() => { const a = JSON.stringify(A.buildPlan(item({}), 1).plants); for (let s2 = 2; s2 < 30; s2++) if (JSON.stringify(A.buildPlan(item({}), s2).plants) !== a) return true; return false; })());
 const withHedge = A.buildPlan(item({}, { plants: [{ variety: 'Boxwood Test', qty: 11, tt: 'hedge-formal', pick: A.picksFor('Boxwood Test') }] }), 4);
 check('a plant the client already picked is not planned a second time', !names(withHedge).includes('Boxwood Test'), names(withHedge));
+check('the automatic plan never picks large stock', (() => { for (let s2 = 1; s2 <= 40; s2++) if (A.buildPlan(item({ sun: 'F', deer: 'none', bed: 600 }), s2).plants.some(p => /Spruce Big|Maple Twenty/.test(p.variety))) return false; return true; })());
 check('every planned plant has a size on every level', A.buildPlan(item({}), 6).plants.every(p => ['F', 'S', 'P'].every(t => A.plantRow(p, t))));
 
 // ---- 7. the picker still lists unverified plants for a pick by hand ----
@@ -176,7 +177,7 @@ const half = price(lot('Sedum Half', 12));
 check('a #1/2 pot is planted as a small plant', half.parts.length === 1 && half.parts[0].sid === 474944, half.parts);
 const graft = price(lot('Cherry Grafted', 2));
 check('"#10 Graft" is a 10 gallon plant: tree planting, no large-stock flag', graft.parts[0].sid === 474945 && !graft.flags.some(f => /large stock/.test(f)), graft.flags);
-check('"#10 Graft" is budgeted the 10 gallon hours', Math.abs(graft.parts[0].ph - Math.max(2 * M.tasks.find(t => t.id === 'PLANT-10G').bh[0], 2 + 1 * 1)) < 1e-9, graft.parts[0].ph);
+check('"#10 Graft" gets the 10 gallon planting hours', Math.abs(graft.ph - 2 * 0.5) < 1e-9 && Math.abs(graft.lab - 80) < 1e-9, [graft.ph, graft.lab]);
 check('ball-and-burlap stock is flagged as large stock', price(lot('Spruce Big', 1)).flags.some(f => /large stock/.test(f)));
 check('"#20 - 4-6 ft" reads as a 20 gallon pot and is flagged as large stock', A.PIDX().byVar['Maple Twenty'][0].n === 20 && price(lot('Maple Twenty', 1)).flags.some(f => /large stock/.test(f)), A.PIDX().byVar['Maple Twenty'][0].n);
 check('sizes never step down from Foundation to Premier', A.PIDX().rows.every(r => { const p = { variety: r.variety, pick: A.picksFor(r.variety) }; const a = ['F', 'S', 'P'].map(t => A.plantRow(p, t).n); return a[0] <= a[1] && a[1] <= a[2]; }));
@@ -186,6 +187,37 @@ const twin = { variety: 'Boxwood Test', qty: 3, pick: { F: '#2||2', S: '#2||2', 
 check('twin rows get their own key', A.plantRow(twin, 'S').qty === 15, A.plantRow(twin, 'S'));
 PLset(STOCK());
 check('when the twin row goes, the plant falls back to the first row of that pot instead of reading as gone', A.plantRow(twin, 'S').qty === 60 && !A.plantRow(twin, 'S').gone, A.plantRow(twin, 'S'));
+
+// ---- 11. labour by pot size, one minimum, large stock, install kit ----
+PLset(STOCK());
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+const l30 = price(lot('Lavender Test', 30));
+check('30 #1 plants: a tenth of an hour each at $80', near(l30.lab, 240) && near(l30.ph, 3), [l30.lab, l30.ph]);
+check('a #7 keeps the old $25.20', near(price(lot('Rhododendron Test', 10), 'P').lab, 252), price(lot('Rhododendron Test', 10), 'P').lab);
+check('a bigger pot costs more to plant', (() => { const a = ['F', 'S', 'P'].map(t => price(lot('Rhododendron Test', 10), t).lab); return a[0] < a[1] && a[1] < a[2]; })());
+const mixed = price([{ variety: 'Lavender Test', qty: 2, pick: A.picksFor('Lavender Test') }, { variety: 'Maple Test', qty: 1, pick: A.picksFor('Maple Test') }]);
+check('one minimum for the whole planting item, small and large plants together', near(mixed.lab, 80) && mixed.parts.length === 2, [mixed.lab, mixed.parts]);
+check('the minimum charge budgets an hour', near(mixed.ph, 1), mixed.ph);
+check('above the minimum the labour is the sum of the plants', near(price([{ variety: 'Lavender Test', qty: 20, pick: A.picksFor('Lavender Test') }, { variety: 'Maple Test', qty: 2, pick: A.picksFor('Maple Test') }]).lab, 20 * 8 + 2 * 40));
+const bigNo = price(lot('Spruce Big', 2));
+check('large stock with no hours blocks sending', bigNo.flags.some(f => BLOCK.test(f) && /large stock/.test(f)) && near(bigNo.lab, 80), bigNo.flags);
+const bigYes = price([{ variety: 'Spruce Big', qty: 2, hrs: '2.5', pick: A.picksFor('Spruce Big') }]);
+check('large stock with hours typed in is priced from them and unblocked', near(bigYes.lab, 2 * 2.5 * 80) && !bigYes.flags.some(f => BLOCK.test(f)), [bigYes.lab, bigYes.flags]);
+check('hours typed on a normal pot are ignored', near(price([{ variety: 'Lavender Test', qty: 30, hrs: '9', pick: A.picksFor('Lavender Test') }]).lab, 240));
+const k10 = price(lot('Lavender Test', 10));
+check('install kit: bone meal and fertilizer by pot size, sold as product', k10.mats.filter(m => m.kit).length === 2 && near(k10.kit, 0.3 * 6.83 * 1.25 + 0.3 * 7.35 * 1.25), k10.kit);
+check('the kit is part of the price', near(k10.mat, 10 * 8 * 0.95 * 1.4 + k10.kit), [k10.mat, k10.kit]);
+const noKit = E.pricePlanting({ kind: 'planting', kit: false, plants: lot('Lavender Test', 10) }, 'S', { level: 1, f: {} }, A.PIDX());
+check('the kit can be switched off on the item', noKit.kit === 0 && !noKit.mats.some(m => m.kit) && near(noKit.mat, 10 * 8 * 0.95 * 1.4), noKit.mat);
+check('a bigger pot gets more of the kit', price(lot('Rhododendron Test', 1), 'P').kit > price(lot('Rhododendron Test', 1), 'F').kit);
+check('an item with only the kit and no plants still reads as empty', E.pricePlanting({ kind: 'planting', plants: [] }, 'S', { level: 1, f: {} }, A.PIDX()).flags.includes('No plants picked'));
+// the master's own figures win over the built-in ones
+const E2 = OCE.Engine(Object.assign({}, M, { materials: [{ id: 'PAX-005', name: 'Master fertilizer', unit: 'kg', landed: 10, markup: 0.5 }], factor_tasks: { ground: ['PLANT-'] }, factors: { ground: { normal: 1, rock: 1.75 } } }));
+const k2 = E2.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 10) }, 'S', { level: 1, f: {} }, A.PIDX());
+check('the kit fertilizer takes its price and markup from the master when it has the product', near(k2.kit, 0.3 * 6.83 * 1.25 + 0.3 * 10 * 1.5), k2.kit);
+check('rocky ground scales planting labour', near(E2.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 30) }, 'S', { level: 1, f: { ground: 'rock' } }, A.PIDX()).lab, 240 * 1.75));
+const E3 = OCE.Engine(Object.assign({}, M, { planting: { hours: [[15, 0.5]], min: 50 } }));
+check('a planting table in the master replaces the built-in rates', near(E3.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 30) }, 'S', { level: 1, f: {} }, A.PIDX()).lab, 30 * 0.5 * 80));
 
 console.log(JSON.stringify({ checked: n, failed: fails }));
 process.exit(fails ? 1 : 0);

@@ -286,12 +286,24 @@
       const g = s.match(/^#\s*(\d+(?:\.\d+)?)/); if (g) return +g[1];
       return 99;
     }
-    // the planting task whose hours fit a pot: the next size up to #15. Larger stock has no task: it is flagged.
-    function potTask(n) { for (const g of [1, 2, 3, 5, 7, 10, 15]) if (n <= g) return 'PLANT-' + g + 'G'; return null; }
     function plantUnit(row, qty) { const p = row.price; const i = qty >= 100 ? 3 : qty >= 50 ? 2 : qty >= 10 ? 1 : 0; return p[i] != null ? p[i] : p[0]; }
+    // Planting rates (approved 2026-12-09). The master may carry its own table as M.planting; until it does these apply.
+    //   hours   person-hours to plant one plant, by pot size up to that many gallons, all in (set out, dig, plant,
+    //           backfill, water in). Sold at the Standard rate. Anchors: about ten #1 or five #5 pots an hour.
+    //   big     stock over the last size (#20 and up, B&B, wire basket, boxed): no rate. Hours are entered per job.
+    //   min     one minimum for the whole planting item
+    //   kit     what goes in with every plant unless switched off: grams of each product by pot size
+    const PLANTING = Object.assign({
+      hours: [[1, 0.10], [2, 0.13], [3, 0.17], [5, 0.20], [7, 0.315], [10, 0.50], [15, 1.0]],
+      min: 80,
+      kit_g: [[1, 30], [3, 60], [7, 120], [15, 240], [999, 480]],
+      kit: [{ id: 'KIT-BONE', name: 'Bone Magic 3-14-0 bone meal', landed: 6.83, markup: 0.25 }, { id: 'PAX-005', name: 'General garden fertilizer', landed: 7.35, markup: 0.25 }],
+    }, M.planting || {});
+    const stepUp = (table, n) => { for (const [g, v] of table) if (n <= g) return v; return null; };
+    function plantHours(n) { return stepUp(PLANTING.hours, n); }
     function pricePlanting(item, tier, opts, P) {
       const o = { sid: 474944, name: 'Planting', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], plants: [], parts: [] };
-      const small = [], large = [];
+      const small = [], large = [], kitG = {};
       (item.plants || []).forEach(pl => {
         // plants are saved by name and pot; P.pick finds the live stock row, the last known one if the pot has left
         // the list, or the hand-entered price of a plant Green Thumb does not list
@@ -308,23 +320,36 @@
         else if (row.gone) o.flags.push(row.variety + ' ' + row.pot + ': no longer on the stock list. Priced at the last known price');
         else if (!(row.qty > 0)) o.flags.push(row.variety + ' ' + row.pot + ': out of stock. Order in');
         else if (qty > row.qty) o.flags.push(row.variety + ' ' + row.pot + ': only ' + row.qty + ' in stock');
-        if (n > 15) o.flags.push(row.variety + ' ' + row.pot + ': large stock, handling by assessment');
+        // labour by pot size. Large stock has no rate: the hours for one plant are entered on the schedule, and the
+        // estimate cannot be sent until they are.
+        let h = plantHours(n); line.big = h == null;
+        if (h == null) { h = cnum(pl.hrs) || 0; if (!(h > 0)) o.flags.push(row.variety + ' ' + row.pot + ': large stock. Enter hours to plant each one on the plant schedule'); }
+        line.h = h;
         o.mats.push(line);
-        (n <= 7 ? small : large).push({ n: qty, pot: row.pot, g: n });
+        (n <= 7 ? small : large).push({ n: qty, h });
+        const g = stepUp(PLANTING.kit_g, n) || 0; kitG.g = (kitG.g || 0) + g * qty;
       });
-      const f = opts.f || {};
+      const f = opts.f || {}, rate = (M.rates && M.rates.Standard) || 80;
+      const fx = taskFactor('PLANT-1G', f); // ground conditions: roots, rock
       [[474944, small], [474945, large]].forEach(([sid, list]) => {
         const count = list.reduce((a, x) => a + x.n, 0); if (!count) return;
-        const s = S[sid], mx = matrix(s, count), fx = serviceFactor(s, f);
-        let th = 0; list.forEach(x => { const t = T[potTask(x.g)]; if (t) th += bh(t, opts.level) * x.n * taskFactor(t.id, f); });
-        const lab = Math.max(s.min || 0, mx.sell * fx);
-        o.parts.push({ sid, name: s.name, count, lab, ph: Math.max(mx.ph * fx, th) });
-        o.lab += lab; o.ph += Math.max(mx.ph * fx, th);
+        const ph = list.reduce((a, x) => a + x.h * x.n, 0) * fx;
+        o.parts.push({ sid, name: (S[sid] || {}).name || 'Planting', count, lab: ph * rate, ph });
       });
+      // one minimum for the whole planting item, and the minimum charge budgets the minimum time
+      const lab = o.parts.reduce((a, x) => a + x.lab, 0), min = PLANTING.min || 0;
+      if (o.parts.length && lab < min) { o.parts[0].ph += (min - lab) / rate; o.parts[0].lab += min - lab; }
+      o.lab = o.parts.reduce((a, x) => a + x.lab, 0); o.ph = o.parts.reduce((a, x) => a + x.ph, 0);
+      // install kit with every plant unless switched off on the item: bone meal and general fertilizer, sold as product
+      if (item.kit !== false && kitG.g > 0) PLANTING.kit.forEach(k => {
+        const m = MAT[k.id] || {}, landed = m.landed != null ? m.landed : k.landed, markup = m.markup != null ? m.markup : k.markup, kg = kitG.g / 1000;
+        o.mats.push({ id: k.id, name: k.name || m.name, unit: 'kg', q: kg, ord: kg, cost: kg * landed, sell: kg * landed * (1 + markup), kit: true });
+      });
+      o.kit = o.mats.filter(x => x.kit).reduce((a, x) => a + x.sell, 0);
       o.mat = o.mats.reduce((a, x) => a + x.sell, 0);
       o.sell = o.lab + o.mat;
       o.cost = o.ph * M.plan_cost + o.mats.reduce((a, x) => a + x.cost, 0);
-      if (!o.mats.length) o.flags.push('No plants picked');
+      if (!o.mats.some(x => !x.kit)) o.flags.push('No plants picked');
       return o;
     }
 
@@ -411,7 +436,7 @@
         crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, PLANTING, plantHours, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
   const api = { Engine, TIERS, TIER_NAME };

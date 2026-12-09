@@ -83,8 +83,8 @@ for (const f of M.families) for (const z of sizes) {
   const v = E.itemTiers(it).map(t => P(it, t)).filter(r => !r.assess).map(r => Math.round(r.sell)); n++;
   for (let i = 1; i < v.length; i++) if (v[i] <= v[i - 1]) bad.push(`LEVEL ORDER ${f.id} at size ${z[0]}: ${v.join(' / ')}`);
 }
-// planting: more plants never cost less (fails the run). Two known gaps are reported without failing it until the
-// planting labour is priced by pot size: a bigger pot that sells for no more labour, and labour under $60 an hour.
+// planting: more plants never cost less, a bigger pot never sells for less labour than a smaller one, and labour
+// never sells under $60 an hour.
 const warn = [], PP = (plants) => E.priceItem({ kind: 'planting', pick: 'S', plants, m: {} }, 'S', { level: 1, hourly: 'flat', f: {} }, PLANTS);
 for (const pot of Object.keys(COST)) {
   let prev = -1; const seq = [];
@@ -93,12 +93,12 @@ for (const pot of Object.keys(COST)) {
     if (!isFinite(r.sell) || r.sell <= 0) bad.push(`BAD NUMBER planting ${pot} × ${q}`);
     if (r.sell < prev - 0.01) bad.push(`SHRINKS planting ${pot}: ${seq.join(' → ')}`);
     prev = r.sell;
-    if (r.ph > 0 && r.lab / r.ph < 60) warn.push(`PLANTING UNDER $60/h: ${q} × ${pot} sells its labour at $${(r.lab / r.ph).toFixed(0)}/h`);
+    if (r.ph > 0 && r.lab / r.ph < 60) bad.push(`UNDER $60/h planting ${q} × ${pot}: $${(r.lab / r.ph).toFixed(0)}/h`);
   }
 }
-for (const q of [6, 30]) {
+for (const q of [30, 80]) { // enough plants that the minimum charge is out of the way
   const labs = Object.keys(COST).map(pot => [pot, PP([plant(pot, q)]).lab]);
-  for (let i = 1; i < labs.length; i++) if (labs[i][1] <= labs[i - 1][1] + 0.01) warn.push(`PLANTING LABOUR FLAT: ${q} × ${labs[i][0]} sells for the same labour as ${q} × ${labs[i - 1][0]}`);
+  for (let i = 1; i < labs.length; i++) if (labs[i][1] <= labs[i - 1][1] + 0.01) bad.push(`PLANTING LABOUR NOT RISING WITH POT SIZE: ${q} × ${labs[i][0]} sells for no more labour than ${q} × ${labs[i - 1][0]}`);
 }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;

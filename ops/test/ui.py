@@ -321,6 +321,10 @@ def functions(p):
     check('planting plan builds', pg.locator('[data-act=delPlant]').count() > 0)
     check('plant sizes are saved by pot and size, not by row number', pg.evaluate("[...document.querySelectorAll('select[data-plpot]')].every(s => s.value.includes('|'))"))
     check('an automatic plan holds no unverified plant', pg.locator('.tbl .tag.w', has_text='unverified').count() == 0)
+    check('an automatic plan holds no large stock', pg.locator('.tbl .tag.w', has_text='large stock').count() == 0 and pg.locator('input[data-plh]').count() == 0)
+    p_kit = price(pg); pg.locator('input[data-act=plKit]').first.uncheck(); pg.wait_for_timeout(400)
+    p_off = price(pg); pg.locator('input[data-act=plKit]').first.check(); pg.wait_for_timeout(400)
+    check('the install kit is on by default, and switching it off and on moves the price and brings it back', p_off != p_kit and price(pg) == p_kit, f'{p_kit} {p_off} {price(pg)}')
     T('[data-act=picker]'); pg.wait_for_timeout(500)
     check('plant picker lists plants', pg.locator('[data-act=pkAdd]').count() > 0)
     close_sheet(pg)
@@ -352,10 +356,11 @@ def functions(p):
     check('tapping the pick again removes it', pg.locator('.ttcard.on').count() == 0 and not pg.evaluate("[...document.querySelectorAll('.tbl tbody tr')].some(x => /Excelsa/.test(x.textContent))"))
     check('planting screen fits the tablet', overflow(pg) <= 0, str(overflow(pg)))
     T('.ttcard[data-g=hedge-tall][data-o=excelsa]')
-    T('.thcard[data-v=formal]'); T('[data-act=pq][data-k=deer][data-v=heavy]')
+    T('.thcard[data-v=formal]'); T('[data-act=pq][data-k=deer][data-v=heavy]'); T('[data-act=pq][data-k=irr][data-v=no]')
     T('[data-act=go][data-v=present]'); pg.wait_for_timeout(500)
     brief = pg.locator('.pbrief').first.inner_text() if pg.locator('.pbrief').count() else ''
     check('customer view shows the garden style and what the plants were chosen for', 'Garden style:' in brief and 'heavy deer pressure' in brief, brief)
+    check('plant warranty wording follows the irrigation answer', 'as long as the watering schedule we leave with you is followed' in pg.locator('#main').inner_text())
     strip = pg.locator('.cv-item:has(.pstrip)').first.inner_html() if pg.locator('.pstrip').count() else ''
     check('customer view shows photos with plain names and the credit', 'plants/excelsa.jpg' in strip and 'Excelsa cedar' in strip and 'Green Thumb' in strip, strip[:200])
     check('customer view fits the tablet', overflow(pg) <= 0, str(overflow(pg)))
