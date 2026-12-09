@@ -333,6 +333,15 @@ def functions(p):
     amt = [float(''.join(c for c in x if c.isdigit() or c == '.') or 0) for x in lv]
     check('a planned bed prices as a ladder: Foundation, Signature, Premier', amt[0] < amt[1] < amt[2], lv)
     check('Signature and Premier price the soil and mulch finish', 'soil, mulch' in pg.locator('.pricebar').first.inner_text())
+    # keep and swap: a kept plant survives a new plan, and a swap changes that one line only
+    NAME = "(i) => { const td = document.querySelectorAll('.tbl tbody tr')[i].querySelector('td'); return [...td.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim(); }"
+    check('planned plants carry a palette name and Keep and Swap buttons', pg.locator('[data-act=plLock]').count() > 0 and pg.locator('[data-act=plSwap]').count() == pg.locator('[data-act=plLock]').count())
+    kept = pg.evaluate(NAME, 0)
+    T('[data-act=plLock][data-i="0"]'); T('[data-act=planShuffle]'); pg.wait_for_timeout(500)
+    check('a kept plant stays when the rest of the plan is changed', pg.evaluate(NAME, 0) == kept and pg.locator('[data-act=plLock][aria-pressed=true]').count() == 1, kept)
+    rows_n, second = pg.locator('.tbl tbody tr').count(), pg.evaluate(NAME, 1)
+    T('[data-act=plSwap][data-i="1"]'); pg.wait_for_timeout(500)
+    check('a swap changes that one plant and leaves the kept one', pg.evaluate(NAME, 1) != second and pg.evaluate(NAME, 0) == kept and pg.locator('.tbl tbody tr').count() >= rows_n, f'{second} -> {pg.evaluate(NAME, 1)}')
     T('[data-act=picker]'); pg.wait_for_timeout(500)
     check('plant picker lists plants', pg.locator('[data-act=pkAdd]').count() > 0)
     close_sheet(pg)

@@ -9,11 +9,11 @@ global.self = global;
 const OCE = require(path.join(R, 'engine.js'));
 const app = fs.readFileSync(path.join(R, 'app.js'), 'utf8');
 const grab = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error('marker not found in app.js: ' + (i < 0 ? a : b)); return app.slice(i, j); };
-const src = 'var PIDX = null, PL = null, M = null, jobs = [], job = null, DB = { put: async () => { } }; function toast() { }\n'
+const src = 'var PIDX = null, PL = null, M = null, jobs = [], job = null, PP = { pics: {} }, DB = { put: async () => { } }; function toast() { }\n'
   + grab('// ---------- plants index ----------', '// ---------- titles, tiers ----------')
   + grab('// Which stock rows suit a bed.', 'function vPlanting(a, it) {')
   + grab('// ---------- one-tap planting plan ----------', '// ---------- add-work sheet ----------')
-  + '\nthis.api = { buildPlants, plantRow, picksFor, levelPicks, plQty, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
+  + '\nthis.api = { setPal: p => { PAL = p; linkPalette(); }, palOf: () => PIDX.palOf, pal: () => PAL, buildPlants, plantRow, picksFor, levelPicks, plQty, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
 const ctx = { console, Math, JSON, Object, Set, Map, String, Array, parseFloat, isNaN, E: null }; vm.createContext(ctx); vm.runInContext(src, ctx);
 const A = ctx.api;
 
@@ -112,44 +112,77 @@ check('priced order-in line carries planting labour', pz.lab > 0 && pz.parts[0].
 check('priced order-in line is flagged, not blocked', pz.flags.some(f => /Order in and confirm/.test(f)) && !pz.flags.some(f => BLOCK.test(f)), pz.flags);
 check('order-in line is left alone by the re-link', (A.fixPlants(jobWith([offList])), offList.manual.cost === '42.50' && !offList.chk));
 
-// ---- 6. automatic plan ----
-PLset(STOCK());
-const item = (q, extra) => Object.assign({ kind: 'planting', pick: 'S', plants: [], q: Object.assign({ sun: 'P', deer: 'some', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: '', bed: 200 }, q) }, extra);
-const names = r => r.plants.map(p => p.variety);
-for (let seed = 1; seed <= 40; seed++) {
-  const heavy = A.buildPlan(item({ deer: 'heavy', height: 'medium' }), seed);
-  if (names(heavy).some(v => /Untagged/.test(v))) { check('untagged plants never enter a plan (seed ' + seed + ')', false, names(heavy)); break; }
-  if (names(heavy).includes('Hydrangea Candy')) { check('deer-susceptible plants stay out under heavy deer (seed ' + seed + ')', false, names(heavy)); break; }
-  if (heavy.plants.some(p => p.role === 'feature')) { check('no feature plant in a height-limited bed (seed ' + seed + ')', false, names(heavy)); break; }
-  const all = A.buildPlan(item({}), seed);
-  const over = all.plants.find(p => p.qty > A.plantRow(p, 'S').qty);
-  if (over) { check('planned quantity never exceeds stock of the Signature pot (seed ' + seed + ')', false, over); break; }
-  if (seed === 40) { check('untagged, deer, height and stock rules hold across 40 plans', true); }
+// ---- 6. automatic plan, built from the plant palette ----
+// a second made-up stock list with botanical names, so plants fall under the real palette (data/palette.json)
+const PALETTE = JSON.parse(fs.readFileSync(path.join(R, 'data/palette.json'), 'utf8'));
+const T2 = ['P', 'R', 'M', 'M', 'Y', ''];
+const STOCK2 = () => [
+  row("Rhododendron 'Alpha'", 'Rhodo', '#2', '-', 40, 20, T2), row("Rhododendron 'Alpha'", 'Rhodo', '#3', '-', 30, 30, T2), row("Rhododendron 'Alpha'", 'Rhodo', '#7', '-', 12, 70, T2),
+  row("Pieris japonica 'Beta'", 'General', '#2', '-', 40, 20, T2), row("Pieris japonica 'Beta'", 'General', '#5', '-', 20, 38, T2),
+  row("Buxus 'Gamma'", 'General', '#2', '-', 60, 16, T2), row('Choisya ternata', 'General', '#2', '-', 50, 17, T2), row('Mahonia aquifolium', 'Native Plant', '#2', '-', 30, 15, T2),
+  row("Skimmia japonica 'Delta'", 'General', '#2', '-', 3, 20, T2),
+  row("Abelia x grandiflora 'Eps'", 'General', '#2', '-', 30, 18, T2), row("Hydrangea macrophylla 'Zeta'", 'General', '#3', '-', 40, 26, T2), row("Azalea japonica 'Eta'", 'General', '#2', '-', 40, 18, T2),
+  row("Lavandula angustifolia 'Theta'", 'Perennial', '#1', '-', 200, 8, T2), row("Salvia nemorosa 'Iota'", 'Perennial', '#1', '-', 90, 9, T2), row("Echinacea 'Kappa'", 'Perennial', '#1', '-', 90, 9, T2),
+  row("Helleborus 'Lambda'", 'Perennial', '#1', '-', 90, 12, T2), row("Heuchera 'Mu'", 'Perennial', '#1', '-', 90, 9, T2), row("Rudbeckia 'Nu'", 'Perennial', '#1', '-', 90, 9, T2), row("Aster 'Xi'", 'Perennial', '#1', '-', 90, 9, T2),
+  row("Erica carnea 'Omicron'", 'Heather', '#1', '-', 120, 8, T2), row("Geranium 'Pi'", 'Perennial', '#1', '-', 80, 9, T2), row('Polystichum munitum', 'Fern', '#1', '-', 150, 9, T2), row('Dryopteris erythrosora', 'Fern', '#1', '-', 60, 10, T2),
+  row('Carex testacea', 'Grass', '#1', '-', 100, 9, T2), row("Calamagrostis x acutiflora 'Karl Foerster'", 'Grass', '#1', '-', 100, 9, T2),
+  row("Acer palmatum dissectum 'Rho'", 'Tree', '#3', '-', 20, 49, T2), row("Acer palmatum dissectum 'Rho'", 'Tree', '#10', '-', 9, 140, T2), row("Acer palmatum dissectum 'Rho'", 'Tree', '#20', '-', 4, 260, T2),
+  row("Acer rubrum 'Sigma'", 'Tree', '#15', '-', 20, 150, T2), row("Picea abies 'Pendula'", 'Conifer', 'B&B', '2m', 40, 275, T2),
+  row("Hosta 'Tau'", 'Perennial', '#1', '-', 500, 8, T2),
+];
+PLset(STOCK2()); A.setPal(PALETTE);
+const PE = id => PALETTE.entries.find(e => e.id === id), palOf = v => A.palOf()[v];
+check('stock plants fall under the right palette plant', palOf("Acer palmatum dissectum 'Rho'").id === 'japanese-maple-laceleaf-and-dwarf' && palOf("Acer rubrum 'Sigma'").id === 'shade-maple' && palOf("Azalea japonica 'Eta'").id === 'azalea' && palOf("Calamagrostis x acutiflora 'Karl Foerster'").layer === 'grass' && palOf("Picea abies 'Pendula'").id === 'spruce-tree', [palOf("Acer rubrum 'Sigma'"), palOf("Picea abies 'Pendula'")].map(e => e && e.id));
+check('a plant outside the palette belongs to no palette plant', !palOf("Hosta 'Tau'"));
+const item = (q, extra) => Object.assign({ kind: 'planting', lv: 2, pick: 'S', plants: [], q: Object.assign({ sun: 'P', deer: 'some', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: '', bed: 240 }, q) }, extra);
+const names = r => r.plants.map(p => p.variety), ent = p => PE(p.pe), sQty = r => r.plants.reduce((a, p) => a + (p.role === 'feature' ? 0 : p.qt.S), 0);
+const base = A.buildPlan(item({}), 7);
+check('a plan builds from the palette', base.plants.length >= 6 && !base.err, base.err || names(base));
+check('every planned plant is a palette plant with its layer and common name', base.plants.every(p => p.pe && ent(p) && p.layer === ent(p).layer && p.cn === ent(p).name));
+let bad6 = '';
+for (let seed = 1; seed <= 40 && !bad6; seed++) {
+  const r = A.buildPlan(item({}), seed), heavy = A.buildPlan(item({ deer: 'heavy', height: 'medium' }), seed), tot = sQty(r);
+  if (names(r).concat(names(heavy)).some(v => /Hosta/.test(v))) bad6 = 'a plant outside the palette was planned';
+  else if (r.plants.some(p => ent(p).deer === 'F')) bad6 = 'an often-browsed plant was planned under some deer pressure: ' + names(r);
+  else if (heavy.plants.some(p => ent(p).deer !== 'R')) bad6 = 'a plant that is not rarely browsed was planned under heavy deer pressure';
+  else if (heavy.plants.some(p => ent(p).h[1] > PALETTE.rules.h_medium || p.role === 'feature')) bad6 = 'a plant taller than the limit, or a feature tree, was planned under 6 ft';
+  else if (r.plants.some(p => ['F', 'S', 'P'].some(t => p.qt[t] > A.plantRow(p, t).qty))) bad6 = 'a level was planned past the stock of its pot';
+  else if (r.plants.some(p => /Pendula/.test(p.variety))) bad6 = 'large stock was planned';
+  else if (r.plants.some(p => p.role !== 'feature' && p.qt.S / tot > PALETTE.rules.max_share + 0.05)) bad6 = 'one plant took more than its share: ' + JSON.stringify(r.plants.map(p => [p.cn, p.qt.S]));
+  else if (r.evergreen < PALETTE.rules.evergreen_min) bad6 = 'evergreen share ' + r.evergreen;
+  else if (r.seasons.length < PALETTE.rules.seasons_min) bad6 = 'colour in only ' + r.seasons;
+  else if (r.plants.some(p => ['colour', 'cover', 'grass', 'fern'].includes(p.layer) && p.qt.S < PALETTE.rules.group_min && A.plantRow(p, 'S').qty >= PALETTE.rules.group_min)) bad6 = 'a perennial was planted in a group under ' + PALETTE.rules.group_min + ': ' + JSON.stringify(r.plants.map(p => [p.cn, p.qt.S]));
 }
-const partSun = A.buildPlan(item({ bed: 60 }), 3), small = partSun.plants.filter(p => p.role === 'small').map(p => p.variety);
-check('part sun leads with part-sun plants', small.length > 0 && !small.some(v => ['Lavender Test', 'Fern Test'].includes(v)), small); // lavender is full sun, the fern is shade
-const shade = A.buildPlan(item({ sun: 'S', bed: 60 }), 3);
-check('shade leads with shade plants', names(shade).includes('Fern Test') && !names(shade).includes('Lavender Test'), names(shade));
-const spring = A.buildPlan(item({ seasons: ['Sp'] }), 5);
-check('asking for spring colour keeps evergreens with no flowering season', names(spring).includes('Boxwood Test'), names(spring));
-check('asking for spring colour includes a spring plant', names(spring).includes('Rhododendron Test'), names(spring));
-const winter = A.buildPlan(item({ seasons: ['Wi'] }), 5);
-check('a colour season with little stock still gets its plant', names(winter).includes('Skimmia Test'), names(winter));
-const big = A.buildPlan(item({ sun: 'S', deer: 'heavy', bed: 2000 }), 2);
-check('a bed too big for the stock says how many plants it is short', big.short.length > 0 && big.plants.every(p => p.qty <= A.plantRow(p, 'S').qty), big.short);
+check('across 40 plans: palette only, deer and height rules, stock, share, evergreen, seasons and group size', !bad6, bad6);
+check('the mix follows the recipe: backbone, perennial colour, groundcover, grass and fern are all present', ['backbone', 'colour', 'cover', 'grass', 'fern'].every(l => base.plants.some(p => p.layer === l)), base.plants.map(p => p.layer));
+check('a bigger bed gets more plants', sQty(A.buildPlan(item({ bed: 480 }), 7)) > sQty(base) * 1.6, [sQty(base), sQty(A.buildPlan(item({ bed: 480 }), 7))]);
+check('a theme plans only its own plants', A.buildPlan(item({ theme: 'formal' }), 7).plants.every(p => ent(p).themes.includes('formal')));
+check('shade plans only plants that take shade', A.buildPlan(item({ sun: 'S' }), 7).plants.every(p => ent(p).sun.includes('S')));
+check('colour seasons asked for are covered', (() => { const r = A.buildPlan(item({ seasons: ['Au', 'Wi'] }), 7); return r.seasons.includes('Au') && r.seasons.includes('Wi'); })());
+const feat = base.plants.filter(p => p.role === 'feature');
+check('Premier gets a feature tree that fits the bed: the laceleaf maple, never the shade maple', feat.length === 1 && /dissectum/.test(feat[0].variety) && feat[0].qt.F === 0 && feat[0].qt.S === 0 && feat[0].qt.P === 1, feat.map(p => [p.variety, p.qt]));
+check('the feature tree goes in at the largest pot with a planting rate, not as large stock', A.plantRow(feat[0], 'P').pot === '#10', A.plantRow(feat[0], 'P').pot);
+check('a bed too small for a tree gets none', !A.buildPlan(item({ bed: 80 }), 7).plants.some(p => p.role === 'feature'));
 check('same seed, same plan', JSON.stringify(A.buildPlan(item({}), 9).plants) === JSON.stringify(A.buildPlan(item({}), 9).plants));
-check('another seed can give other plants', (() => { const a = JSON.stringify(A.buildPlan(item({}), 1).plants); for (let s2 = 2; s2 < 30; s2++) if (JSON.stringify(A.buildPlan(item({}), s2).plants) !== a) return true; return false; })());
-const withHedge = A.buildPlan(item({}, { plants: [{ variety: 'Boxwood Test', qty: 11, tt: 'hedge-formal', pick: A.picksFor('Boxwood Test') }] }), 4);
-check('a plant the client already picked is not planned a second time', !names(withHedge).includes('Boxwood Test'), names(withHedge));
-check('the automatic plan never picks large stock', (() => { for (let s2 = 1; s2 <= 40; s2++) if (A.buildPlan(item({ sun: 'F', deer: 'none', bed: 600 }), s2).plants.some(p => /Spruce Big|Maple Twenty/.test(p.variety))) return false; return true; })());
-check('every planned plant has a size on every level', A.buildPlan(item({}), 6).plants.every(p => ['F', 'S', 'P'].every(t => A.plantRow(p, t))));
+check('another seed can give other plants', (() => { const a = JSON.stringify(names(A.buildPlan(item({}), 1))); for (let s2 = 2; s2 < 30; s2++) if (JSON.stringify(names(A.buildPlan(item({}), s2))) !== a) return true; return false; })());
+// keep and swap
+const keepLine = base.plants.find(p => p.layer === 'backbone'), other = A.buildPlan(item({}), 12345, { keep: [keepLine] });
+check('a kept plant is not planned a second time and its layer is not doubled', !other.plants.some(p => p.pe === keepLine.pe) && other.plants.filter(p => p.layer === 'backbone').reduce((a, p) => a + p.qt.S, 0) + keepLine.qt.S <= base.plants.filter(p => p.layer === 'backbone').reduce((a, p) => a + p.qt.S, 0) + 1, other.plants.filter(p => p.layer === 'backbone').map(p => [p.cn, p.qt.S]));
+const sunny = A.buildPlan(item({ sun: 'F' }), 7), swapOut = sunny.plants.find(p => p.layer === 'colour'), sw = A.buildPlan(item({ sun: 'F' }), 99, { keep: sunny.plants.filter(p => p !== swapOut), avoid: [swapOut.pe], only: { layer: 'colour', n: swapOut.qt.S } });
+check('a swap brings in one other plant of the same layer, same count', sw.plants.length === 1 && sw.plants[0].layer === 'colour' && sw.plants[0].pe !== swapOut.pe && !sunny.plants.some(p => p.pe === sw.plants[0].pe) && sw.plants[0].qt.S === swapOut.qt.S, sw.plants.map(p => [p.cn, p.qt]));
+check('a swap with nothing else to offer says so instead of changing the plan', (() => { const only = base.plants.find(p => p.layer === 'fern'); const r = A.buildPlan(item({}), 5, { keep: base.plants.filter(p => p !== only), avoid: PALETTE.entries.filter(e => e.layer === 'fern').map(e => e.id), only: { layer: 'fern', n: 3 } }); return r.plants.length === 0 && r.miss.length === 1; })());
+const withHedge = A.buildPlan(item({}, { plants: [{ variety: "Buxus 'Gamma'", qty: 11, tt: 'hedge-formal', pick: A.picksFor("Buxus 'Gamma'") }] }), 4);
+check('a plant the client already picked is not planned a second time', !names(withHedge).includes("Buxus 'Gamma'"), names(withHedge));
+check('answers nothing in the palette can meet give a clear message, not an empty plan', /No palette plants/.test(A.buildPlan(item({ water: 'low', sun: 'S', deer: 'heavy', native: true, height: 'small' }), 3).err || ''));
+
 
 // ---- 7. the picker still lists unverified plants for a pick by hand ----
-const f = A.plantFilter(Object.assign({ inStock: true }, item({ deer: 'heavy' }).q)), idx = A.PIDX();
+PLset(STOCK()); const item7 = q => ({ q: Object.assign({ sun: 'P', deer: 'some', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: '', bed: 200 }, q) });
+const f = A.plantFilter(Object.assign({ inStock: true }, item7({ deer: 'heavy' }).q)), idx = A.PIDX();
 check('picker shows untagged plants', idx.rows.filter(f).some(r => r.variety === 'Hosta Untagged'));
-check('"Matches tags only" hides them', !idx.rows.filter(A.plantFilter(Object.assign({ inStock: true, taggedOnly: true }, item({ deer: 'heavy' }).q))).some(r => /Untagged/.test(r.variety)));
-check('picker season choice no longer hides plants', idx.rows.filter(A.plantFilter(Object.assign({ inStock: true }, item({ seasons: ['Sp'] }).q))).some(r => r.variety === 'Boxwood Test'));
-check('picker ranks a season match above a plain match', A.plantFit(item({ seasons: ['Sp'] }).q, idx.byVar['Rhododendron Test'][0]) > A.plantFit(item({ seasons: ['Sp'] }).q, idx.byVar['Boxwood Test'][0]));
+check('"Matches tags only" hides them', !idx.rows.filter(A.plantFilter(Object.assign({ inStock: true, taggedOnly: true }, item7({ deer: 'heavy' }).q))).some(r => /Untagged/.test(r.variety)));
+check('picker season choice no longer hides plants', idx.rows.filter(A.plantFilter(Object.assign({ inStock: true }, item7({ seasons: ['Sp'] }).q))).some(r => r.variety === 'Boxwood Test'));
+check('picker ranks a season match above a plain match', A.plantFit(item7({ seasons: ['Sp'] }).q, idx.byVar['Rhododendron Test'][0]) > A.plantFit(item7({ seasons: ['Sp'] }).q, idx.byVar['Boxwood Test'][0]));
 
 // ---- 8. the planting brief (proposal, Homeworks, crew) ----
 const b0 = A.plantBrief(item({ bed: '' }));
@@ -221,14 +254,15 @@ check('a planting table in the master replaces the built-in rates', near(E3.pric
 
 // ---- 12. levels: how finished the bed is on day one ----
 PLset(STOCK());
+PLset(STOCK2());
 const lvPlan = A.buildPlan(item({ bed: 240 }), 8).plants;
-const nonF = lvPlan.filter(p => p.role !== 'feature'), feat = lvPlan.filter(p => p.role === 'feature');
+const nonF = lvPlan.filter(p => p.role !== 'feature'), featL = lvPlan.filter(p => p.role === 'feature');
 check('every planned plant carries a quantity for each level', lvPlan.every(p => p.qt && ['F', 'S', 'P'].every(t => Number.isInteger(p.qt[t]))), lvPlan.map(p => p.qt));
 check('spacing tightens by level: Foundation fewest, Premier most', nonF.length > 0 && nonF.every(p => p.qt.F <= p.qt.S && p.qt.S <= p.qt.P) && nonF.reduce((a, p) => a + p.qt.F, 0) < nonF.reduce((a, p) => a + p.qt.P, 0), nonF.map(p => p.qt));
-check('feature plants are Premier only', feat.length > 0 && feat.every(p => p.qt.F === 0 && p.qt.S === 0 && p.qt.P > 0), feat.map(p => p.qt));
+check('feature plants are Premier only', featL.length > 0 && featL.every(p => p.qt.F === 0 && p.qt.S === 0 && p.qt.P > 0), featL.map(p => p.qt));
 check('perennials and groundcovers are one size on every level', lvPlan.filter(p => p.role === 'small').every(p => p.pick.F === p.pick.S && p.pick.S === p.pick.P));
+PLset(STOCK());
 check('shrubs step up in size by level', (() => { const p = { variety: 'Rhododendron Test', pick: ctx.api.levelPicks('Rhododendron Test', 'shrub') }; return ['F', 'S', 'P'].map(t => A.plantRow(p, t).pot).join() === '#2,#3,#7'; })());
-check('no level is planned past the stock of its own pot', (() => { for (let s2 = 1; s2 <= 30; s2++) for (const p of A.buildPlan(item({ bed: 400 }), s2).plants) for (const t of ['F', 'S', 'P']) if (p.qt[t] > A.plantRow(p, t).qty) return false; return true; })());
 // the finish and staking are priced from the master's own products and services
 const M4 = Object.assign({}, M, {
   materials: [{ id: 'OC-SOI', name: 'Garden blend', unit: 'yd³', landed: 82.39, markup: 0.3 }, { id: 'MUL-002', name: 'Fine Dark Bark', unit: 'yd³', landed: 63, markup: 0.35 }, { id: 'PAX-001', name: 'Tree stake', unit: 'each', landed: 4.21, markup: 0.25 }, { id: 'PAX-002', name: 'Tree tie', unit: 'each', landed: 1.61, markup: 0.25 }],

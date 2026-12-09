@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09e';
+const APP_VERSION = '2026.12.09f';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -80,6 +80,7 @@ function buildPlants() {
   PIDX.byIdx = i => PIDX.rows[i];
   // two rows of one plant can share a pot and size (the list repeats a plant per nursery location). If the numbered
   // twin has gone, the saved plant falls back to the first row of that pot and size rather than reading as gone.
+  if (typeof linkPalette === 'function') linkPalette(); // a new stock list is matched to the palette again
   PIDX.row = (variety, k) => { const l = PIDX.byVar[variety] || []; return l.find(r => r.k === k) || (/\|\d+$/.test(String(k)) && String(k).split('|').length === 3 ? l.find(r => r.k === String(k).replace(/\|\d+$/, '')) : null) || null; };
   PIDX.pick = plantRow;
 }
@@ -784,7 +785,7 @@ function vPlanting(a, it) {
     <label style="margin-top:10px">Bed area (sq ft: sets the plan${it.lv === 2 ? ' and the soil and mulch finish' : ''})<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
     ${areaSrc && !(+q.bed > 0) ? `<div class="bar" style="margin-top:6px"><button class="s o" data-act="useBed" data-v="${esc(areaSrc.m.area)}">Use ${esc(itemTitle(areaSrc))}: ${esc(areaSrc.m.area)} sq ft</button></div>` : ''}
     <div class="bar"><button data-act="planBuild">${(it.plants || []).length ? 'Rebuild planting plan' : 'Build planting plan'}</button>${(it.plants || []).length && it.planSeed ? '<button class="o" data-act="planShuffle">Try other plants</button>' : ''}<button class="o" data-act="picker">Open plant picker</button></div>
-    <div class="mut sm">The plan uses the bed area, questions and theme. Signature spacing is about one shrub per 25 sq ft and one perennial or groundcover per 7 sq ft; Foundation is planted wider and Premier closer, and Premier adds a feature plant per 120 sq ft. Shrubs and trees step up in size by level; perennials stay one size. All from Green Thumb stock.</div>
+    <div class="mut sm">The plan comes from your plant palette. The theme sets the mix of evergreen backbone, shrubs, perennials, groundcover, grasses and ferns; each plant gets room for its mature spread at Signature, wider on Foundation and closer on Premier, which also adds a feature tree that fits the bed. Tap Keep on the plants the client likes, then Try other plants changes only the rest; Swap changes one.</div>
     <div class="bar" style="margin-top:8px"><button class="s o" data-act="addPlanting">Add planting for another bed</button></div></div>
   ${(PP.pairs || []).length ? `<div class="card"><h2>This or that</h2><div class="mut sm">Show the client both and tap the one they like. It goes straight into the plant schedule; tap it again to take it out.</div>${PP.pairs.map(g => ttGroup(it, g)).join('')}<div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>` : ''}
   <div class="card"><h2>Plant schedule</h2>
@@ -798,7 +799,7 @@ function vPlanting(a, it) {
       const size = pl.manual
         ? `<div class="row"><select data-plmpot="${i}" aria-label="Pot size">${MANUAL_POTS.map(x => `<option ${x === (pl.manual.pot || '#5') ? 'selected' : ''}>${x}</option>`).join('')}</select><input type="number" inputmode="decimal" min="0" step="0.01" data-plmc="${i}" value="${esc(pl.manual.cost || '')}" placeholder="Supplier price each" aria-label="Supplier price each"></div>`
         : `<select data-plpot="${i}">${row && row.gone ? `<option value="${esc(sel)}" selected>${esc(row.pot)}${row.size && row.size !== '-' ? ' ' + esc(row.size) : ''} · ${money(row.price[0] * (1 + M.plant_markup))} · no longer listed</option>` : ''}${opts2.map(r => `<option value="${esc(r.k)}" ${r.k === sel ? 'selected' : ''}>${esc(r.pot)}${r.size && r.size !== '-' ? ' ' + esc(r.size) : ''} · ${money(r.price[0] * (1 + M.plant_markup))} · ${r.qty} in stock</option>`).join('')}</select>`;
-      return `<tr><td>${ppImg(PP.pics[pl.variety], 'pth')}${esc(pl.variety)}<div class="mut sm">${esc(pl.type || '')}${pl.role ? (pl.type ? ' · ' : '') + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : ''} ${tags}</div></td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(qNow)}"></td>
+      return `<tr><td>${ppImg(PP.pics[pl.variety], 'pth')}${esc(pl.variety)}<div class="mut sm">${pl.cn ? esc(pl.cn) + ' · ' + esc(LAYER_NAME[pl.layer] || '') : esc(pl.type || '') + (pl.role ? (pl.type ? ' · ' : '') + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : '')} ${tags}</div>${pl.pe && !pl.tt ? `<div class="bar" style="margin:4px 0 0;gap:6px"><button class="s ${pl.lock ? '' : 'o'}" data-act="plLock" data-i="${i}" aria-pressed="${!!pl.lock}">${pl.lock ? 'Kept ✓' : 'Keep'}</button><button class="s o" data-act="plSwap" data-i="${i}">Swap</button></div>` : ''}</td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(qNow)}"></td>
       <td>${size}${hrs}</td>
       <td><button class="s d" data-act="delPlant" data-i="${i}" aria-label="Remove">×</button></td></tr>`;
     }).join('')}</tbody></table>` : '<div class="mut">No plants yet. Answer the questions, then open the plant picker.</div>'}
@@ -841,63 +842,180 @@ function roleOf(r) {
   return 'shrub';
 }
 function rng(seed) { let x = seed % 2147483647 || 1; return () => (x = x * 16807 % 2147483647) / 2147483647; }
-const ROLE_NAME = { feature: 'feature plants', shrub: 'shrubs', small: 'perennials or groundcovers' };
-function buildPlan(it, seed) {
-  // strict: only plants whose tags have been checked against the answers
-  const q = Object.assign({ inStock: true }, it.q, { strict: true }), bed = +q.bed || 0;
-  if (bed < 10) return { err: 'Enter the bed area first (sq ft).' };
-  const tier = ['F', 'S', 'P'].includes(it.pick) ? it.pick : 'S', seasons = q.seasons || [];
-  const ok = plantFilter(q), byV = {}, taken = new Set((it.plants || []).filter(p => p.tt).map(p => p.variety));
-  PIDX.rows.forEach(r => {
-    if (!ok(r) || taken.has(r.variety)) return; const role = roleOf(r); if (!role) return;
-    const x = byV[r.variety] = byV[r.variety] || { v: r.variety, type: r.type, role, stock: 0, fit: plantFit(q, r), seasons: seasonHit(r, seasons) };
-    x.stock += r.qty;
-  });
-  // a variety can only be planned up to the stock of the pot the estimate's level would use
-  // Large stock (#20 and up, B&B) is never planned automatically: it has no planting rate and needs hours typed in.
-  const capOf = v => { const r = PIDX.row(v, autoPot(v, tier)); return r && r.qty > 0 && E.plantHours(E.potNum(r.pot)) != null ? r.qty : 0; };
-  const rnd = rng(seed || 1);
-  // a bed with a height limit gets no feature plant: nothing tall has been ruled in
-  const need = { feature: bed >= 60 && (q.height || 'any') === 'any' ? Math.max(1, Math.round(bed / 120)) : 0, shrub: Math.max(1, Math.round(bed / 25)), small: Math.max(3, Math.round(bed / 7)) };
-  const kinds = { feature: Math.min(2, need.feature), shrub: Math.min(4, Math.max(1, Math.ceil(need.shrub / 3))), small: Math.min(5, Math.max(1, Math.ceil(need.small / 5))) };
-  const out = [], miss = [], short = [];
-  ['feature', 'shrub', 'small'].forEach(role => {
-    if (!need[role]) return;
-    const pool = Object.values(byV).filter(x => x.role === role).map(x => Object.assign({ cap: capOf(x.v), k: x.fit + Math.min(2, Math.log10(x.stock + 1)) + rnd() * 2 }, x)).filter(x => x.cap > 0).sort((a, b) => b.k - a.k);
-    if (!pool.length) { miss.push(ROLE_NAME[role]); return; }
-    const pick = pool.slice(0, kinds[role]);
-    // each colour season asked for gets a plant where stock allows, without turning over more than half the bed's
-    // varieties: the rest stay as the picks that fit the light best
-    if (role !== 'feature') {
-      let swaps = Math.max(1, Math.floor(pick.length / 2));
-      seasons.forEach(sn => {
-        if (!swaps || pick.some(x => x.seasons.includes(sn))) return;
-        const c = pool.find(x => x.seasons.includes(sn) && !pick.includes(x)); if (!c) return;
-        for (let n = pick.length - 1; n >= 0; n--) {
-          const p = pick[n], sole = p.seasons.some(s2 => !pick.some(y => y !== p && y.seasons.includes(s2)));
-          if (!sole) { pick[n] = c; swaps--; return; }
-        }
-      });
-    }
-    let left = need[role];
-    const share = Math.max(1, Math.round(need[role] / pick.length));
-    const qty = pick.map((x, n) => { const want = n === pick.length - 1 ? left : Math.min(left, share), got = Math.max(0, Math.min(x.cap, want)); left -= got; return got; });
-    // stock ran short on a variety: top up the others, then bring in more varieties (up to twice as many kinds)
-    for (let n = 0; n < pick.length && left > 0; n++) { const add = Math.min(left, pick[n].cap - qty[n]); if (add > 0) { qty[n] += add; left -= add; } }
-    for (const x of pool) { if (left <= 0 || pick.length >= kinds[role] * 2) break; if (pick.includes(x)) continue; const got = Math.min(left, x.cap); pick.push(x); qty.push(got); left -= got; }
-    if (left > 0) short.push(`${left} ${ROLE_NAME[role]}`);
-    pick.forEach((x, n) => {
-      if (!(qty[n] > 0)) return;
-      const picks = levelPicks(x.v, role), qt = {};
-      ['F', 'S', 'P'].forEach(t => {
-        if (role === 'feature') { qt[t] = t === 'P' ? qty[n] : 0; return; }
-        const r = PIDX.row(x.v, picks[t]), stock = r && r.qty > 0 ? r.qty : qty[n];
-        qt[t] = Math.max(1, Math.min(stock, Math.round(qty[n] * LEVEL_DENSITY[t])));
-      });
-      out.push({ variety: x.v, type: x.type, qty: role === 'feature' ? qty[n] : qt.S, qt, role, pick: picks });
+// ---- the plant palette (data/palette.json) ----
+// The company's own list of plants, each with a layer, mature size, bloom, leaf, deer rating, light and themes. The
+// automatic plan is built from the palette; Green Thumb's list supplies stock, pots and prices. A stock plant belongs
+// to the palette entry whose botanical prefix matches it best; plants outside the palette are never planned
+// automatically (the picker still lists them).
+let PAL = null;
+const SOFT_LAYERS = ['colour', 'cover', 'grass', 'fern', 'bulb'];
+const LAYER_NAME = { backbone: 'evergreen backbone', shrub: 'flowering shrub', colour: 'perennial colour', cover: 'groundcover', grass: 'grass or sedge', fern: 'fern', bulb: 'bulb', feature: 'feature tree', hedge: 'hedge', vine: 'vine' };
+const LAYER_PLURAL = { backbone: 'evergreen backbone plants', shrub: 'flowering shrubs', colour: 'perennials', cover: 'groundcovers', grass: 'grasses', fern: 'ferns', bulb: 'bulbs', feature: 'feature trees' };
+const layerRole = l => l === 'feature' ? 'feature' : SOFT_LAYERS.includes(l) ? 'small' : 'shrub';
+function linkPalette() {
+  if (!PIDX || !PAL) return;
+  const E = PAL.entries.map(e => ({ e, pre: e.prefixes.map(p => p.toLowerCase()), inc: e.inc ? new RegExp(e.inc, 'i') : null, exc: e.exc ? new RegExp(e.exc, 'i') : null }));
+  PIDX.palOf = {}; PIDX.palVars = {};
+  Object.keys(PIDX.byVar).forEach(v => {
+    const lv = v.toLowerCase(); let best = null, bs = 0;
+    E.forEach(x => {
+      const len = x.pre.reduce((m, p) => lv.startsWith(p) ? Math.max(m, p.length) : m, 0);
+      if (!len || (x.inc && !x.inc.test(v)) || (x.exc && x.exc.test(v))) return;
+      const sc = len + (x.inc ? 0.5 : 0); if (sc > bs) { bs = sc; best = x.e; }
     });
+    if (best) { PIDX.palOf[v] = best; (PIDX.palVars[best.id] = PIDX.palVars[best.id] || []).push(v); }
   });
-  return { plants: out, miss, short, need };
+}
+// does a palette plant suit the answers given for the bed
+function palOK(e, q) {
+  const R = PAL.rules;
+  if (q.theme && !e.themes.includes(q.theme)) return false;
+  if (!e.sun.includes(q.sun || 'P')) return false;
+  if (q.deer === 'heavy' && e.deer !== 'R') return false;
+  if (q.deer === 'some' && e.deer === 'F') return false;
+  if (q.water === 'low' && e.water !== 'L') return false;
+  if (q.evergreen && e.ev === 'N') return false;
+  if (q.native && !e.themes.includes('native')) return false;
+  if (q.height === 'medium' && e.h[1] > R.h_medium) return false;
+  if (q.height === 'small' && e.h[1] > R.h_small) return false;
+  return true;
+}
+// Build a planting plan for one bed from the palette.
+//   How many: the theme's recipe gives each layer a share of the plants; each plant takes a footprint from its mature
+//             spread (shrubs at full spread, perennials a little closer), and the bed is filled at Signature spacing.
+//   Which:    palette plants that suit the answers, best light match first, with stock at the estimate's level.
+//   Rules:    groups of at least three for perennials, no plant over its share of the bed, colour in enough seasons,
+//             enough evergreen. Feature trees are Premier only and must fit the bed at their mature spread.
+//   opt.keep  plan lines to keep (locked): their layers count as filled and their plants are not chosen again
+//   opt.avoid palette plants to leave out (a swap)
+//   opt.only  { layer, n }: plan just that many plants of one layer (a swap)
+function buildPlan(it, seed, opt) {
+  opt = opt || {};
+  if (!PAL || !PIDX.palVars) return { err: 'The plant palette has not loaded yet. Open the app once with a signal.' };
+  const q = it.q || {}, bed = +q.bed || 0, R = PAL.rules;
+  if (bed < 10 && !opt.only) return { err: 'Enter the bed area first (sq ft).' };
+  const tier = ['F', 'S', 'P'].includes(it.pick) ? it.pick : 'S', asked = q.seasons || [], rnd = rng(seed || 1);
+  const keep = opt.keep || [], avoid = new Set(opt.avoid || []);
+  const taken = new Set((it.plants || []).filter(p => p.tt).map(p => p.variety).concat(keep.map(p => p.variety)));
+  const usedEntry = new Set(keep.map(p => p.pe).filter(Boolean));
+  // a variety can be planned up to the stock of the pot the estimate's level uses; large stock is never planned
+  const capOf = v => { const r = PIDX.row(v, autoPot(v, tier)); return r && r.qty > 0 && E.plantHours(E.potNum(r.pot)) != null ? r.qty : 0; };
+  // a feature tree goes in at the largest pot that still has a planting rate (#5 to #15); smaller pots are not features
+  const featKey = v => { const l = (PIDX.byVar[v] || []).filter(r => r.qty > 0 && r.n >= 5 && E.plantHours(r.n) != null); return l.length ? l[l.length - 1].k : null; };
+  const capFeat = v => { const k = featKey(v); return k ? PIDX.row(v, k).qty : 0; };
+  const mid = e => (e.w[0] + e.w[1]) / 2;
+  const cands = (layer, extra) => PAL.entries.filter(e => e.layer === layer && palOK(e, q) && !avoid.has(e.id) && !usedEntry.has(e.id) && (!extra || extra(e))).map(e => {
+    const vs = (PIDX.palVars[e.id] || []).filter(v => !taken.has(v)).map(v => ({ v, cap: layer === 'feature' ? capFeat(v) : capOf(v), k: (PP.pics[v] ? 1 : 0) + rnd() })).filter(x => x.cap > 0).sort((a, b) => b.k - a.k);
+    if (!vs.length) return null;
+    const stock = vs.reduce((a, x) => a + x.cap, 0), hit = e.seasons.filter(x => asked.includes(x)).length;
+    return { e, vs, stock, k: (e.sun[0] === (q.sun || 'P') ? 1.5 : 0) + hit * 2.5 + Math.min(2, Math.log10(stock + 1)) + rnd() * 2 };
+  }).filter(Boolean).sort((a, b) => b.k - a.k);
+  const out = [], miss = [], short = [];
+  // turn a chosen palette plant into schedule lines, a second variety of the same plant covering a stock shortfall
+  const emit = (c, n, layer) => {
+    let left = n; const role = layerRole(layer);
+    for (const x of c.vs) {
+      if (left <= 0) break;
+      const got = Math.min(left, x.cap), fk = role === 'feature' ? featKey(x.v) : null, picks = fk ? { F: fk, S: fk, P: fk } : levelPicks(x.v, role), qt = {};
+      ['F', 'S', 'P'].forEach(t => {
+        if (role === 'feature') { qt[t] = t === 'P' ? got : 0; return; }
+        const r = PIDX.row(x.v, picks[t]), stock = r && r.qty > 0 ? r.qty : got;
+        qt[t] = Math.max(1, Math.min(stock, Math.round(got * (t === 'F' ? R.density_F : t === 'P' ? R.density_P : 1))));
+      });
+      out.push({ variety: x.v, type: PIDX.byVar[x.v][0].type, qty: role === 'feature' ? got : qt.S, qt, role, layer, pe: c.e.id, cn: c.e.name, pick: picks });
+      left -= got;
+    }
+    return left;
+  };
+  if (opt.only) {
+    const pool = cands(opt.only.layer, opt.only.layer === 'feature' ? e => e.w[1] * e.w[1] <= R.feature_cover * Math.max(bed, 1) : null);
+    if (opt.only.layer === 'feature' && pool.length) { pool.slice(0, opt.only.n).forEach(c => emit(c, 1, 'feature')); return { plants: out, miss, short }; }
+    if (!pool.length) return { plants: [], miss: [LAYER_PLURAL[opt.only.layer] || opt.only.layer], short: [] };
+    const left = emit(pool[0], opt.only.n, opt.only.layer); if (left > 0) short.push(`${left} ${LAYER_PLURAL[opt.only.layer]}`);
+    return { plants: out, miss, short };
+  }
+  // ---- how many plants per layer ----
+  const recipe = Object.assign({}, PAL.recipes[q.theme || ''] || PAL.recipes['']);
+  const pools = {}; PAL.layers.forEach(l => { pools[l] = recipe[l] > 0 ? cands(l) : []; });
+  PAL.layers.forEach(l => { if (recipe[l] > 0 && !pools[l].length) { miss.push(LAYER_PLURAL[l]); recipe[l] = 0; } });
+  const total = PAL.layers.reduce((a, l) => a + recipe[l], 0);
+  if (!total) return { plants: [], miss, short, err: 'No palette plants in stock suit these answers. Loosen the questions or use the picker.' };
+  const share = {}, foot = {}; PAL.layers.forEach(l => {
+    share[l] = recipe[l] / total;
+    const top = pools[l].slice(0, 4), w = top.length ? top.reduce((a, c) => a + mid(c.e), 0) / top.length : 2, sp = w * (SOFT_LAYERS.includes(l) ? R.soft_spacing : R.woody_spacing);
+    foot[l] = Math.max(1, sp * sp);
+  });
+  const plan = sh => {
+    const N = bed / PAL.layers.reduce((a, l) => a + sh[l] * foot[l], 0), count = {};
+    PAL.layers.forEach(l => { count[l] = sh[l] > 0 ? Math.max(SOFT_LAYERS.includes(l) ? R.group_min : 1, Math.round(N * sh[l])) : 0; });
+    return { N: PAL.layers.reduce((a, l) => a + count[l], 0), count };
+  };
+  let P1 = plan(share);
+  // enough evergreen: if the layers that can be evergreen would not reach the minimum, move share from perennial
+  // colour to the evergreen backbone once
+  const evOf = (count, picked) => { let ev = 0, all = 0; PAL.layers.forEach(l => (picked[l] || []).forEach(p => { all += p.n; if (p.c.e.ev !== 'N') ev += p.n; })); return all ? ev / all : 1; };
+  const choose = count => {
+    const maxPer = Math.max(R.group_min, Math.floor(PAL.layers.reduce((a, l) => a + count[l], 0) * R.max_share)), picked = {};
+    PAL.layers.forEach(l => {
+      const n = Math.max(0, count[l] - keep.filter(p => p.layer === l).reduce((a, p) => a + plQty(p, 'S'), 0)); picked[l] = [];
+      if (!n || !pools[l].length) return;
+      const soft = SOFT_LAYERS.includes(l);
+      let kinds = soft ? Math.max(1, Math.min(4, Math.floor(n / R.group_min))) : Math.max(1, Math.min(4, Math.ceil(n / 3)));
+      kinds = Math.min(pools[l].length, Math.max(kinds, Math.ceil(n / maxPer)));
+      const each = Math.floor(n / kinds); let extra = n - each * kinds;
+      pools[l].slice(0, kinds).forEach(c => { picked[l].push({ c, n: each + (extra-- > 0 ? 1 : 0) }); });
+    });
+    return picked;
+  };
+  let picked = choose(P1.count);
+  if (evOf(P1.count, picked) < R.evergreen_min && share.backbone > 0 && share.colour > 0 && pools.backbone.length) {
+    const move = Math.min(share.colour * 0.5, R.evergreen_min - evOf(P1.count, picked) + 0.05), sh2 = Object.assign({}, share, { backbone: share.backbone + move, colour: share.colour - move });
+    P1 = plan(sh2); picked = choose(P1.count);
+  }
+  // prefer an evergreen plant where a layer has one unused and the bed is still short of evergreen
+  const sole = (p, need) => p.c.e.seasons.some(s2 => need.includes(s2) && !PAL.layers.some(l => picked[l].some(y => y !== p && y.c.e.seasons.includes(s2))));
+  const needSeasons = () => { const have = ['Sp', 'Su', 'Au', 'Wi'].filter(sn => PAL.layers.some(l => picked[l].some(p => p.c.e.seasons.includes(sn)))); return { have, target: asked.length ? asked : null }; };
+  // colour in the seasons asked for, or in enough seasons when none was asked
+  const wantSeason = () => { const { have } = needSeasons(); const missing = (asked.length ? asked : ['Sp', 'Su', 'Au', 'Wi']).filter(sn => !have.includes(sn)); return asked.length ? missing : (have.length >= R.seasons_min ? [] : missing); };
+  for (let guard = 0; guard < 6; guard++) {
+    const want = wantSeason(); if (!want.length) break; let done = false;
+    for (const sn of want) {
+      for (const l of ['colour', 'shrub', 'cover', 'bulb', 'grass', 'backbone', 'fern']) {
+        if (!picked[l] || !picked[l].length) continue;
+        const c = pools[l].find(x => x.e.seasons.includes(sn) && !picked[l].some(p => p.c === x)); if (!c) continue;
+        const covered = ['Sp', 'Su', 'Au', 'Wi'].filter(s2 => PAL.layers.some(l2 => picked[l2].some(p => p.c.e.seasons.includes(s2))));
+        for (let n = picked[l].length - 1; n >= 0; n--) if (!sole(picked[l][n], covered)) { picked[l][n] = { c, n: picked[l][n].n }; done = true; break; }
+        if (done) break;
+      }
+      if (done) break;
+    }
+    if (!done) break;
+  }
+  for (let guard = 0; guard < 8 && evOf(P1.count, picked) < R.evergreen_min; guard++) {
+    let done = false; const covered = ['Sp', 'Su', 'Au', 'Wi'].filter(s2 => PAL.layers.some(l2 => picked[l2].some(p => p.c.e.seasons.includes(s2))));
+    for (const l of ['grass', 'cover', 'colour', 'shrub', 'fern']) {
+      const c = pools[l].find(x => x.e.ev !== 'N' && !picked[l].some(p => p.c === x)); if (!c) continue;
+      for (let n = picked[l].length - 1; n >= 0; n--) { const p = picked[l][n]; if (p.c.e.ev === 'N' && !sole(p, covered)) { picked[l][n] = { c, n: p.n }; done = true; break; } }
+      if (done) break;
+    }
+    if (!done) break;
+  }
+  PAL.layers.forEach(l => picked[l].forEach(p => { const left = emit(p.c, p.n, l); if (left > 0) short.push(`${left} ${LAYER_PLURAL[l]}`); }));
+  // ---- feature trees: Premier only, one per so many square feet, and only trees that fit the bed when grown ----
+  const haveFeat = keep.filter(p => p.layer === 'feature').reduce((a, p) => a + plQty(p, 'P'), 0);
+  const nFeat = (q.height || 'any') === 'any' && bed >= R.feature_area ? Math.min(3, Math.max(1, Math.round(bed / R.feature_area))) - haveFeat : 0;
+  if (nFeat > 0) {
+    // trees are added one at a time while their mature spreads together still fit the share of the bed allowed
+    const keptE = keep.filter(p => p.layer === 'feature').map(p => PAL.entries.find(e => e.id === p.pe)).filter(Boolean);
+    let room = R.feature_cover * bed - keptE.reduce((a, e) => a + e.w[1] * e.w[1], 0), n = 0;
+    const fp = cands('feature', e => e.w[1] * e.w[1] <= room);
+    if (!fp.length) miss.push('feature trees that fit this bed');
+    for (const c of fp) { if (n >= nFeat) break; const a = c.e.w[1] * c.e.w[1]; if (a > room) continue; emit(c, 1, 'feature'); room -= a; n++; }
+  }
+  const all = keep.concat(out), tot = all.reduce((a, p) => a + plQty(p, 'S'), 0);
+  const ev = tot ? all.reduce((a, p) => a + ((PAL.entries.find(e => e.id === p.pe) || {}).ev !== 'N' && p.pe ? plQty(p, 'S') : 0), 0) / tot : 0;
+  const seas = ['Sp', 'Su', 'Au', 'Wi'].filter(sn => all.some(p => plQty(p, 'S') > 0 && ((PAL.entries.find(e => e.id === p.pe) || {}).seasons || []).includes(sn)));
+  return { plants: out, miss, short, evergreen: ev, seasons: seas };
 }
 
 // ---------- add-work sheet ----------
@@ -1830,6 +1948,15 @@ document.addEventListener('click', async e => {
     case 'cuSave': { const nm = ($('#cuName').value || '').trim(); const c = parseFloat($('#cuC').value); if (!nm || !(c >= 0)) { toast('Name and cost are needed'); return; } (it.extra = it.extra || []).push({ t: 'custom', tier: E.itemTiers(it).length > 1 ? tierTab : 'all', name: nm, q: parseFloat($('#cuQ').value) || 1, unit: $('#cuU').value || 'each', cost: c, markup: (parseFloat($('#cuM').value) || 0) / 100 }); sheet = null; save(); render(); break; }
     case 'delExtra': it.extra.splice(+d.i, 1); save(); rerenderKeepScroll(); break;
     // planting
+    case 'plLock': { const pl = it.plants[+d.i]; if (pl) { pl.lock = !pl.lock; save(); rerenderKeepScroll(); } break; }
+    case 'plSwap': {
+      // one plant out, another palette plant of the same layer in, same count; nothing else moves
+      const i = +d.i, pl = it.plants[i]; if (!pl || !pl.pe) break;
+      it.planSeed = (it.planSeed || 1) + 104729;
+      const r = buildPlan(it, it.planSeed, { keep: it.plants.filter((p, n) => n !== i && p.pe && !p.tt), avoid: [pl.pe], only: { layer: pl.layer, n: pl.role === 'feature' ? plQty(pl, 'P') : plQty(pl, 'S') } });
+      if (r.err || !r.plants.length) { toast(r.err || `No other ${LAYER_NAME[pl.layer]} in the palette suits this bed and is in stock.`); break; }
+      it.plants.splice(i, 1, ...r.plants); fixPlants(job); save(); rerenderKeepScroll(); toast(`${pl.cn} swapped for ${r.plants[0].cn}`); break;
+    }
     case 'useBed': it.q.bed = d.v; save(); rerenderKeepScroll(); break;
     case 'pq': it.q[d.k] = d.v; (it.qset = it.qset || {})[d.k] = true; save(); rerenderKeepScroll(); break;
     case 'pseason': { const l = it.q.seasons; const i = l.indexOf(d.v); i < 0 ? l.push(d.v) : l.splice(i, 1); save(); rerenderKeepScroll(); break; }
@@ -1857,17 +1984,19 @@ document.addEventListener('click', async e => {
     case 'pkAdd': {
       const v = d.v, inp = document.querySelector(`[data-pkq="${CSS.escape(v)}"]`), qty = Math.max(1, parseInt(inp && inp.value) || 1);
       const r0 = (PIDX.byVar[v] || [])[0];
-      it.plants.push(Object.assign({ variety: v, type: r0 ? r0.type : '', qty, pick: it.lv === 2 && r0 ? levelPicks(v, roleOf(r0)) : picksFor(v) }, r0 && !r0.sun ? { unv: true } : {}));
+      it.plants.push(Object.assign({ variety: v, type: r0 ? r0.type : '', qty, pick: it.lv === 2 && r0 ? levelPicks(v, PIDX.palOf && PIDX.palOf[v] ? layerRole(PIDX.palOf[v].layer) : roleOf(r0)) : picksFor(v) }, PIDX.palOf && PIDX.palOf[v] ? { cn: PIDX.palOf[v].name, layer: PIDX.palOf[v].layer } : {}, r0 && !r0.sun ? { unv: true } : {}));
       fixPlants(job); save(); const y = $('#sheet .in').scrollTop; renderSheet(); $('#sheet .in').scrollTop = y; toast(`Added ${qty} × ${v}`); break;
     }
     case 'planBuild': case 'planShuffle': {
       if (a === 'planBuild' && (it.plants || []).length && !window.confirm('Replace the current plant schedule with a new plan?')) return;
       it.planSeed = a === 'planShuffle' ? (it.planSeed || 1) + 7919 : (it.planSeed || Date.now() % 100000);
-      const r = buildPlan(it, it.planSeed);
+      // the client's this-or-that picks and every plant marked Keep stay; the rest of the bed is planned around them
+      const kept = (it.plants || []).filter(p => p.tt || p.lock);
+      const r = buildPlan(it, it.planSeed, { keep: kept.filter(p => p.lock && !p.tt) });
       if (r.err) { toast(r.err); return; }
       it.lv = 2; // a built plan carries a quantity per level
-      it.plants = (it.plants || []).filter(p => p.tt).concat(r.plants); fixPlants(job); save(); rerenderKeepScroll();
-      toast(`${r.plants.reduce((x, p) => x + plQty(p, 'S'), 0)} plants planned at Signature spacing${r.miss.length ? '. No checked plants in stock for: ' + r.miss.join(', ') : ''}${r.short.length ? '. Stock ran short by ' + r.short.join(', ') : ''}`); break;
+      it.plants = kept.concat(r.plants); fixPlants(job); save(); rerenderKeepScroll();
+      toast(`${it.plants.reduce((x, p) => x + plQty(p, 'S'), 0)} plants at Signature spacing, ${Math.round((r.evergreen || 0) * 100)}% evergreen, colour in ${(r.seasons || []).map(x => SEASON_NAME[x]).join(', ') || 'no season'}${r.miss.length ? '. Nothing in the palette suits this bed for: ' + r.miss.join(', ') : ''}${r.short.length ? '. Stock ran short by ' + r.short.join(', ') : ''}`); break;
     }
     case 'delPlant': it.plants.splice(+d.i, 1); save(); rerenderKeepScroll(); break;
     // present
@@ -2114,6 +2243,7 @@ function dataIssueBar() {
 async function afterData() {
   try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
   try { PP = Object.assign({ pics: {}, themes: {}, pairs: [] }, await fetch('data/plantpics.json').then(r => r.json())); } catch (e) { PP = { pics: {}, themes: {}, pairs: [] }; }
+  try { PAL = await fetch('data/palette.json').then(r => r.json()); linkPalette(); } catch (e) { PAL = null; }
   // offline: fetch every example photo once so they show without signal (the service worker stores them)
   try { if (navigator.onLine) [...new Set(Object.values(LB.examples || {}).flat().map(x => x.img).filter(Boolean))].forEach(u => fetch(u).catch(() => { })); } catch (e) { }
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
@@ -2150,5 +2280,5 @@ window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e
   { const m = ls.get('oce-hwmsg', ''); if (m) { ls.set('oce-hwmsg', ''); setTimeout(() => toast(m), 400); } }
 })();
 // test hook for the automated stress tests only (never on in normal use)
-if (location.hash === '#selftest') window.__oc = { get job() { return job; }, set job(j) { job = j; }, get jobs() { return jobs; }, E: () => E, M: () => M, PIDX: () => PIDX, TOT, buildPayload, render, save: () => save(), needFields, blockCount, uid, flush: () => flushSave(), blankJob, newItem, addItem, buildPlan, jobFile, crewSheet, plantRow, fixPlants, OCQ: () => OCQ, setView: v => { view = v; render(); }, open: (aid, iid) => { areaId = aid; itemId = iid; tierTab = null; view = iid ? "item" : "area"; render(); } };
+if (location.hash === '#selftest') window.__oc = { get job() { return job; }, set job(j) { job = j; }, get jobs() { return jobs; }, E: () => E, M: () => M, PIDX: () => PIDX, TOT, buildPayload, render, save: () => save(), needFields, blockCount, uid, flush: () => flushSave(), blankJob, newItem, addItem, buildPlan, jobFile, crewSheet, plantRow, fixPlants, PAL: () => PAL, OCQ: () => OCQ, setView: v => { view = v; render(); }, open: (aid, iid) => { areaId = aid; itemId = iid; tierTab = null; view = iid ? "item" : "area"; render(); } };
 })();
