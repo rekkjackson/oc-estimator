@@ -329,7 +329,8 @@ def functions(p):
     for t in ['F', 'S', 'P']:
         T(f'[data-act=tier][data-t={t}]'); lv.append(price(pg))
     T('[data-act=tier][data-t=S]')
-    check('a planned bed prices as a ladder: Foundation, Signature, Premier', lv[0] < lv[1] < lv[2], lv)
+    amt = [float(''.join(c for c in x if c.isdigit() or c == '.') or 0) for x in lv]
+    check('a planned bed prices as a ladder: Foundation, Signature, Premier', amt[0] < amt[1] < amt[2], lv)
     check('Signature and Premier price the soil and mulch finish', 'soil, mulch' in pg.locator('.pricebar').first.inner_text())
     T('[data-act=picker]'); pg.wait_for_timeout(500)
     check('plant picker lists plants', pg.locator('[data-act=pkAdd]').count() > 0)
