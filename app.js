@@ -785,7 +785,7 @@ function vPlanting(a, it) {
     <label style="margin-top:10px">Bed area (sq ft: sets the plan${it.lv === 2 ? ' and the soil and mulch finish' : ''})<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
     ${areaSrc && !(+q.bed > 0) ? `<div class="bar" style="margin-top:6px"><button class="s o" data-act="useBed" data-v="${esc(areaSrc.m.area)}">Use ${esc(itemTitle(areaSrc))}: ${esc(areaSrc.m.area)} sq ft</button></div>` : ''}
     <div class="bar"><button data-act="planBuild">${(it.plants || []).length ? 'Rebuild planting plan' : 'Build planting plan'}</button>${(it.plants || []).length && it.planSeed ? '<button class="o" data-act="planShuffle">Try other plants</button>' : ''}<button class="o" data-act="picker">Open plant picker</button></div>
-    <div class="mut sm">The plan comes from your plant palette. The theme sets the mix of evergreen backbone, shrubs, perennials, groundcover, grasses and ferns; each plant gets room for its mature spread at Signature, wider on Foundation and closer on Premier, which also adds a feature tree that fits the bed. Tap Keep on the plants the client likes, then Try other plants changes only the rest; Swap changes one.</div>
+    <div class="mut sm">The plan comes from your plant palette. The theme sets the mix of evergreen backbone, shrubs, perennials, groundcover, grasses and ferns; plants are spaced from their mature spread, a little closer so the bed fills in sooner; Foundation is wider and Premier closer, which also adds a feature tree that fits the bed. Tap Keep on the plants the client likes, then Try other plants changes only the rest; Swap changes one.</div>
     <div class="bar" style="margin-top:8px"><button class="s o" data-act="addPlanting">Add planting for another bed</button></div></div>
   ${(PP.pairs || []).length ? `<div class="card"><h2>This or that</h2><div class="mut sm">Show the client both and tap the one they like. It goes straight into the plant schedule; tap it again to take it out.</div>${PP.pairs.map(g => ttGroup(it, g)).join('')}<div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>` : ''}
   <div class="card"><h2>Plant schedule</h2>
@@ -882,7 +882,7 @@ function palOK(e, q) {
 }
 // Build a planting plan for one bed from the palette.
 //   How many: the theme's recipe gives each layer a share of the plants; each plant takes a footprint from its mature
-//             spread (shrubs at full spread, perennials a little closer), and the bed is filled at Signature spacing.
+//             spread (shrubs at 80% of it, perennials at 60%: the palette's spacing rules), and the bed is filled at Signature spacing.
 //   Which:    palette plants that suit the answers, best light match first, with stock at the estimate's level.
 //   Rules:    groups of at least three for perennials, no plant over its share of the bed, colour in enough seasons,
 //             enough evergreen. Feature trees are Premier only and must fit the bed at their mature spread.
