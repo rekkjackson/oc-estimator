@@ -3,7 +3,7 @@
 name: checks
 on:
   push:
-    branches: [main]
+    branches: [main, 'planting-*']  # planting rework branches are checked before they are merged
   workflow_dispatch:
 permissions:
   contents: read
