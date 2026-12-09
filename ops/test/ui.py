@@ -79,6 +79,7 @@ def services(p):
     pg.click('[data-act=closeSheet]')
     pg.wait_for_timeout(200)
     check('add-work list', len(keys) >= 60, f'{len(keys)} entries')
+    check('shrub and perennial planting is offered through the plant picker only, not by count', 'planting' in keys and '474944' not in keys)
     for k in keys:
         n0 = len(errs)
         add_work(pg, k)

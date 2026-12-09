@@ -107,6 +107,11 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
 { const bedOf = () => ({ kind: 'planting', lv: 2, q: { bed: 200 }, m: {}, plants: [Object.assign(plant('#1', 28), { qt: { F: 22, S: 28, P: 35 } }), Object.assign(plant('#3', 8), { qt: { F: 6, S: 8, P: 10 } }), Object.assign(plant('#10', 2), { qt: { F: 0, S: 0, P: 2 } })] });
   const lv = ['F', 'S', 'P'].map(t => E.priceItem(bedOf(), t, { level: 1, hourly: 'flat', f: {} }, PLANTS).sell); n++;
   if (!(lv[0] < lv[1] && lv[1] < lv[2])) bad.push('PLANTING LEVELS OUT OF ORDER: ' + lv.map(x => Math.round(x)).join(' → ')); }
+// plants reach the job one way or the other: a pickup trip under 15 plants, nursery delivery from 15
+{ const few = plantTotal([plant('#1', 14)]).extras, many = plantTotal([plant('#1', 15)]).extras, none = plantTotal([]).extras; n++;
+  if (Math.abs(few - 1.5 * M.rates.Standard) > 0.01) bad.push('NURSERY PICKUP for 14 plants is not 1.5 hours at the Standard rate');
+  if (!(many > 0) || Math.abs(many - few) < 0.01) bad.push('NURSERY DELIVERY missing at 15 plants');
+  if (none !== 0) bad.push('NURSERY CHARGE on a planting item with no plants'); }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }

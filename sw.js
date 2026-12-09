@@ -1,5 +1,5 @@
 /* Offline cache. Bump VERSION on every release. */
-const VERSION = 'oce-2026.12.09-85';
+const VERSION = 'oce-2026.12.09-86';
 const CORE = ['./', 'index.html', 'app.css', 'engine.js', 'questions.js', 'choices.js', 'atlas.js', 'hw.js', 'app.js', 'data/lookbook.json', 'data/plantpics.json', 'plants/choisya.jpg', 'plants/excelsa.jpg', 'plants/feathergrass.jpg', 'plants/fountaingrass.jpg', 'plants/heath.jpg', 'plants/jmaple.jpg', 'plants/laurel.jpg', 'plants/lavender.jpg', 'plants/leyland.jpg', 'plants/magnolia.jpg', 'plants/rhodo.jpg', 'plants/salal.jpg', 'plants/salvia.jpg', 'plants/swordfern.jpg', 'plants/yew.jpg', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-white.png', 'icons/logo-full.png', 'icons/contours.svg', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-semi-condensed-latin-600-normal.woff2', 'fonts/barlow-semi-condensed-latin-700-normal.woff2', 'data/master.enc', 'data/plants.enc'];
 self.addEventListener('install', e => {
   e.waitUntil((async () => {

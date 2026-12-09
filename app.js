@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09d';
+const APP_VERSION = '2026.12.09e';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -905,11 +905,13 @@ function addSheet() {
   const q = (sheet.q || '').toLowerCase();
   const fam = M.families.filter(f => !q || f.name.toLowerCase().includes(q));
   const famSvc = new Set(M.families.flatMap(f => Object.values(f.tiers).flat()));
-  const svcs = M.services.filter(s => (!q || s.name.toLowerCase().includes(q) || String(s.id).includes(q)) && (q || !famSvc.has(s.id)));
+  // Shrub and perennial planting is not offered by count: without a pot size it cannot be priced. It goes through
+  // Planting (the plant picker), which also takes a plant that is not on the stock list.
+  const svcs = M.services.filter(s => s.id !== 474944 && (!q || s.name.toLowerCase().includes(q) || String(s.id).includes(q)) && (q || !famSvc.has(s.id)));
   return `<div class="in"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Add work to ${esc(area().name)}</h2><button class="s o" data-act="closeSheet">Close</button></div>
   <label style="margin-top:10px">Search<input id="addSearch" value="${esc(sheet.q || '')}" placeholder="patio, mulch, hedge, irrigation…"></label>
   <div id="addList">${fam.length ? `<h3>With Foundation / Signature / Premier options</h3>${fam.map(f => `<div class="it"><div class="n"><b>${esc(f.name)}</b><div class="mut sm">${Object.keys(f.tiers).map(t => TN[t]).join(' · ')}</div></div><button class="s" data-act="addKey" data-k="f:${f.id}">Add</button></div>`).join('')}` : ''}
-  ${!q || 'planting plants shrubs perennials'.includes(q) ? `<div class="it"><div class="n"><b>Planting</b><div class="mut sm">Questionnaire and Green Thumb plant picker, three size options</div></div><button class="s" data-act="addKey" data-k="planting">Add</button></div>` : ''}
+  ${!q || 'planting plants shrubs perennials'.includes(q) ? `<div class="it"><div class="n"><b>Planting</b><div class="mut sm">Questions, plan builder and Green Thumb plant picker. Priced by pot size, three levels</div></div><button class="s" data-act="addKey" data-k="planting">Add</button></div>` : ''}
   <h3>Single services</h3>${svcs.map(s => `<div class="it"><div class="n"><b>${esc(s.name)}</b><div class="mut sm">${s.kind === 'assess' ? 'Assessment $45' : s.kind === 'unit' ? 'Priced by ' + esc(s.unit) : 'Built from tasks'} · ${s.id}</div></div><button class="s" data-act="addKey" data-k="${s.id}">Add</button></div>`).join('')}</div></div>`;
 }
 function extraSheet() {
@@ -1507,6 +1509,7 @@ async function mkSave() {
 const ORGANIC = ['mulch', 'soil'], AGG = ['aggregate', 'stone', 'bedding', 'drainstone'], HARD = ['pavers', 'slabUnits', 'wall', 'edgingBlock', 'border', 'wallCaps'];
 function mPrice(id) { const m = E.MAT[id]; return m && m.landed != null ? m.landed * (1 + (m.markup || 0)) : 0; }
 function logistics(j, force) {
+  const NURSERY_PICKUP_H = 1.5; // person-hours to collect a plant order too small for nursery delivery (set by Dave, 2026-12-09)
   const zone = zoneFor(j), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0, machH = 0, ownRent = false;
   j.areas.forEach(a => {
     const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null };
@@ -1533,6 +1536,8 @@ function logistics(j, force) {
   truck('org', 'Soil and mulch', vol.org); truck('agg', 'Gravel and sand', vol.agg);
   if (hard) out.push({ key: 'pal', id: 'DEL-011', label: 'Pallet / hardscape delivery', q: 1, unit: 'delivery', why: 'pavers, slabs or block ordered' });
   if (plants >= 15) out.push({ key: 'nur', id: 'DEL-010', label: 'Nursery delivery', q: 1, unit: 'delivery', why: `${plants} plants` });
+  // under 15 plants the nursery does not deliver: the crew collects them, 1.5 person-hours at the Standard rate
+  else if (plants > 0) out.push({ key: 'nurp', id: 'NURSERY-PICKUP', label: 'Nursery pickup', q: 1, unit: 'trip', why: `${plants} plants, under the 15 the nursery delivers: ${num(NURSERY_PICKUP_H, 1)} person-hours`, price: NURSERY_PICKUP_H * M.rates.Standard, hrs: NURSERY_PICKUP_H });
   if (soilOut >= 0.5) out.push({ key: 'soil', id: 'DSP-002', label: 'Dump fee: soil, fill and sod', q: Math.ceil(soilOut * 1.25 * 2) / 2, unit: 'yd³', why: `${num(soilOut, 1)} yd³ dug out, +25% swell` });
   if (debris >= 0.25) out.push({ key: 'conc', id: 'DSP-003', label: 'Dump fee: concrete and paver debris', q: Math.ceil(debris * 2) / 2, unit: 'yd³', why: 'lifted paving' });
   out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? 'shrub and tree removal' : 'enter loads if hauling', manual: !green });
