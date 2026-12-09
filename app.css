@@ -297,3 +297,4 @@ body.client #nav, body.client .hRight { display: none !important; }
 img.pth{width:44px;height:44px;object-fit:cover;border-radius:8px;flex:none;float:left;margin-right:10px}
 .it>img.pth{float:none;margin:0}
 .pstrip{display:flex;gap:8px;overflow-x:auto;margin:10px 0 4px}.pstrip figure{margin:0;flex:0 0 116px}.pstrip img{width:116px;height:150px;object-fit:cover;border-radius:10px}.pstrip figcaption{font-size:12px;line-height:1.25;margin-top:4px}
+.pbrief{margin:8px 0 4px;font-size:15px;line-height:1.45}.pbrief b{font-weight:600}

@@ -284,15 +284,21 @@
       const o = { sid: 474944, name: 'Planting', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], plants: [], parts: [] };
       const small = [], large = [];
       (item.plants || []).forEach(pl => {
+        // plants are saved by name and pot; P.pick finds the live stock row, the last known one if the pot has left
+        // the list, or the hand-entered price of a plant Green Thumb does not list
         const rowIdx = (pl.pick || {})[tier];
-        const row = rowIdx != null ? P.byIdx(rowIdx) : null;
+        const row = P.pick ? P.pick(pl, tier) : (rowIdx != null ? P.byIdx(rowIdx) : null);
         if (!row) { o.flags.push(pl.variety + ': no ' + TIER_NAME[tier] + ' size'); return; }
         const qty = +pl.qty || 0; if (!qty) return;
+        if (row.unpriced) { o.flags.push(pl.variety + ': no price yet. Enter the supplier price on the plant schedule'); return; }
         const unit = plantUnit(row, qty);
         const cost = unit * qty, sell = cost * (1 + M.plant_markup);
         const n = potNum(row.pot);
-        const line = { id: 'GTN', name: row.variety, unit: 'each', q: qty, ord: qty, pot: row.pot, size: row.size, cost, sell, stock: row.qty };
-        if (qty > row.qty) o.flags.push(row.variety + ' ' + row.pot + ': only ' + row.qty + ' in stock');
+        const line = { id: 'GTN', name: row.variety, unit: 'each', q: qty, ord: qty, pot: row.pot, size: row.size, cost, sell, stock: row.qty, orderIn: !!(row.manual || row.gone || !(row.qty > 0)) };
+        if (row.manual) o.flags.push(row.variety + ' ' + row.pot + ': not on the stock list. Order in and confirm the price');
+        else if (row.gone) o.flags.push(row.variety + ' ' + row.pot + ': no longer on the stock list. Priced at the last known price');
+        else if (!(row.qty > 0)) o.flags.push(row.variety + ' ' + row.pot + ': out of stock. Order in');
+        else if (qty > row.qty) o.flags.push(row.variety + ' ' + row.pot + ': only ' + row.qty + ' in stock');
         if (n > 15) o.flags.push(row.variety + ' ' + row.pot + ': large stock, handling by assessment');
         o.mats.push(line);
         (n <= 7 ? small : large).push({ n: qty, pot: row.pot });

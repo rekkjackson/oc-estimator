@@ -25,6 +25,17 @@ function total(base, m, f, tier, qa) {
   return { work: +t.sub.toFixed(2), extras: +lg.toFixed(2), hours: +t.ph.toFixed(2), flags: t.flags };
 }
 const sv = id => ({ kind: 'svc', svc: id }), fam = id => ({ kind: 'family', fam: id });
+// Planting is priced here on a fixed made-up plant list, so these jobs move only when the planting rates or the
+// plant markup move, never with Green Thumb's stock or prices. Each test plant carries its own stock row.
+const PLANTS = { pick: pl => pl.row };
+const COST = { '#1': 9, '#2': 16, '#3': 24, '#5': 38, '#7': 60, '#10': 110, '#15': 190 };
+const plant = (pot, qty) => ({ variety: 'Reference plant ' + pot, qty, row: { variety: 'Reference plant ' + pot, pot, size: '-', price: [COST[pot], COST[pot], COST[pot], COST[pot]], qty: 99999 } });
+function plantTotal(plants, f) {
+  const j = { areas: [{ id: 'a', f: f || {}, items: [{ id: 'i', kind: 'planting', pick: 'S', plants, m: {} }] }], prop: { city: 'parksville' }, settings: { level: 1, crew: 2, minOn: true, hourly: 'flat' }, logi: {} };
+  ctx.PIDX = PLANTS;
+  const t = E.jobTotals(j, PLANTS, null, null, null), lg = ctx.logistics(j, null).reduce((a, x) => a + x.sell, 0);
+  return { work: +t.sub.toFixed(2), extras: +lg.toFixed(2), hours: +t.ph.toFixed(2), flags: t.flags };
+}
 
 if (process.argv.includes('--scenarios')) {
   // reference jobs: every family on every level at two sizes, every single service at one size, plus the site answers that move prices
@@ -38,6 +49,13 @@ if (process.argv.includes('--scenarios')) {
   out['lights easy 100 ft'] = total(sv(474987), { len: 100 }, {}, null, { 'lights.diff': 'easy' });
   out['lights hard 100 ft'] = total(sv(474987), { len: 100 }, {}, null, { 'lights.diff': 'hard' });
   out['overgrowth heavy 3000'] = total(sv(474981), { area: 3000 }, {}, null, { 'overgrowth.density': 'heavy' });
+  out['planting 12 mixed small pots'] = plantTotal([plant('#1', 6), plant('#2', 4), plant('#3', 2)]);
+  out['planting 30 perennials #1'] = plantTotal([plant('#1', 30)]);
+  out['planting 10 shrubs #5'] = plantTotal([plant('#5', 10)]);
+  out['planting 20 shrubs #7'] = plantTotal([plant('#7', 20)]);
+  out['planting 3 trees #15'] = plantTotal([plant('#15', 3)]);
+  out['planting 12 small pots and one #10 tree'] = plantTotal([plant('#1', 8), plant('#3', 4), plant('#10', 1)]);
+  out['planting 20 mixed, restricted access'] = plantTotal([plant('#1', 12), plant('#5', 8)], { access: 'restricted' });
   for (const k in out) { out[k] = [out[k].work, out[k].extras, out[k].hours]; }
   process.stdout.write(JSON.stringify(out));
   process.exit(0);
@@ -65,6 +83,24 @@ for (const f of M.families) for (const z of sizes) {
   const v = E.itemTiers(it).map(t => P(it, t)).filter(r => !r.assess).map(r => Math.round(r.sell)); n++;
   for (let i = 1; i < v.length; i++) if (v[i] <= v[i - 1]) bad.push(`LEVEL ORDER ${f.id} at size ${z[0]}: ${v.join(' / ')}`);
 }
+// planting: more plants never cost less (fails the run). Two known gaps are reported without failing it until the
+// planting labour is priced by pot size: a bigger pot that sells for no more labour, and labour under $60 an hour.
+const warn = [], PP = (plants) => E.priceItem({ kind: 'planting', pick: 'S', plants, m: {} }, 'S', { level: 1, hourly: 'flat', f: {} }, PLANTS);
+for (const pot of Object.keys(COST)) {
+  let prev = -1; const seq = [];
+  for (const q of [1, 3, 6, 12, 30, 80]) {
+    const r = PP([plant(pot, q)]); n++; seq.push(Math.round(r.sell));
+    if (!isFinite(r.sell) || r.sell <= 0) bad.push(`BAD NUMBER planting ${pot} × ${q}`);
+    if (r.sell < prev - 0.01) bad.push(`SHRINKS planting ${pot}: ${seq.join(' → ')}`);
+    prev = r.sell;
+    if (r.ph > 0 && r.lab / r.ph < 60) warn.push(`PLANTING UNDER $60/h: ${q} × ${pot} sells its labour at $${(r.lab / r.ph).toFixed(0)}/h`);
+  }
+}
+for (const q of [6, 30]) {
+  const labs = Object.keys(COST).map(pot => [pot, PP([plant(pot, q)]).lab]);
+  for (let i = 1; i < labs.length; i++) if (labs[i][1] <= labs[i - 1][1] + 0.01) warn.push(`PLANTING LABOUR FLAT: ${q} × ${labs[i][0]} sells for the same labour as ${q} × ${labs[i - 1][0]}`);
+}
+[...new Set(warn)].forEach(x => console.error('note: ' + x));
 [...new Set(bad)].forEach(x => console.error(x));
-console.log(JSON.stringify({ checked: n, problems: new Set(bad).size }));
+console.log(JSON.stringify({ checked: n, problems: new Set(bad).size, planting_notes: new Set(warn).size }));
 process.exit(bad.length ? 1 : 0);

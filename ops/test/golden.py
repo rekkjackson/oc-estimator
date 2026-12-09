@@ -35,18 +35,24 @@ def main():
     if not FILE.exists():
         print('no reference prices yet: run  bash ops/test/run.sh --accept')
         return 1
-    old, quiet, diffs = load(), bool(os.environ.get('CI')), []
+    old, quiet, diffs, fresh = load(), bool(os.environ.get('CI')), [], []
     for k in sorted(set(old) | set(now)):
         a, b = old.get(k), now.get(k)
-        if a is None or b is None:
-            diffs.append(f"{k}: {'new job' if a is None else 'job removed'}")
+        if a is None:
+            fresh.append(k)  # a reference job added since the last --accept: nothing to compare it with yet
+        elif b is None:
+            diffs.append(f'{k}: job removed')
         elif any(abs(x - y) > 0.011 for x, y in zip(a, b)):
             ta, tb = a[0] + a[1], b[0] + b[1]
             pct = f'{(tb - ta) / ta * 100:+.1f}%' if ta else 'n/a'
             diffs.append(f'{k}: total {pct}' + ('' if quiet else f'  (work {a[0]} -> {b[0]}, delivery/disposal/rental {a[1]} -> {b[1]}, hours {a[2]} -> {b[2]})'))
     for d in diffs:
         print('PRICE MOVED', d)
-    print(json.dumps({'checked': len(now), 'moved': len(diffs)}))
+    for k in fresh:
+        print('NOT RECORDED YET', k)
+    if fresh:
+        print(f'{len(fresh)} new reference job(s) have no recorded price, so they are not protected yet. Record them:  OC_PASS=... bash ops/test/run.sh --accept')
+    print(json.dumps({'checked': len(now), 'moved': len(diffs), 'not_recorded': len(fresh)}))
     if diffs:
         print('If these changes are intended, record them:  OC_PASS=... bash ops/test/run.sh --accept')
     return 1 if diffs else 0

@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+/* Planting logic checks on a small made-up stock list and price table, so they run anywhere without the passcode.
+   The functions under test are lifted unchanged out of app.js; the engine is the real engine.js.
+   node ops/test/planting.js      exit 1 on any failure */
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const R = path.join(__dirname, '../..');
+global.self = global;
+const OCE = require(path.join(R, 'engine.js'));
+const app = fs.readFileSync(path.join(R, 'app.js'), 'utf8');
+const grab = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error('marker not found in app.js: ' + (i < 0 ? a : b)); return app.slice(i, j); };
+const src = 'var PIDX = null, PL = null, M = null, jobs = [], job = null, DB = { put: async () => { } }; function toast() { }\n'
+  + grab('// ---------- plants index ----------', '// ---------- titles, tiers ----------')
+  + grab('// Which stock rows suit a bed.', 'function vPlanting(a, it) {')
+  + grab('// ---------- one-tap planting plan ----------', '// ---------- add-work sheet ----------')
+  + '\nthis.api = { buildPlants, plantRow, picksFor, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
+const ctx = { console, Math, JSON, Object, Set, Map, String, Array, parseFloat, isNaN }; vm.createContext(ctx); vm.runInContext(src, ctx);
+const A = ctx.api;
+
+// ---- a made-up price table: the two planting services and the per-pot tasks ----
+const M = {
+  services: [
+    { id: 474944, name: 'Shrub & Perennial Planting', unit: 'each', min: 150, base: 150, base_ph: 1.5, above: 5, inc: 1, inc_price: 18, inc_ph: 0.2, tasks: ['PLANT-1G'] },
+    { id: 474945, name: 'Tree & Large Plant Installation', unit: 'each', min: 220, base: 220, base_ph: 2, above: 1, inc: 1, inc_price: 95, inc_ph: 1, tasks: ['PLANT-10G'] },
+  ],
+  tasks: ['1', '2', '3', '5', '7', '10', '15'].map((g, i) => ({ id: `PLANT-${g}G`, bh: [0.1 + i * 0.12] })),
+  materials: [], rentals: [], families: [], factor_tasks: {}, factors: {}, plant_markup: 0.4, plan_cost: 45, gst: 0.05, job_min: 0, day_bh: 8, tm_deposit: 0.5,
+  themes: [{ id: 'formal', name: 'Formal and clipped', types: null, f: {} }],
+};
+const E = OCE.Engine(M);
+const cols = ['variety', 'type', 'pot', 'size', 'qty', 'price', 'sun', 'deer', 'water', 'height', 'evergreen', 'season'];
+// variety, type, pot, size, stock, cost, [sun, deer, water, height, evergreen, season]
+const row = (v, type, pot, size, qty, cost, tags) => [v, type, pot, size, qty, [cost, cost * 0.95, cost * 0.9, cost * 0.85], ...(tags || [undefined, undefined, undefined, undefined, undefined, undefined])];
+const STOCK = () => [
+  row('Rhododendron Test', 'Rhodo', '#2', '-', 40, 20, ['P', 'R', 'M', 'M', 'Y', 'Sp']),
+  row('Rhododendron Test', 'Rhodo', '#3', '-', 6, 30, ['P', 'R', 'M', 'M', 'Y', 'Sp']),
+  row('Rhododendron Test', 'Rhodo', '#7', '-', 12, 70, ['P', 'R', 'M', 'M', 'Y', 'Sp']),
+  row('Boxwood Test', 'General', '#2', '-', 60, 16, ['P', 'R', 'M', 'S', 'Y', '']),
+  row('Boxwood Test', 'General', '#5', '-', 30, 38, ['P', 'R', 'M', 'S', 'Y', '']),
+  row('Lavender Test', 'Perennial', '#1', '-', 200, 8, ['F', 'R', 'L', 'S', 'Y', 'Su']),
+  row('Fern Test', 'Fern', '#1', '-', 150, 9, ['S', 'R', 'M', 'S', 'Y', '']),
+  row('Heuchera Test', 'Perennial', '#1', '-', 90, 9, ['P', 'R', 'M', 'S', 'Y', 'Su']),
+  row('Aster Test', 'Perennial', '#1', '-', 80, 7, ['P', 'R', 'M', 'S', 'N', 'Au']),
+  row('Maple Test', 'Tree', '#10', '6-7ft', 9, 140, ['P', 'R', 'M', 'T', 'N', 'Au']),
+  row('Skimmia Test', 'General', '#3', '-', 3, 28, ['P', 'R', 'M', 'M', 'Y', 'Wi']),
+  row('Hosta Untagged', 'Perennial', '#1', '-', 500, 8),
+  row('Mystery Tree Untagged', 'Tree', '#10', '-', 300, 120),
+  row('Hydrangea Candy', 'General', '#3', '-', 100, 26, ['P', 'S', 'H', 'M', 'N', 'Su']),
+];
+const PLset = rows => A.set(M, { cols, rows, stock_date: '2026-11-24' });
+
+let fails = 0, n = 0;
+const check = (name, ok, detail) => { n++; if (!ok) { fails++; console.error('FAILED: ' + name + (detail !== undefined ? '  → ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : '')); } };
+const price = (plants, t) => E.pricePlanting({ kind: 'planting', plants }, t || 'S', { level: 1, f: {} }, A.PIDX());
+const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement/;
+const jobWith = plants => ({ id: 'j', areas: [{ id: 'a', items: [{ id: 'i', kind: 'planting', plants, q: {} }] }] });
+
+// ---- 1. a saved plant keeps its pot and price when the stock list is replaced ----
+PLset(STOCK());
+const saved = [{ variety: 'Rhododendron Test', qty: 4, pick: A.picksFor('Rhododendron Test') }, { variety: 'Lavender Test', qty: 12, pick: A.picksFor('Lavender Test') }];
+check('sizes are saved by pot, not row number', Object.values(saved[0].pick).every(k => typeof k === 'string'), saved[0].pick);
+check('Foundation, Signature and Premier pick #2, #3 and #7', ['F', 'S', 'P'].map(t => A.plantRow(saved[0], t).pot).join() === '#2,#3,#7');
+A.fixPlants(jobWith(saved));
+const before = ['F', 'S', 'P'].map(t => price(saved, t).sell);
+const shuffled = STOCK().reverse(); shuffled.splice(3, 0, row('Azalea New', 'General', '#2', '-', 25, 19, ['P', 'R', 'M', 'S', 'Y', 'Sp']), row('Azalea New', 'General', '#5', '-', 5, 40, ['P', 'R', 'M', 'S', 'Y', 'Sp']));
+PLset(shuffled);
+const r1 = A.fixPlants(jobWith(saved));
+check('same price on every level after the list is reordered and added to', JSON.stringify(['F', 'S', 'P'].map(t => price(saved, t).sell)) === JSON.stringify(before), { before, after: ['F', 'S', 'P'].map(t => price(saved, t).sell) });
+check('nothing reported as moved or gone', r1.moved === 0 && r1.gone === 0, r1);
+
+// ---- 2. an estimate saved the old way (row numbers) is converted once ----
+PLset(STOCK());
+const good = { variety: 'Boxwood Test', qty: 5, pick: { F: 3, S: 3, P: 4 } }, stale = { variety: 'Lavender Test', qty: 10, pick: { F: 0, S: 1, P: 2 } }; // stale points at the rhododendron rows
+const r2 = A.fixPlants(jobWith([good, stale]));
+check('row numbers that still match are kept as the same pot', A.plantRow(good, 'F').pot === '#2' && A.plantRow(good, 'P').pot === '#5' && !good.chk, good);
+check('row numbers that now hold another plant are re-picked and marked to check', stale.chk === true && A.plantRow(stale, 'S').variety === 'Lavender Test' && r2.moved === 3, { stale, r2 });
+check('no row numbers are left', [good, stale].every(p => Object.values(p.pick).every(k => typeof k === 'string')));
+
+// ---- 3. a pot that leaves the list is priced at its last known price and flagged ----
+PLset(STOCK());
+const leaver = { variety: 'Rhododendron Test', qty: 2, pick: A.picksFor('Rhododendron Test') };
+A.fixPlants(jobWith([leaver])); const was = price([leaver], 'S');
+PLset(STOCK().filter(r => !(r[0] === 'Rhododendron Test' && r[2] === '#3')));
+const r3 = A.fixPlants(jobWith([leaver])), now = price([leaver], 'S');
+check('gone pot is reported', r3.gone === 1, r3);
+check('gone pot keeps its last known price', Math.abs(now.mat - was.mat) < 0.001 && now.mat > 0, { was: was.mat, now: now.mat });
+check('gone pot is flagged', now.flags.some(f => /no longer on the stock list/.test(f)), now.flags);
+check('other levels still use the live list', A.plantRow(leaver, 'F').gone !== true && A.plantRow(leaver, 'S').gone === true);
+
+// ---- 4. stock flags ----
+PLset(STOCK());
+const few = { variety: 'Skimmia Test', qty: 8, pick: A.picksFor('Skimmia Test') };
+check('more than stock is flagged with the count', price([few]).flags.some(f => /only 3 in stock/.test(f)), price([few]).flags);
+PLset(STOCK().map(r => r[0] === 'Skimmia Test' ? Object.assign(r.slice(), { 4: 0 }) : r));
+check('nothing in stock reads as order in', price([few]).flags.some(f => /out of stock\. Order in/.test(f)), price([few]).flags);
+
+// ---- 5. a client pick that is not on the list: order-in line, blocked until priced ----
+PLset(STOCK());
+const offList = { variety: 'Leyland Not Listed', qty: 11, pick: {}, manual: { pot: '#5', cost: '' }, tt: 'hedge-tall' };
+const u = price([offList]);
+check('unpriced order-in line blocks sending', u.flags.some(f => BLOCK.test(f) && /no price yet/.test(f)), u.flags);
+offList.manual.cost = '42.50';
+const pz = price([offList]);
+check('priced order-in line: supplier price plus the plant markup', Math.abs(pz.mat - 11 * 42.5 * 1.4) < 0.001, pz.mat);
+check('priced order-in line carries planting labour', pz.lab > 0 && pz.parts[0].count === 11, pz.parts);
+check('priced order-in line is flagged, not blocked', pz.flags.some(f => /Order in and confirm/.test(f)) && !pz.flags.some(f => BLOCK.test(f)), pz.flags);
+check('order-in line is left alone by the re-link', (A.fixPlants(jobWith([offList])), offList.manual.cost === '42.50' && !offList.chk));
+
+// ---- 6. automatic plan ----
+PLset(STOCK());
+const item = (q, extra) => Object.assign({ kind: 'planting', pick: 'S', plants: [], q: Object.assign({ sun: 'P', deer: 'some', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: '', bed: 200 }, q) }, extra);
+const names = r => r.plants.map(p => p.variety);
+for (let seed = 1; seed <= 40; seed++) {
+  const heavy = A.buildPlan(item({ deer: 'heavy', height: 'medium' }), seed);
+  if (names(heavy).some(v => /Untagged/.test(v))) { check('untagged plants never enter a plan (seed ' + seed + ')', false, names(heavy)); break; }
+  if (names(heavy).includes('Hydrangea Candy')) { check('deer-susceptible plants stay out under heavy deer (seed ' + seed + ')', false, names(heavy)); break; }
+  if (heavy.plants.some(p => p.role === 'feature')) { check('no feature plant in a height-limited bed (seed ' + seed + ')', false, names(heavy)); break; }
+  const all = A.buildPlan(item({}), seed);
+  const over = all.plants.find(p => p.qty > A.plantRow(p, 'S').qty);
+  if (over) { check('planned quantity never exceeds stock of the Signature pot (seed ' + seed + ')', false, over); break; }
+  if (seed === 40) { check('untagged, deer, height and stock rules hold across 40 plans', true); }
+}
+const partSun = A.buildPlan(item({ bed: 60 }), 3), small = partSun.plants.filter(p => p.role === 'small').map(p => p.variety);
+check('part sun leads with part-sun plants', small.length > 0 && !small.some(v => ['Lavender Test', 'Fern Test'].includes(v)), small); // lavender is full sun, the fern is shade
+const shade = A.buildPlan(item({ sun: 'S', bed: 60 }), 3);
+check('shade leads with shade plants', names(shade).includes('Fern Test') && !names(shade).includes('Lavender Test'), names(shade));
+const spring = A.buildPlan(item({ seasons: ['Sp'] }), 5);
+check('asking for spring colour keeps evergreens with no flowering season', names(spring).includes('Boxwood Test'), names(spring));
+check('asking for spring colour includes a spring plant', names(spring).includes('Rhododendron Test'), names(spring));
+const winter = A.buildPlan(item({ seasons: ['Wi'] }), 5);
+check('a colour season with little stock still gets its plant', names(winter).includes('Skimmia Test'), names(winter));
+const big = A.buildPlan(item({ sun: 'S', deer: 'heavy', bed: 2000 }), 2);
+check('a bed too big for the stock says how many plants it is short', big.short.length > 0 && big.plants.every(p => p.qty <= A.plantRow(p, 'S').qty), big.short);
+check('same seed, same plan', JSON.stringify(A.buildPlan(item({}), 9).plants) === JSON.stringify(A.buildPlan(item({}), 9).plants));
+check('another seed can give other plants', (() => { const a = JSON.stringify(A.buildPlan(item({}), 1).plants); for (let s2 = 2; s2 < 30; s2++) if (JSON.stringify(A.buildPlan(item({}), s2).plants) !== a) return true; return false; })());
+const withHedge = A.buildPlan(item({}, { plants: [{ variety: 'Boxwood Test', qty: 11, tt: 'hedge-formal', pick: A.picksFor('Boxwood Test') }] }), 4);
+check('a plant the client already picked is not planned a second time', !names(withHedge).includes('Boxwood Test'), names(withHedge));
+check('every planned plant has a size on every level', A.buildPlan(item({}), 6).plants.every(p => ['F', 'S', 'P'].every(t => A.plantRow(p, t))));
+
+// ---- 7. the picker still lists unverified plants for a pick by hand ----
+const f = A.plantFilter(Object.assign({ inStock: true }, item({ deer: 'heavy' }).q)), idx = A.PIDX();
+check('picker shows untagged plants', idx.rows.filter(f).some(r => r.variety === 'Hosta Untagged'));
+check('"Matches tags only" hides them', !idx.rows.filter(A.plantFilter(Object.assign({ inStock: true, taggedOnly: true }, item({ deer: 'heavy' }).q))).some(r => /Untagged/.test(r.variety)));
+check('picker season choice no longer hides plants', idx.rows.filter(A.plantFilter(Object.assign({ inStock: true }, item({ seasons: ['Sp'] }).q))).some(r => r.variety === 'Boxwood Test'));
+check('picker ranks a season match above a plain match', A.plantFit(item({ seasons: ['Sp'] }).q, idx.byVar['Rhododendron Test'][0]) > A.plantFit(item({ seasons: ['Sp'] }).q, idx.byVar['Boxwood Test'][0]));
+
+// ---- 8. the planting brief (proposal, Homeworks, crew) ----
+const b0 = A.plantBrief(item({ bed: '' }));
+check('untouched defaults are not written as site facts', b0.theme === '' && b0.site.length === 0 && b0.bed === 0, b0);
+const b1 = A.plantBrief(item({ sun: 'F', deer: 'heavy', water: 'low', height: 'medium', seasons: ['Su', 'Sp'], evergreen: true, theme: 'formal', bed: '180' }));
+check('theme name is carried', b1.theme === 'Formal and clipped', b1);
+check('site answers read in plain words', b1.site.join(' | ') === 'full sun | heavy deer pressure | drought tolerant | kept under about 6 ft | spring and summer colour | evergreen', b1.site.join(' | '));
+check('bed area is carried', b1.bed === 180);
+check('a default that was tapped on purpose is written', A.plantBrief(Object.assign(item({}), { qset: { sun: true, deer: true } })).site.join(' | ') === 'part sun | some deer pressure');
+
+// ---- 9. price behaviour ----
+const lot = (v, q) => [{ variety: v, qty: q, pick: A.picksFor(v) }];
+check('more plants never cost less', [1, 3, 6, 12, 30, 80].map(q => price(lot('Boxwood Test', q)).sell).every((x, i, a) => i === 0 || x >= a[i - 1]));
+check('a higher level never costs less', (() => { const p = lot('Rhododendron Test', 5); return price(p, 'F').sell <= price(p, 'S').sell && price(p, 'S').sell <= price(p, 'P').sell; })());
+check('quantity breaks lower the unit price', (() => { const a = price(lot('Lavender Test', 9)).mat / 9, b2 = price(lot('Lavender Test', 10)).mat / 10; return b2 < a; })());
+
+console.log(JSON.stringify({ checked: n, failed: fails }));
+process.exit(fails ? 1 : 0);

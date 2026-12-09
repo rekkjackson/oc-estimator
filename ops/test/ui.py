@@ -319,6 +319,8 @@ def functions(p):
     bed.fill('120'); bed.dispatch_event('change'); pg.wait_for_timeout(300)
     T('[data-act=planBuild]'); pg.wait_for_timeout(700)
     check('planting plan builds', pg.locator('[data-act=delPlant]').count() > 0)
+    check('plant sizes are saved by pot and size, not by row number', pg.evaluate("[...document.querySelectorAll('select[data-plpot]')].every(s => s.value.includes('|'))"))
+    check('an automatic plan holds no unverified plant', pg.locator('.tbl .tag.w', has_text='unverified').count() == 0)
     T('[data-act=picker]'); pg.wait_for_timeout(500)
     check('plant picker lists plants', pg.locator('[data-act=pkAdd]').count() > 0)
     close_sheet(pg)
@@ -340,7 +342,9 @@ def functions(p):
     hl.fill('60'); hl.dispatch_event('change'); pg.wait_for_timeout(300)
     check('changing the length updates the count', qty() == 21, f'qty {qty()}')
     T('.ttcard[data-g=hedge-tall][data-o=excelsa]')
-    check('picking the other option swaps the plant', qty() == 0 and pg.locator('.ttcard.on[data-o=excelsa]').count() == 1 and pg.locator('[data-act=delPlant]').count() == n_before + 1)
+    rows = lambda rx: pg.evaluate("rx => [...document.querySelectorAll('.tbl tbody tr')].filter(x => new RegExp(rx, 'i').test(x.textContent)).length", rx)
+    # the client's pick replaces the same plant if the automatic plan already had it, so count rows by name
+    check('picking the other option swaps the plant', qty() == 0 and pg.locator('.ttcard.on[data-o=excelsa]').count() == 1 and rows('Excelsa') == 1 and rows('leylandii') == 0 and pg.locator('[data-act=delPlant]').count() <= n_before + 1)
     pg.once('dialog', lambda d: d.accept())
     T('[data-act=planBuild]'); pg.wait_for_timeout(700)
     check('rebuilding the plan keeps the this-or-that pick', pg.evaluate("[...document.querySelectorAll('.tbl tbody tr')].some(x => /Excelsa/.test(x.textContent))"))
@@ -348,7 +352,10 @@ def functions(p):
     check('tapping the pick again removes it', pg.locator('.ttcard.on').count() == 0 and not pg.evaluate("[...document.querySelectorAll('.tbl tbody tr')].some(x => /Excelsa/.test(x.textContent))"))
     check('planting screen fits the tablet', overflow(pg) <= 0, str(overflow(pg)))
     T('.ttcard[data-g=hedge-tall][data-o=excelsa]')
+    T('.thcard[data-v=formal]'); T('[data-act=pq][data-k=deer][data-v=heavy]')
     T('[data-act=go][data-v=present]'); pg.wait_for_timeout(500)
+    brief = pg.locator('.pbrief').first.inner_text() if pg.locator('.pbrief').count() else ''
+    check('customer view shows the garden style and what the plants were chosen for', 'Garden style:' in brief and 'heavy deer pressure' in brief, brief)
     strip = pg.locator('.cv-item:has(.pstrip)').first.inner_html() if pg.locator('.pstrip').count() else ''
     check('customer view shows photos with plain names and the credit', 'plants/excelsa.jpg' in strip and 'Excelsa cedar' in strip and 'Green Thumb' in strip, strip[:200])
     check('customer view fits the tablet', overflow(pg) <= 0, str(overflow(pg)))
