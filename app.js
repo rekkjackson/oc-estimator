@@ -859,7 +859,7 @@ function vHedge(a, it) {
   <div class="card"><h2>Which hedge</h2><div class="mut sm">Show the client the photos and tap the one they like. The count comes from the length and that plant's spacing.</div>
     <div class="ttgrid">${cards.map(c => c.html).join('')}</div>
     ${vs.length > 1 ? `<label>Variety<select data-hgvar="1">${vs.map(x => `<option value="${esc(x.v)}" ${cur && cur.variety === x.v ? 'selected' : ''}>${esc(x.v)} · ${x.sizes} size${x.sizes > 1 ? 's' : ''}</option>`).join('')}</select></label>` : ''}
-    ${lv ? `<h3>Size and time to ${target} ft</h3><table class="tbl"><thead><tr><th>Level</th><th>Plants go in at</th><th>${target} ft in</th><th class="num">Price</th></tr></thead><tbody>${lv}</tbody></table><div class="mut sm">Growth is a typical rate for this plant with regular watering and feeding, not a promise. Each level's size can be changed on the plant schedule.</div>` : `<div class="mut">${esc(!len ? 'Enter the hedge length.' : !k ? 'Choose a hedge plant.' : 'That plant is not on the stock list in a size with a planting rate: add it from another hedge card or price it as large stock on a planting item.')}</div>`}
+    ${lv ? `<h3>Size and time to ${target} ft</h3><table class="tbl"><thead><tr><th>Level</th><th>Plants go in at</th><th>${target} ft in</th><th class="num">Price</th></tr></thead><tbody>${lv}</tbody></table><div class="mut sm">Growth is a typical rate for this plant with regular watering and feeding, not a promise. Each level's size can be changed on the plant schedule. Hedge plants ${E.PLANTING.hedge_floor[0][0]} ft and taller carry a minimum planting time by height (${E.PLANTING.hedge_floor.map(([f, h]) => f + ' ft: ' + Math.round(h * 60) + ' min').join(', ')}).</div>` : `<div class="mut">${esc(!len ? 'Enter the hedge length.' : !k ? 'Choose a hedge plant.' : 'That plant is not on the stock list in a size with a planting rate: add it from another hedge card or price it as large stock on a planting item.')}</div>`}
     <div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>
   ${plantSchedule(a, it)}
   <div class="card"><label>Name on estimate<input data-bind-item="name" value="${esc(it.name || '')}" placeholder="Hedge planting"></label>
@@ -1080,14 +1080,8 @@ function buildPlan(it, seed, opt) {
 const hedgeKinds = () => (PAL && PAL.hedges) || [];
 const hedgeKind = it => hedgeKinds().find(k => k.id === ((it || {}).hedge || {}).kind) || null;
 const hedgeCount = (len, k) => len > 0 ? Math.max(2, Math.ceil(len / (k.sp || 3)) + 1) : 0;
-// height in feet from a stock list size ("5-6 ft", "6 ft+", "3m+", "3 cm / 10 ft"); null when it gives none
-function sizeFt(size) {
-  const s = String(size || '').toLowerCase(), avg = m => m ? (m[2] ? (+m[1] + +m[2]) / 2 : +m[1]) : null;
-  const ft = avg(s.match(/(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*(?:ft|feet|')/));
-  if (ft != null) return ft;
-  const m = avg(s.match(/(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*m\b/));
-  return m != null ? Math.round(m * 3.281 * 10) / 10 : null;
-}
+// height in feet from a stock list size ("5-6 ft", "6 ft+", "3m+"); null when it gives none. The engine reads it too.
+const sizeFt = size => E.sizeFt(size);
 // a stock row's height: from its size when the list gives one, else a usual height for that pot (est)
 function hedgeH(k, r) {
   const h = sizeFt(r.size); if (h != null) return { h, est: false };
@@ -1566,7 +1560,7 @@ function buildPayload() {
           const p = r.parts[0], br = plantBrief(it);
           if (br.hedge || br.theme || br.site.length || br.bed || br.irr) b.li.push('Planting brief: ' + [br.hedge && 'hedge ' + br.hedge + ' (' + (hedgeKind(it).sp) + ' ft apart, strip ' + it.q.bed + ' sq ft)', br.theme && 'style ' + br.theme, br.site.join(', '), br.bed && 'bed ' + br.bed + ' sq ft', br.irr].filter(Boolean).join(' · '));
           p.mats.filter(m => m.id !== 'GTN').forEach(m => b.li.push(`${m.kit ? 'Install kit' : m.fin ? 'Finish' : 'Staking'} ${m.name}: ${num(m.q, 2)} ${m.unit} · cost ${money(m.cost)} · sell ${money(m.sell)}`));
-          p.mats.filter(m => m.id === 'GTN').forEach(m => b.li.push(`${m.q} × ${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''} · cost ${money(m.cost)} · sell ${money(m.sell)} · ${num(m.h, 2)} h each${m.orderIn ? ' · ORDER IN' : m.q > m.stock ? ' · STOCK ' + m.stock : ''}`));
+          p.mats.filter(m => m.id === 'GTN').forEach(m => b.li.push(`${m.q} × ${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''} · cost ${money(m.cost)} · sell ${money(m.sell)} · ${num(m.h, 2)} h each${m.floor ? ' (hedge minimum by height)' : ''}${m.orderIn ? ' · ORDER IN' : m.q > m.stock ? ' · STOCK ' + m.stock : ''}`));
           p.parts.forEach(x => b.li.push(`Labour ${x.name}: ${x.extra ? (x.count ? x.count + ' trees · ' : '') : x.count + ' plants · '}${num(x.ph, 2)} h · ${money(x.lab)}`));
         } else {
           r.parts.forEach(p => { if (OCC.groups(p.sid).length || OCC.FIXED[p.sid]) b.li.push('Selections: ' + OCC.summary(it, t, p.sid).join('; ')); b.li.push(partNote(p)); });

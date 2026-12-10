@@ -304,7 +304,19 @@
       finish: [{ id: 'soil', name: 'Garden blend soil', depth: 1, mat: 'OC-SOI', svc: 474941 }, { id: 'mulch', name: 'Bark mulch', depth: 3, mat: 'MUL-002', svc: 474938 }],
       //   stakes  per staked tree (#10 and larger): two stakes, two ties, one TREE-STAKES task
       stakes: { from: 10, mats: [['PAX-001', 2], ['PAX-002', 2]], task: 'TREE-STAKES' },
+      //   hedge_floor  hedge plants only: the least time to plant one, by its height at planting in feet. A tall cedar
+      //                in a small pot takes longer than its pot says. [height from, person-hours each]
+      hedge_floor: [[4, 0.2], [5, 0.25], [6, 0.33], [7, 0.5]],
     }, M.planting || {});
+    // height in feet from a stock list size ("5-6 ft", "6 ft+", "3m+", "3 cm / 10 ft"); null when it gives none
+    function sizeFt(size) {
+      const s = String(size || '').toLowerCase(), avg = m => m ? (m[2] ? (+m[1] + +m[2]) / 2 : +m[1]) : null;
+      const ft = avg(s.match(/(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*(?:ft|feet|')/));
+      if (ft != null) return ft;
+      const m = avg(s.match(/(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*m\b/));
+      return m != null ? Math.round(m * 3.281 * 10) / 10 : null;
+    }
+    const hedgeFloor = ft => ft == null ? 0 : (PLANTING.hedge_floor || []).reduce((v, [from, h]) => ft >= from ? h : v, 0);
     // a plant's quantity on one level: a planned bed carries one per level (spacing tightens by level), a
     // hand-picked plant has one quantity for all
     const plantQty = (pl, tier) => pl.qt && pl.qt[tier] != null ? pl.qt[tier] : pl.qty;
@@ -333,6 +345,8 @@
         // estimate cannot be sent until they are.
         let h = plantHours(n); line.big = h == null;
         if (h == null) { h = cnum(pl.hrs) || 0; if (!(h > 0)) o.flags.push(row.variety + ' ' + row.pot + ': large stock. Enter hours to plant each one on the plant schedule'); }
+        // a hedge plant has a least planting time by its height
+        if (pl.hg && line.big === false) { const fl = hedgeFloor(sizeFt(row.size)); if (fl > h) { h = fl; line.floor = true; } }
         line.h = h;
         o.mats.push(line);
         (n <= 7 ? small : large).push({ n: qty, h });
@@ -468,7 +482,7 @@
         crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, sizeFt, hedgeFloor, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
   const api = { Engine, TIERS, TIER_NAME };
