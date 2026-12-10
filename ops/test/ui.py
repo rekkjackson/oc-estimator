@@ -240,8 +240,8 @@ def rules(p):
     b, pg, errs = open_app(p, 390, 844, True, demo=False)
     new_area(pg)
     add_work(pg, '474987', {'len': '100'})
-    check('lights 100 ft default is $9 a foot', price(pg) == '$900.00', price(pg))
-    for v, want in (('easy', '$700.00'), ('hard', '$1,100.00')):
+    check('lights 100 ft default is $8 a foot', price(pg) == '$801.00', price(pg))
+    for v, want in (('easy', '$623.00'), ('hard', '$979.00')):
         pg.locator(f'[data-act=qa][data-v={v}]').first.click()
         pg.wait_for_timeout(350)
         check(f'lights 100 ft {v}', price(pg) == want, price(pg))
