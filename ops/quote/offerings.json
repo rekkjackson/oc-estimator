@@ -13,12 +13,12 @@
     "access"
    ],
    "lead": "Mow, trim, edge and blow, every week or every two weeks through the growing season.",
-   "scope": "Mowing, trimming, lawn edging and blowing off hard surfaces, weekly or every two weeks, from mid-March to the end of October on a season agreement, billed per visit. Weekly: the first cut of the season (or a lawn that has gone more than two weeks) is a recovery cut charged once at 1.5 times a regular visit. Every two weeks: each visit is 1.5 times the weekly price, because the grass is longer every time. Treatments, renovation and heavy debris are separate services.",
-   "note": "Priced per visit. Every two weeks costs 1.5× a weekly visit because the grass is longer. Weekly service: the first cut of the season is a one-time recovery cut.",
+   "scope": "Mowing, trimming, lawn edging and blowing off hard surfaces, weekly or every two weeks, from mid-March to the end of October on a season agreement, billed per visit. Weekly: the first cut of the season (or a lawn that has gone more than two weeks) is a recovery cut charged once at 1.5 times a regular visit. Every two weeks: each visit is 1.3 times the weekly price, because the grass is longer every time. Treatments, renovation and heavy debris are separate services.",
+   "note": "Priced per visit. Every two weeks costs 1.3× a weekly visit because the grass is longer. Weekly service: the first cut of the season is a one-time recovery cut.",
    "img": "img/mowing.jpg",
    "imgPos": "center",
    "firstCut": 1.5,
-   "biweekly": 1.5,
+   "biweekly": 1.3,
    "realPhoto": true
   },
   {

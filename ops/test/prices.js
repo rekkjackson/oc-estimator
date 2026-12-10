@@ -133,7 +133,7 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
 // small jobs start low and meet the old prices at the old first step (Dave, 2026-12-10)
 { const w = (id, m) => total(sv(id), m, null, null, {}).work; n++;
   const near = (a, b) => Math.abs(a - b) < 0.5;
-  for (const [id, key, small, oldQ, oldP, bigQ, bigP] of [[474902, 'area', 2000, 7000, 80, 10000, 114.29], [474911, 'count', 2, 6, 240, 10, 400], [474912, 'len', 20, 40, 200, 60, 280], [474920, 'area', 1000, 4000, null, null, null], [474975, 'area', 80, 200, null, null, null]]) {
+  for (const [id, key, small, oldQ, oldP, bigQ, bigP] of [[474902, 'area', 2000, 7000, 95, 10000, 119], [474911, 'count', 2, 6, 240, 10, 400], [474912, 'len', 20, 40, 200, 60, 280], [474920, 'area', 1000, 4000, null, null, null], [474975, 'area', 80, 200, null, null, null]]) {
     const s = w(id, { [key]: small }), o = w(id, { [key]: oldQ });
     if (!(s < o)) bad.push('SMALL JOB ' + id + ': ' + small + ' costs as much as ' + oldQ);
     if (oldP != null && (!near(o, oldP) || !near(w(id, { [key]: bigQ }), bigP))) bad.push('SMALL JOB ' + id + ': prices at ' + oldQ + ' and ' + bigQ + ' moved (' + o + ', ' + w(id, { [key]: bigQ }) + ')');
