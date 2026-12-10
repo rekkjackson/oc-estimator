@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09g';
+const APP_VERSION = '2026.12.09h';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -341,7 +341,7 @@ function newItem(key) {
   if (key.startsWith('f:')) return { id: uid(), kind: 'family', fam: key.slice(2), pick: 'S', m: {}, cfg: {} };
   return { id: uid(), kind: 'svc', svc: +key, m: {}, cfg: {} };
 }
-function addItem(a, key) { const it = newItem(key); if (it.kind !== 'planting') OCQ.apply(it, E); a.items.push(it); save(); return it; }
+function addItem(a, key) { const it = newItem(key); if (it.kind !== 'planting') OCQ.apply(it, E); else tilePrefill(it); a.items.push(it); save(); return it; }
 function ensureArea(name) { let a = job.areas.find(x => x.name === name); if (!a) { a = { id: uid(), name, f: { condition: 'normal', ground: 'normal', slope: 'flat', wetness: 'dry', access: 'direct' }, photos: [], items: [], notes: '' }; job.areas.push(a); } return a; }
 
 // ---------- measurement fields an item needs ----------
@@ -699,8 +699,12 @@ function plantBriefHtml(it) {
   return b.hedge || b.theme || b.site.length ? `<div class="pbrief">${b.hedge ? `<div><b>Hedge:</b> ${esc(b.hedge)}</div>` : ''}${b.theme ? `<div><b>Garden style:</b> ${esc(b.theme)}</div>` : ''}${b.site.length ? `<div><b>Chosen for:</b> ${esc(b.site.join(', '))}</div>` : ''}</div>` : '';
 }
 function plantStrip(it) {
-  const ps = (it.plants || []).filter(p => plAny(p) && PP.pics[p.variety]);
-  return ps.length ? `<h3 style="margin-bottom:0">Plants in this plan</h3><div class="pstrip">${ps.map(p => `<figure>${ppImg(PP.pics[p.variety])}<figcaption>${esc((PP.names || {})[p.variety] || p.variety.replace(/\s*\(.*\)$/, ''))}</figcaption></figure>`).join('')}</div><div class="mut sm">${esc(PP.credit || '')}</div>` : '';
+  const seen = new Set(), ps = [];
+  (it.plants || []).filter(plAny).forEach(p => {
+    const own = (PP.pics || {})[p.variety], img = plantPic(p.variety); if (!img || seen.has(img)) return;
+    const e = palEntry(p); seen.add(img); ps.push([img, own ? plainName(p.variety) || botName(p.variety) : (e && (e.cn || e.name)) || botName(p.variety)]);
+  });
+  return ps.length ? `<h3 style="margin-bottom:0">Plants in this plan</h3><div class="pstrip">${ps.map(([img, n]) => `<figure>${ppImg(img)}<figcaption>${esc(n)}</figcaption></figure>`).join('')}</div><div class="mut sm">${esc(PP.credit || '')}${Object.keys(PP.epics || {}).length ? '. A photo shows the type of plant; the variety we supply can differ.' : ''}</div>` : '';
 }
 // Which stock rows suit a bed.
 //   Tagged rows are checked against the answers. Untagged rows (genera with no sun, deer, water or height tags) have
@@ -749,6 +753,84 @@ function plantFit(q, r) { return (r.sun && r.sun === q.sun ? 3 : 0) + seasonHit(
 const SEASON_NAME = { Sp: 'spring', Su: 'summer', Au: 'autumn', Wi: 'winter' };
 // What the planting was planned around, for the proposal, the Homeworks estimate and the crew. Only answers that
 // were actually given are written: an untouched default is not a fact about the site.
+// ---------- names, photos, bloom calendar and care notes ----------
+// A plant's everyday name for the client: our own label, else the name Green Thumb prints in brackets, else the
+// palette's common name. '' when there is none (the botanical name then stands alone).
+function plainName(v) {
+  const n = (PP.names || {})[v]; if (n) return n;
+  const m = String(v).match(/\(([^)]+)\)\s*$/);
+  if (m && /[a-z]/.test(m[1]) && !/\d/.test(m[1])) return m[1];
+  const e = PIDX && PIDX.palOf && PIDX.palOf[v];
+  return e ? (e.cn || e.name) : '';
+}
+const botName = v => String(v).replace(/\s*\([^)]*\)\s*$/, '');
+const palEntry = pl => (PAL && pl.pe && PAL.entries.find(x => x.id === pl.pe)) || (PIDX && PIDX.palOf && PIDX.palOf[pl.variety]) || null;
+// a plant's photo: the variety's own, else the photo of its palette plant (the type of plant, not always the variety)
+function plantPic(v) { const e = PIDX && PIDX.palOf && PIDX.palOf[v]; return (PP.pics || {})[v] || (e && (PP.epics || {})[e.id]) || ''; }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const SEASON_MONTHS = { Sp: [2, 4], Su: [5, 7], Au: [8, 10], Wi: [11, 1] };
+const monthSpan = (set, a, z) => { for (let i = a, n = 0; n < 12; i = (i + 1) % 12, n++) { set.add(i); if (i === z) break; } };
+// months in flower (b) and months of other colour: berries, stems, bark, leaf colour (o), read from a palette bloom note
+function bloomMonths(note) {
+  const b = new Set(), o = new Set(), t = String(note || '');
+  t.replace(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s*-\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))?/g, (m, a, z) => { monthSpan(b, MONTHS.indexOf(a), MONTHS.indexOf(z || a)); return m; });
+  if (/winter|bark/i.test(t)) monthSpan(o, 11, 1);
+  if (/fall colour/i.test(t)) monthSpan(o, 8, 10);
+  return { b, o };
+}
+// the plants of one level with the months each one flowers or shows other colour. A palette plant uses its bloom
+// note; any other plant uses the season tags on the stock list.
+function plantCal(it, t) {
+  return (it.plants || []).filter(p => plQty(p, t) > 0).map(p => {
+    const e = palEntry(p), r = plantRow(p, t) || {};
+    let m = e ? bloomMonths(e.bloom) : { b: new Set(), o: new Set() };
+    if (!e) String(r.season || '').split(/[^A-Za-z]+/).forEach(x => { const sp = SEASON_MONTHS[x]; if (sp) monthSpan(m.b, sp[0], sp[1]); });
+    return { name: plainName(p.variety) || botName(p.variety), b: m.b, o: m.o, ev: e ? e.ev === 'Y' : r.evergreen === 'Y' };
+  });
+}
+function monthRanges(set) {
+  if (!set.size) return ''; if (set.size === 12) return 'all year';
+  const has = i => set.has(((i % 12) + 12) % 12), out = [];
+  for (let i = 0; i < 12; i++) if (has(i) && !has(i - 1)) { let j = i; while (has(j + 1)) j++; out.push(j === i ? MONTH_FULL[i] : MONTH_FULL[i] + ' to ' + MONTH_FULL[j % 12]); }
+  return out.join(', ').replace(/, ([^,]*)$/, ' and $1');
+}
+function bloomSpan(it, t) { const all = new Set(); plantCal(it, t).forEach(r => r.b.forEach(x => all.add(x))); return monthRanges(all); }
+function bloomHtml(it, t) {
+  const rows = plantCal(it, t); if (!rows.some(r => r.b.size || r.o.size)) return '';
+  const all = new Set(); rows.forEach(r => r.b.forEach(x => all.add(x)));
+  const cells = r => MONTHS.map((m, i) => `<td><i class="${r.b.has(i) ? 'b' : r.o.has(i) ? 'o' : ''}"></i></td>`).join('');
+  return `<h3 style="margin-bottom:4px">Bloom calendar</h3><table class="bcal"><thead><tr><th></th>${MONTHS.map(m => `<th>${m[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td class="n">${esc(r.name)}${r.ev ? ' <span class="ev">●</span>' : ''}</td>${cells(r)}</tr>`).join('')}${rows.length > 1 ? `<tr class="sum"><td class="n">Something in flower</td>${cells({ b: all, o: new Set() })}</tr>` : ''}</tbody></table><div class="mut sm"><i class="k b"></i> in flower &nbsp; <i class="k o"></i> berries, stems, bark or leaf colour &nbsp; ● evergreen. Typical months for the coast; they shift with the year.</div>`;
+}
+// What the client is told with a planting item: the watering schedule when there is no irrigation on the plants (the
+// one the plant warranty refers to), and what happens if a plant cannot be had on planting day.
+const WATERING = ['Weeks 1 and 2: water every day', 'Weeks 3 to 12: every 2 to 3 days', 'After week 12: once a week until the end of September', 'Each time: about 2 litres for a perennial, 5 to 8 for a shrub and 15 to 20 for a tree, poured slowly at the base', 'Hot or windy days: every day. Steady rain: skip that day'];
+const SUBSTITUTION = 'If a plant is not available on planting day we use the closest match in the same size and tell you first.';
+function plantCare(it) { return { water: (it.q || {}).irr === 'no' ? WATERING : [], notes: [SUBSTITUTION] }; }
+function plantCareHtml(it) {
+  const c = plantCare(it);
+  return `${c.water.length ? `<h3 style="margin-bottom:4px">Watering schedule for the first season</h3><ul class="feat">${c.water.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<div class="mut sm" style="margin-top:6px">${c.notes.map(esc).join(' ')}</div>`;
+}
+// how old the stock list is: prices and stock are only as good as the last export
+function stockNote() {
+  if (!PL || !PL.stock_date) return '';
+  const d = Math.floor((Date.now() - new Date(PL.stock_date + 'T12:00:00').getTime()) / 864e5);
+  return `<div class="mut sm" style="margin-top:6px">Green Thumb stock list of ${esc(PL.stock_date)}${d >= 0 ? ` · ${d} day${d === 1 ? '' : 's'} old` : ''}${d > 21 ? ' <span class="tag w">confirm stock and prices before sending</span>' : ''}</div>`;
+}
+// goal tiles tapped on the client screen set the matching planting answers on a new planting or hedge item
+function tilePrefill(it) {
+  const tl = (job && job.wants && job.wants.tiles) || []; it.qset = it.qset || {};
+  if (tl.includes('Deer resistant')) { it.q.deer = 'heavy'; it.qset.deer = true; }
+  if (tl.includes('Lower water')) { it.q.water = 'low'; it.qset.water = true; }
+  if (tl.includes('Colour') && !it.hedge && (M.themes || []).some(t => t.id === 'colour')) it.q.theme = 'colour';
+}
+// the plants of one level as the client reads them: everyday name first, then the botanical name, pot and size
+function plantBullets(it, t) {
+  return (it.plants || []).filter(p => plQty(p, t) > 0).map(p => {
+    const r = plantRow(p, t), n = plainName(p.variety), bn = botName(p.variety);
+    return (n && n.toLowerCase() !== bn.toLowerCase() ? n + ' (' + bn + ')' : bn) + (r ? ', ' + r.pot + (r.size && r.size !== '-' ? ', ' + r.size : '') : '');
+  });
+}
 function plantBrief(it) {
   const q = it.q || {}, set = it.qset || {}, th = (M.themes || []).find(t => t.id === q.theme), site = [];
   const said = (k, dflt) => set[k] || (q[k] != null && q[k] !== dflt);
@@ -778,14 +860,14 @@ function plantSchedule(a, it) {
       const size = pl.manual
         ? `<div class="row"><select data-plmpot="${i}" aria-label="Pot size">${MANUAL_POTS.map(x => `<option ${x === (pl.manual.pot || '#5') ? 'selected' : ''}>${x}</option>`).join('')}</select><input type="number" inputmode="decimal" min="0" step="0.01" data-plmc="${i}" value="${esc(pl.manual.cost || '')}" placeholder="Supplier price each" aria-label="Supplier price each"></div>`
         : `<select data-plpot="${i}">${row && row.gone ? `<option value="${esc(sel)}" selected>${esc(row.pot)}${row.size && row.size !== '-' ? ' ' + esc(row.size) : ''} · ${money(row.price[0] * (1 + M.plant_markup))} · no longer listed</option>` : ''}${opts2.map(r => `<option value="${esc(r.k)}" ${r.k === sel ? 'selected' : ''}>${esc(r.pot)}${r.size && r.size !== '-' ? ' ' + esc(r.size) : ''} · ${money(r.price[0] * (1 + M.plant_markup))} · ${r.qty} in stock</option>`).join('')}</select>`;
-      return `<tr><td>${ppImg(PP.pics[pl.variety], 'pth')}${esc(pl.variety)}<div class="mut sm">${pl.cn ? esc(pl.cn) + ' · ' + esc(LAYER_NAME[pl.layer] || '') : esc(pl.type || '') + (pl.role ? (pl.type ? ' · ' : '') + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : '')} ${tags}</div>${pl.pe && !pl.tt ? `<div class="bar" style="margin:4px 0 0;gap:6px"><button class="s ${pl.lock ? '' : 'o'}" data-act="plLock" data-i="${i}" aria-pressed="${!!pl.lock}">${pl.lock ? 'Kept ✓' : 'Keep'}</button><button class="s o" data-act="plSwap" data-i="${i}">Swap</button></div>` : ''}</td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(qNow)}"></td>
+      return `<tr><td>${ppImg(plantPic(pl.variety), 'pth')}${esc(pl.variety)}<div class="mut sm">${pl.cn ? esc(pl.hg ? pl.cn : (palEntry(pl) || {}).cn || pl.cn) + ' · ' + esc(LAYER_NAME[pl.layer] || '') : esc(pl.type || '') + (pl.role ? (pl.type ? ' · ' : '') + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : '')} ${tags}</div>${pl.pe && !pl.tt ? `<div class="bar" style="margin:4px 0 0;gap:6px"><button class="s ${pl.lock ? '' : 'o'}" data-act="plLock" data-i="${i}" aria-pressed="${!!pl.lock}">${pl.lock ? 'Kept ✓' : 'Keep'}</button><button class="s o" data-act="plSwap" data-i="${i}">Swap</button></div>` : ''}</td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(qNow)}"></td>
       <td>${size}${hrs}</td>
       <td><button class="s d" data-act="delPlant" data-i="${i}" aria-label="Remove">×</button></td></tr>`;
     }).join('')}</tbody></table>` : `<div class="mut">${it.hedge ? 'No hedge yet. Enter the length and choose a hedge plant.' : 'No plants yet. Answer the questions, then open the plant picker.'}</div>`}
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:10px"><input type="checkbox" data-act="plKit" ${it.kit !== false ? 'checked' : ''}> Install kit with every plant: bone meal and fertilizer</label>
     ${it.lv === 2 ? `<label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:8px"><input type="checkbox" data-act="plFinish" ${it.finish !== false ? 'checked' : ''}> Signature and Premier include ${E.PLANTING.finish.map(x => `${x.depth} in of ${x.id === 'soil' ? 'garden soil' : 'bark mulch'}`).join(' and ')} ${it.hedge ? 'along the hedge' : 'over the bed'}</label>${bedItem && it.finish !== false ? `<div class="mut sm" style="margin:2px 0 0 32px">This area also has ${esc(itemTitle(bedItem))}. Switch this off if that item already covers the soil and mulch.</div>` : ''}` : ''}
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:8px"><input type="checkbox" data-act="plStakes" ${it.stakes ? 'checked' : ''}> Stake the trees (#${E.PLANTING.stakes.from} and larger)</label>
-    <div class="mut sm" style="margin-top:8px">Green Thumb price by quantity break, plus ${Math.round(M.plant_markup * 100)}%. Each option picks the nearest pot size in stock; change any size here. Planting labour goes by pot size, from ${money(E.plantHours(1) * M.rates.Standard)} for a #1 to ${money(E.plantHours(15) * M.rates.Standard)} for a #15, with a ${money(E.PLANTING.min)} minimum. Large stock needs its hours typed in.</div></div>`;
+    <div class="mut sm" style="margin-top:8px">Green Thumb price by quantity break, plus ${Math.round(M.plant_markup * 100)}%. Each option picks the nearest pot size in stock; change any size here. Planting labour goes by pot size, from ${money(E.plantHours(1) * M.rates.Standard)} for a #1 to ${money(E.plantHours(15) * M.rates.Standard)} for a #15, with a ${money(E.PLANTING.min)} minimum. Large stock needs its hours typed in.</div>${stockNote()}</div>`;
 }
 function vPlanting(a, it) {
   const q = it.q; const o = opts(a);
@@ -799,7 +881,7 @@ function vPlanting(a, it) {
   <div class="pricebar sticky"><div><div class="mut">${TN[tierTab]} · ${esc(tierWhat(it, tierTab))}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${(it.plants || []).reduce((s, p) => s + plQty(p, tq), 0)} plants · plants ${money(pm.filter(m => m.id === 'GTN').reduce((s, m) => s + m.sell, 0))}${pm.some(m => m.kit) ? ' · kit ' + money(pm.filter(m => m.kit).reduce((s, m) => s + m.sell, 0)) : ''}${pm.some(m => m.fin || m.stake) ? ' · soil, mulch, stakes ' + money(pm.filter(m => m.fin || m.stake).reduce((s, m) => s + m.sell, 0)) : ''} · labour ${money(r.lab)} · ${num(r.ph, 1)} h</div></div>
   <div class="tabs">${['F', 'S', 'P'].map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
   <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>
-  ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
+  ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}${(r.parts[0] || {}).cal ? `<div class="ok sm">Planting hours calibrated ×${num(r.parts[0].cal, 2)} from ${CAL && CAL.factors[474944] ? CAL.factors[474944].n : '?'} real jobs</div>` : ''}
   <div class="card"><h2>Planting questions</h2>
     <label>Sun</label>${seg('sun', [['F', 'Full sun'], ['P', 'Part sun'], ['S', 'Shade']])}
     <label style="margin-top:10px">Deer pressure</label>${seg('deer', [['none', 'None'], ['some', 'Some'], ['heavy', 'Heavy']])}
@@ -807,7 +889,7 @@ function vPlanting(a, it) {
     <label style="margin-top:10px">Height limit</label>${seg('height', [['any', 'Any'], ['medium', 'Under ~6 ft'], ['small', 'Low only']])}
     <label style="margin-top:10px">Colour season</label><div class="chips">${[['Sp', 'Spring'], ['Su', 'Summer'], ['Au', 'Autumn'], ['Wi', 'Winter']].map(([v, l]) => `<button class="chip ${q.seasons.includes(v) ? 'on' : ''}" data-act="pseason" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${q.evergreen ? 'on' : ''}" data-act="ptog" data-k="evergreen">Evergreen</button><button class="chip ${q.native ? 'on' : ''}" data-act="ptog" data-k="native">Native</button></div>
-    <label style="margin-top:10px">Theme: which look does the client like?</label><div class="thgrid">${M.themes.map(t => `<button class="thcard ${q.theme === t.id ? 'on' : ''}" data-act="ptheme" data-v="${t.id}" aria-pressed="${q.theme === t.id}"><span class="thpics">${(PP.themes[t.id] || []).slice(0, 2).map(x => ppImg(x)).join('')}</span><span>${q.theme === t.id ? '✓ ' : ''}${esc(t.name)}</span></button>`).join('')}</div>
+    <label style="margin-top:10px">Theme: which look does the client like?</label><div class="thgrid">${M.themes.map(t => `<button class="thcard ${q.theme === t.id ? 'on' : ''}" data-act="ptheme" data-v="${t.id}" aria-pressed="${q.theme === t.id}"><span class="thpics">${(PP.themes[t.id] || []).slice(0, 3).map(x => ppImg(x)).join('')}</span><span>${q.theme === t.id ? '✓ ' : ''}${esc(t.name)}</span></button>`).join('')}</div>
     <label style="margin-top:10px">Irrigation on these plants (sets the warranty wording)</label>${seg('irr', [['yes', 'Yes, working'], ['no', 'No, hand watering']])}
     <label style="margin-top:10px">Bed area (sq ft: sets the plan${it.lv === 2 ? ' and the soil and mulch finish' : ''})<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
     ${areaSrc && !(+q.bed > 0) ? `<div class="bar" style="margin-top:6px"><button class="s o" data-act="useBed" data-v="${esc(areaSrc.m.area)}">Use ${esc(itemTitle(areaSrc))}: ${esc(areaSrc.m.area)} sq ft</button></div>` : ''}
@@ -816,6 +898,7 @@ function vPlanting(a, it) {
     <div class="bar" style="margin-top:8px"><button class="s o" data-act="addPlanting">Add planting for another bed</button><button class="s o" data-act="addKey" data-k="hedge">Add a hedge</button></div></div>
   ${(PP.pairs || []).length ? `<div class="card"><h2>This or that</h2><div class="mut sm">Show the client both and tap the one they like. It goes straight into the plant schedule; tap it again to take it out.</div>${PP.pairs.filter(g => !g.hedge || (it.tt || {})[g.id]).map(g => ttGroup(it, g)).join('')}<div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>` : ''}
   ${plantSchedule(a, it)}
+  ${bloomHtml(it, tierTab) ? `<div class="card">${bloomHtml(it, tierTab)}</div>` : ''}
   <div class="card"><label>Name on estimate<input data-bind-item="name" value="${esc(it.name || '')}" placeholder="Planting"></label>
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials</label>
     <label style="margin-top:10px">Item notes (internal)<textarea data-bind-item="note">${esc(it.note || '')}</textarea></label>
@@ -839,7 +922,7 @@ function vHedge(a, it) {
     if (e.sun && !e.sun.includes(q.sun || 'P')) warn.push('Not for ' + sunName[q.sun || 'P']);
     const pk = v && target <= k2.h[1] && hedgePicks(k2, v.rows, target, n || 2), yr = x => hedgeYears(k2, x.h, target);
     const when = pk ? (yr(pk.P) === 0 ? (yr(pk.F) === 0 ? `${target} ft from day one` : `${target} ft from day one, or in about ${yr(pk.F)} year${yr(pk.F) > 1 ? 's' : ''} from smaller plants`) : `${target} ft in about ${yr(pk.P)} to ${yr(pk.F)} years`.replace(/(\d+) to \1 years/, '$1 years').replace('about 1 years', 'about 1 year')) : '';
-    return { k2, v, warn, html: `<button class="ttcard ${hd.kind === k2.id ? 'on' : ''}" data-act="hgKind" data-k="${esc(k2.id)}" aria-pressed="${hd.kind === k2.id}" ${v ? '' : 'disabled'}>${ppImg(k2.img)}<b>${hd.kind === k2.id ? '✓ ' : ''}${esc(k2.name)}</b><ul>${k2.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul><span class="mut sm">Planted ${num(k2.sp, 2)} ft apart${n ? ': ' + n + ' plants' : ''}${when ? ' · ' + esc(when) : ''}</span>${warn.map(w => `<span class="tag w">${esc(w)}</span>`).join(' ')}</button>` };
+    return { k2, v, warn, html: `<button class="ttcard ${hd.kind === k2.id ? 'on' : ''}" data-act="hgKind" data-k="${esc(k2.id)}" aria-pressed="${hd.kind === k2.id}" ${v ? '' : 'disabled'}>${ppImg(k2.img || (k2.epic && (PP.epics || {})[k2.pe]) || '')}<b>${hd.kind === k2.id ? '✓ ' : ''}${esc(k2.name)}</b><ul>${k2.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul><span class="mut sm">Planted ${num(k2.sp, 2)} ft apart${n ? ': ' + n + ' plants' : ''}${when ? ' · ' + esc(when) : ''}</span>${warn.map(w => `<span class="tag w">${esc(w)}</span>`).join(' ')}</button>` };
   }).sort((x, y) => (x.v ? 0 : 2) + (x.warn.length ? 1 : 0) - ((y.v ? 0 : 2) + (y.warn.length ? 1 : 0)));
   const vs = k ? hedgeVarieties(k) : [], cur = (it.plants || []).find(p => p.hg);
   // the three levels side by side: plant size, years to the height asked for, price
@@ -849,7 +932,7 @@ function vHedge(a, it) {
   <div class="pricebar sticky"><div><div class="mut">${TN[tierTab]} · ${esc(tierWhat(it, tierTab))}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${(it.plants || []).reduce((s, p) => s + plQty(p, tierTab), 0)} plants · plants ${money(pm.filter(m => m.id === 'GTN').reduce((s, m) => s + m.sell, 0))}${pm.some(m => m.kit) ? ' · kit ' + money(pm.filter(m => m.kit).reduce((s, m) => s + m.sell, 0)) : ''}${pm.some(m => m.fin || m.stake) ? ' · soil, mulch, stakes ' + money(pm.filter(m => m.fin || m.stake).reduce((s, m) => s + m.sell, 0)) : ''} · labour ${money(r.lab)} · ${num(r.ph, 1)} h</div></div>
   <div class="tabs">${['F', 'S', 'P'].map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
   <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>
-  ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
+  ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}${(r.parts[0] || {}).cal ? `<div class="ok sm">Planting hours calibrated ×${num(r.parts[0].cal, 2)} from ${CAL && CAL.factors[474944] ? CAL.factors[474944].n : '?'} real jobs</div>` : ''}
   <div class="card"><h2>The hedge</h2>
     <label>Hedge length (ft)<input type="number" inputmode="decimal" min="0" data-hg="len" value="${esc(hd.len || '')}"></label>
     <label style="margin-top:10px">Height the client wants</label><div class="seg">${(HR.heights || [3, 4, 6, 8, 10]).map(v => `<button class="${target === v ? 'on' : ''}" data-act="hgH" data-v="${v}">${v} ft</button>`).join('')}</div>
@@ -879,10 +962,11 @@ function pickerSheet(it) {
     <div class="row" style="margin-top:10px"><label>Search<input id="pkSearch" value="${esc(q.search || '')}" placeholder="e.g. lavender, Pieris"></label>
     <label>Type<select id="pkType"><option value="">All types</option>${types.map(t => `<option ${q.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
     <div class="chips"><button class="chip ${q.inStock !== false ? 'on' : ''}" data-act="pkTog" data-k="inStock">In stock</button><button class="chip ${q.taggedOnly ? 'on' : ''}" data-act="pkTog" data-k="taggedOnly">Matches tags only</button></div>
+    <div class="row" style="align-items:flex-end"><label>Not on Green Thumb's list? Name the plant<input id="pkOther" placeholder="e.g. Ribes sanguineum 'King Edward VII'"></label><button class="s o" data-act="pkOther" style="margin-bottom:12px">Add as order in</button></div>
     <div class="mut sm">${byV.size} varieties match${byV.size > 80 ? ', showing 80' : ''}. Best fit for this bed first. Plants marked unverified have no sun, deer, water or height tags, so nothing has been checked: they never go into an automatic plan. Stock ${esc(PL.stock_date)}.</div>
     <div id="pkList">${list.map(([v, l]) => {
       const r0 = l[0];
-      return `<div class="it">${ppImg(PP.pics[v], 'pth')}<div class="n"><b>${esc(v)}</b><div class="mut sm">${esc(r0.type)}${r0.sun ? ` · ${{ F: 'full sun', P: 'part sun', S: 'shade' }[r0.sun] || ''}${r0.deer === 'R' ? ' · deer resistant' : ''}${r0.water === 'L' ? ' · drought tolerant' : ''}${r0.evergreen === 'Y' ? ' · evergreen' : ''}${seasonHit(r0, q.seasons).map(x => ' · ' + SEASON_NAME[x] + ' colour').join('')}` : ' <span class="tag w">unverified</span>'}</div><div class="sm">${l.map(r => `<span class="tag">${esc(r.pot)} ${money0(r.price[0] * (1 + M.plant_markup))} · ${r.qty}</span>`).join(' ')}</div></div>
+      return `<div class="it">${ppImg(plantPic(v), 'pth')}<div class="n"><b>${esc(v)}</b><div class="mut sm">${esc(r0.type)}${r0.sun ? ` · ${{ F: 'full sun', P: 'part sun', S: 'shade' }[r0.sun] || ''}${r0.deer === 'R' ? ' · deer resistant' : ''}${r0.water === 'L' ? ' · drought tolerant' : ''}${r0.evergreen === 'Y' ? ' · evergreen' : ''}${seasonHit(r0, q.seasons).map(x => ' · ' + SEASON_NAME[x] + ' colour').join('')}` : ' <span class="tag w">unverified</span>'}</div><div class="sm">${l.map(r => `<span class="tag">${esc(r.pot)} ${money0(r.price[0] * (1 + M.plant_markup))} · ${r.qty}</span>`).join(' ')}</div></div>
       ${has.has(v) ? '<span class="tag">added</span>' : `<input class="qty" type="number" min="1" step="1" inputmode="numeric" value="3" data-pkq="${esc(v)}"><button class="s" data-act="pkAdd" data-v="${esc(v)}">Add</button>`}</div>`;
     }).join('') || '<div class="mut">No plants match. Loosen the questions or turn off In stock.</div>'}</div></div>`;
 }
@@ -977,7 +1061,7 @@ function buildPlan(it, seed, opt) {
         const r = PIDX.row(x.v, picks[t]), stock = r && r.qty > 0 ? r.qty : got;
         qt[t] = Math.max(1, Math.min(stock, Math.round(got * (t === 'F' ? R.density_F : t === 'P' ? R.density_P : 1))));
       });
-      out.push({ variety: x.v, type: PIDX.byVar[x.v][0].type, qty: role === 'feature' ? got : qt.S, qt, role, layer, pe: c.e.id, cn: c.e.name, pick: picks });
+      out.push({ variety: x.v, type: PIDX.byVar[x.v][0].type, qty: role === 'feature' ? got : qt.S, qt, role, layer, pe: c.e.id, cn: c.e.cn || c.e.name, pick: picks });
       left -= got;
     }
     return left;
@@ -1324,15 +1408,17 @@ function vPresent() {
       let prevT = null;
       const cols = ts.map(t => {
         const f = features(it, t, a), sup = prev.size > 0 && [...prev].every(x => f.includes(x));
-        const col = { t, sup: it.kind !== 'planting' && sup ? prevT : null, f: f.map(x => ({ x, plus: prev.size > 0 && !prev.has(x) })) };
+        // a planting level with the same plants, sizes and price as the one before it says so (one size in stock)
+        const same = it.kind === 'planting' && prevT && sup && f.length === prev.size && Math.abs(E.priceItem(it, t, opts(a), PIDX).sell - E.priceItem(it, prevT, opts(a), PIDX).sell) < 0.005 ? prevT : null;
+        const col = { t, same, sup: it.kind !== 'planting' && sup ? prevT : null, f: f.map(x => ({ x, plus: prev.size > 0 && !prev.has(x) })) };
         if (col.sup) col.f = col.f.filter(z => z.plus); else col.f.sort((x, y) => (y.plus ? 1 : 0) - (x.plus ? 1 : 0));
         prev = new Set(f); prevT = t; return col;
       });
       return `<div class="cv-item">${bannerHtml(s)}<div class="body">
         <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc((it.kind === 'family' && OCA.lead(it.fam)) || s.lead || '')}</div>${it.kind === 'family' && OCA.intro(it.fam) ? `<div class="mut" style="margin-top:4px">${esc(OCA.intro(it.fam))}</div>` : ''}
-        ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}${it.kind === 'planting' ? plantBriefHtml(it) + plantStrip(it) : ''}
-        <div class="tiers">${cols.map(({ t, f, sup }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}" aria-pressed="${t === ch}">
-          <div class="th"><span class="nm">${TN[t]}</span>${t === ch ? '<span class="sel">Selected</span>' : t === 'S' ? '<span class="tag S">Recommended</span>' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>
+        ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}${it.kind === 'planting' ? plantBriefHtml(it) + plantStrip(it) + bloomHtml(it, ch) + plantCareHtml(it) : ''}
+        <div class="tiers">${cols.map(({ t, f, sup, same }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}" aria-pressed="${t === ch}">
+          <div class="th"><span class="nm">${TN[t]}</span>${t === ch ? '<span class="sel">Selected</span>' : t === 'S' ? '<span class="tag S">Recommended</span>' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>${same ? `<div class="evr">Same as ${TN[same]} for this item</div>` : ''}
           ${(c => c ? `<div class="sm" style="margin:-2px 0 6px">${esc(c[1])}</div><ul class="feat key">${c[2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '')(it.kind === 'family' ? OCA.card(it.fam, t) : null)}${it.kind === 'family' && OCA.card(it.fam, t) ? '' : `${sup ? `<div class="evr">Everything in ${TN[sup]}${f.length ? ', plus:' : ''}</div>` : ''}<ul class="feat">${f.slice(0, it.kind === 'planting' ? 12 : (it.kind === 'family' && OCA.card(it.fam, t) && !sup) ? 4 : 6).map(z => `<li class="${z.plus && !sup ? 'plus' : sup ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul>`}</button>`).join('')}</div>
         ${choicesHtml(a, it, ch, 'cvSel') ? `<div class="choices"><h3>Your ${TN[ch]} choices</h3>${choicesHtml(a, it, ch, 'cvSel')}</div>` : ''}
         ${(s.scope || []).length && it.kind !== 'planting' && !(it.kind === 'family' && OCA.card(it.fam, ch)) ? `<div class="mut" style="margin-top:8px">${esc(s.scope[0])}</div>` : ''}${r.assess ? '<div class="mut">Firm price follows a short on-site assessment.</div>' : ''}${r.tm ? '<div class="mut">Time and materials. The total shown is an estimate.</div>' : ''}</div></div>`;
@@ -1383,9 +1469,6 @@ function vPresent() {
   ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Priced at a site visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
   <div class="cv-foot"><img src="icons/logo-full.png" alt="Outside Concepts Landscaping"><div class="sm mut">Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca${(CO().phone || '').trim() ? ' · ' + esc(CO().phone.trim()) : ''}</div>${CO().review ? `<a class="sm" href="${esc(CO().review)}" target="_blank" rel="noopener">Read our Google reviews</a>` : ''}</div></div>`;
 }
-function plantBullets(it, t) {
-  return (it.plants || []).filter(p => plQty(p, t) > 0).map(p => { const r = plantRow(p, t); return p.variety + (r ? ' (' + r.pot + (r.size && r.size !== '-' ? ', ' + r.size : '') + ')' : ''); });
-}
 
 // ---------- Homeworks payload ----------
 // Homeworks text fields are formatted (HTML): plain line breaks collapse into one paragraph there.
@@ -1426,6 +1509,9 @@ function estRows(a, it, t, parts, r) {
     const inc = features(it, t, job.areas.find(a => a.items.includes(it))).filter(x => !plantBullets(it, t).includes(x) && !/^and \d+ more plants$/.test(x));
     if (inc.length) rows.push(`<strong>Included:</strong> ${esc(inc.join('; '))}`);
     const pb = plantBullets(it, t); if (pb.length) rows.push(`<strong>Plants:</strong> ${esc(pb.join('; '))}`);
+    const bs = bloomSpan(it, t); if (bs) rows.push(`<strong>In flower:</strong> ${esc(bs)}`);
+    const care = plantCare(it); if (care.water.length) rows.push(`<strong>Watering schedule:</strong> ${esc(care.water.join('; '))}`);
+    rows.push(`<strong>Substitutions:</strong> ${esc(care.notes[0])}`);
   }
   if (P.length > 1) rows.push(`<strong>Services:</strong> ${esc([...new Set(P.map(p => { const s = E.S[p.sid]; return s ? s.name.split('|')[0].trim() : ''; }).filter(Boolean))].join('; '))}`);
   const sel = [...new Set(P.flatMap(p => OCC.groups(p.sid).length || OCC.FIXED[p.sid] ? OCC.summary(it, t, p.sid) : []))];
@@ -1559,6 +1645,7 @@ function buildPayload() {
         if (it.kind === 'planting') {
           const p = r.parts[0], br = plantBrief(it);
           if (br.hedge || br.theme || br.site.length || br.bed || br.irr) b.li.push('Planting brief: ' + [br.hedge && 'hedge ' + br.hedge + ' (' + (hedgeKind(it).sp) + ' ft apart, strip ' + it.q.bed + ' sq ft)', br.theme && 'style ' + br.theme, br.site.join(', '), br.bed && 'bed ' + br.bed + ' sq ft', br.irr].filter(Boolean).join(' · '));
+          if (PL && PL.stock_date) b.li.push('Green Thumb stock list of ' + PL.stock_date + (p.cal ? ' · planting hours calibrated ×' + num(p.cal, 2) : ''));
           p.mats.filter(m => m.id !== 'GTN').forEach(m => b.li.push(`${m.kit ? 'Install kit' : m.fin ? 'Finish' : 'Staking'} ${m.name}: ${num(m.q, 2)} ${m.unit} · cost ${money(m.cost)} · sell ${money(m.sell)}`));
           p.mats.filter(m => m.id === 'GTN').forEach(m => b.li.push(`${m.q} × ${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''} · cost ${money(m.cost)} · sell ${money(m.sell)} · ${num(m.h, 2)} h each${m.floor ? ' (hedge minimum by height)' : ''}${m.orderIn ? ' · ORDER IN' : m.q > m.stock ? ' · STOCK ' + m.stock : ''}`));
           p.parts.forEach(x => b.li.push(`Labour ${x.name}: ${x.extra ? (x.count ? x.count + ' trees · ' : '') : x.count + ' plants · '}${num(x.ph, 2)} h · ${money(x.lab)}`));
@@ -2133,10 +2220,18 @@ document.addEventListener('click', async e => {
     }
     case 'picker': sheet = { type: 'picker', f: {} }; renderSheet(); break;
     case 'pkTog': sheet.f[d.k] = !(Object.assign({ inStock: true }, it.q, sheet.f)[d.k]); renderSheet(); break;
+    case 'pkOther': {
+      const v = (($('#pkOther') || {}).value || '').trim(); if (!v) break;
+      if (PIDX.byVar[v]) { toast('That plant is on the list: add it below'); break; }
+      if ((it.plants || []).some(p => p.variety === v)) { toast('Already on the schedule'); break; }
+      // not on the stock list: an order-in line that cannot be sent until the supplier price is typed on the schedule
+      it.plants.push({ variety: v, type: '', qty: 1, pick: {}, manual: { pot: '#2', cost: '' } });
+      save(); renderSheet(); toast(`${v} added as order in. Enter the supplier price on the plant schedule.`); break;
+    }
     case 'pkAdd': {
       const v = d.v, inp = document.querySelector(`[data-pkq="${CSS.escape(v)}"]`), qty = Math.max(1, parseInt(inp && inp.value) || 1);
       const r0 = (PIDX.byVar[v] || [])[0];
-      it.plants.push(Object.assign({ variety: v, type: r0 ? r0.type : '', qty, pick: it.lv === 2 && r0 ? levelPicks(v, PIDX.palOf && PIDX.palOf[v] ? layerRole(PIDX.palOf[v].layer) : roleOf(r0)) : picksFor(v) }, PIDX.palOf && PIDX.palOf[v] ? { cn: PIDX.palOf[v].name, layer: PIDX.palOf[v].layer } : {}, r0 && !r0.sun ? { unv: true } : {}));
+      it.plants.push(Object.assign({ variety: v, type: r0 ? r0.type : '', qty, pick: it.lv === 2 && r0 ? levelPicks(v, PIDX.palOf && PIDX.palOf[v] ? layerRole(PIDX.palOf[v].layer) : roleOf(r0)) : picksFor(v) }, PIDX.palOf && PIDX.palOf[v] ? { cn: PIDX.palOf[v].cn || PIDX.palOf[v].name, layer: PIDX.palOf[v].layer } : {}, r0 && !r0.sun ? { unv: true } : {}));
       fixPlants(job); save(); const y = $('#sheet .in').scrollTop; renderSheet(); $('#sheet .in').scrollTop = y; toast(`Added ${qty} × ${v}`); break;
     }
     case 'planBuild': case 'planShuffle': {

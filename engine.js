@@ -355,9 +355,11 @@
       });
       const f = opts.f || {}, rate = (M.rates && M.rates.Standard) || 80;
       const fx = taskFactor('PLANT-1G', f); // ground conditions: roots, rock
+      // hours measured on finished planting jobs (the calibration file, under the planting service) scale the benchmark
+      const cf = (opts.cal && opts.cal[474944]) || 1; if (cf !== 1) o.cal = cf;
       [[474944, small], [474945, large]].forEach(([sid, list]) => {
         const count = list.reduce((a, x) => a + x.n, 0); if (!count) return;
-        const ph = list.reduce((a, x) => a + x.h * x.n, 0) * fx;
+        const ph = list.reduce((a, x) => a + x.h * x.n, 0) * fx * cf;
         o.parts.push({ sid, name: (S[sid] || {}).name || 'Planting', count, lab: ph * rate, ph });
       });
       // one minimum for the whole planting item, and the minimum charge budgets the minimum time

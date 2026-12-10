@@ -298,3 +298,9 @@ img.pth{width:44px;height:44px;object-fit:cover;border-radius:8px;flex:none;floa
 .it>img.pth{float:none;margin:0}
 .pstrip{display:flex;gap:8px;overflow-x:auto;margin:10px 0 4px}.pstrip figure{margin:0;flex:0 0 116px}.pstrip img{width:116px;height:150px;object-fit:cover;border-radius:10px}.pstrip figcaption{font-size:12px;line-height:1.25;margin-top:4px}
 .pbrief{margin:8px 0 4px;font-size:15px;line-height:1.45}.pbrief b{font-weight:600}
+
+/* bloom calendar */
+.bcal{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}.bcal th{font-weight:500;color:var(--mut);padding:2px 0;text-align:center;width:6.2%}.bcal th:first-child{width:auto}
+.bcal td{padding:2px 1px}.bcal td.n{padding-right:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}.bcal .ev{color:var(--sea);font-size:10px}
+.bcal i{display:block;height:14px;border-radius:3px;background:var(--sky)}.bcal i.b{background:var(--brand)}.bcal i.o{background:var(--moss)}.bcal tr.sum td{border-top:1px solid var(--line);padding-top:5px;font-weight:600}.bcal tr.sum i.b{background:var(--fir2)}
+i.k{display:inline-block;width:14px;height:10px;border-radius:3px;vertical-align:baseline}i.k.b{background:var(--brand)}i.k.o{background:var(--moss)}

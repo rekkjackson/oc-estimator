@@ -13,7 +13,7 @@ const src = 'var PIDX = null, PL = null, M = null, jobs = [], job = null, PP = {
   + grab('// ---------- plants index ----------', '// ---------- titles, tiers ----------')
   + grab('// Which stock rows suit a bed.', 'function vPlanting(a, it) {')
   + grab('// ---------- one-tap planting plan ----------', '// ---------- add-work sheet ----------')
-  + '\nthis.api = { setPal: p => { PAL = p; linkPalette(); }, palOf: () => PIDX.palOf, pal: () => PAL, buildPlants, plantRow, picksFor, levelPicks, plQty, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, sizeFt, hedgeKinds, hedgeCount, hedgeRows, hedgeVarieties, hedgePicks, hedgeYears, hedgeApply, hedgeInfo, hedgeLine, hedgeWhen, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
+  + '\nthis.api = { setPal: p => { PAL = p; linkPalette(); }, palOf: () => PIDX.palOf, pal: () => PAL, buildPlants, plantRow, picksFor, levelPicks, plQty, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, sizeFt, hedgeKinds, hedgeCount, hedgeRows, hedgeVarieties, hedgePicks, hedgeYears, hedgeApply, hedgeInfo, hedgeLine, hedgeWhen, plainName, botName, plantPic, bloomMonths, plantCal, monthRanges, bloomSpan, plantCare, plantBullets, setPP: x => { PP = x; }, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
 const ctx = { console, Math, JSON, Object, Set, Map, String, Array, parseFloat, isNaN, E: null }; vm.createContext(ctx); vm.runInContext(src, ctx);
 const A = ctx.api;
 
@@ -138,7 +138,7 @@ const item = (q, extra) => Object.assign({ kind: 'planting', lv: 2, pick: 'S', p
 const names = r => r.plants.map(p => p.variety), ent = p => PE(p.pe), sQty = r => r.plants.reduce((a, p) => a + (p.role === 'feature' ? 0 : p.qt.S), 0);
 const base = A.buildPlan(item({}), 7);
 check('a plan builds from the palette', base.plants.length >= 6 && !base.err, base.err || names(base));
-check('every planned plant is a palette plant with its layer and common name', base.plants.every(p => p.pe && ent(p) && p.layer === ent(p).layer && p.cn === ent(p).name));
+check('every planned plant is a palette plant with its layer and common name', base.plants.every(p => p.pe && ent(p) && p.layer === ent(p).layer && p.cn === ent(p).cn));
 let bad6 = '';
 for (let seed = 1; seed <= 40 && !bad6; seed++) {
   const r = A.buildPlan(item({}), seed), heavy = A.buildPlan(item({ deer: 'heavy', height: 'medium' }), seed), tot = sQty(r);
@@ -340,6 +340,31 @@ check('a short hedge plant keeps its pot rate', near(hH(hx, 'F').h, 0.13) && !hH
 check('a 4 ft hedge plant in a #3 pot takes the height minimum, not the pot rate', near(hH(hx, 'S').h, 0.2) && hH(hx, 'S').floor === true, hH(hx, 'S').h);
 check('a 6 ft hedge plant in a #7 pot takes the height minimum', near(hH(hx, 'P').h, 0.33) && near(P4(hx, 'P').parts.find(x => x.sid === 474944).ph, 15 * 0.33), [hH(hx, 'P').h, P4(hx, 'P').parts.map(x => [x.sid, x.ph])]);
 check('the same plant picked by hand on a planting item keeps its pot rate', (() => { const k = A.plantRow(hx.plants[0], 'P').k, it2 = { kind: 'planting', lv: 2, q: {}, finish: false, plants: [{ variety: "Thuja plicata 'Excelsa'", qty: 15, pick: { F: k, S: k, P: k } }] }; return near(hH(it2, 'P').h, 0.315) && P4(it2, 'P').lab < P4(Object.assign({}, hx, { finish: false }), 'P').lab; })());
+
+// ---- 14. names, photos, bloom calendar, care notes, calibration ----
+PLset(STOCK2()); A.setPal(PALETTE);
+A.setPP({ pics: { 'Choisya ternata': 'plants/choisya.jpg' }, names: { 'Choisya ternata': 'Mexican orange blossom' }, epics: { lavender: 'plants/p-lavender.jpg', 'no-such': 'x.jpg' } });
+check('every palette plant has an everyday name in natural order', PALETTE.entries.every(e => e.cn && !/, /.test(e.cn)) && PALETTE.entries.find(e => e.id === 'cedar-western-red').cn === 'Western red cedar' && PALETTE.entries.find(e => e.id === 'fern-western-sword').cn === 'Western sword fern');
+check('everyday name: our label, then the name in brackets, then the palette name; codes in brackets are ignored', A.plainName('Choisya ternata') === 'Mexican orange blossom' && A.plainName("Taxus x media 'Hicksii' (Hicks Yew)") === 'Hicks Yew' && A.plainName("Lavandula angustifolia 'Theta'") === 'Lavender' && A.plainName("Heuchera 'Purple' (TNHEUNE)") !== 'TNHEUNE' && A.plainName('Unknownus plantus') === '', ['Choisya ternata', "Lavandula angustifolia 'Theta'", "Heuchera 'Purple' (TNHEUNE)"].map(A.plainName));
+check('a plant with no photo of its own shows the photo of its palette plant', A.plantPic('Choisya ternata') === 'plants/choisya.jpg' && A.plantPic("Lavandula angustifolia 'Theta'") === 'plants/p-lavender.jpg' && A.plantPic('Unknownus plantus') === '', [A.plantPic("Lavandula angustifolia 'Theta'")]);
+const bm = x => { const m = A.bloomMonths(x); return [[...m.b].sort((a, b) => a - b).join(), [...m.o].sort((a, b) => a - b).join()]; };
+check('bloom notes become months, wrapping over the new year', bm('Apr-Jun')[0] === '3,4,5' && bm('May')[0] === '4' && bm('Dec-Apr')[0] === '0,1,2,3,11' && bm('Sep-Mar')[0] === '0,1,2,8,9,10,11' && bm('Mar-May or Aug-Oct')[0] === '2,3,4,7,8,9' && bm('-')[0] === '' && bm('foliage')[0] === '', ['Apr-Jun', 'Dec-Apr', 'Sep-Mar', 'Mar-May or Aug-Oct'].map(bm));
+check('berries, stems, bark and fall colour count as other colour, not flower', bm('Apr-May, winter berries').join('|') === '3,4|0,1,11' && bm('bark, fall colour').join('|') === '|0,1,8,9,10,11' && bm('fall colour')[1] === '8,9,10');
+check('months read as ranges', A.monthRanges(new Set([2, 3, 4])) === 'March to May' && A.monthRanges(new Set([11, 0, 1, 5])) === 'June and December to February' && A.monthRanges(new Set([6])) === 'July' && A.monthRanges(new Set()) === '' && A.monthRanges(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])) === 'all year', [A.monthRanges(new Set([11, 0, 1, 5]))]);
+const calPlan = item({ sun: 'F' }, { plants: A.buildPlan(item({ sun: 'F' }), 7).plants });
+const calRows = A.plantCal(calPlan, 'S');
+check('the bloom calendar has a row for every plant on the level, named for the client', calRows.length === calPlan.plants.filter(p => A.plQty(p, 'S') > 0).length && calRows.every(r => r.name && r.b instanceof Set) && calRows.some(r => r.b.size > 0) && calRows.some(r => r.ev), calRows.map(r => [r.name, [...r.b]]));
+check('Premier-only plants are not on the Signature calendar', A.plantCal(calPlan, 'P').length >= calRows.length);
+check('the months in flower are summed for the estimate text', typeof A.bloomSpan(calPlan, 'S') === 'string' && A.bloomSpan(calPlan, 'S').length > 0 && A.bloomSpan(item({}), 'S') === '', A.bloomSpan(calPlan, 'S'));
+check('a plant outside the palette takes its months from the stock list season', (() => { PLset(STOCK()); const it2 = { kind: 'planting', lv: 2, q: {}, plants: lot('Lavender Test', 3) }; const r = A.plantCal(it2, 'S')[0]; PLset(STOCK2()); return [...r.b].sort((a, b) => a - b).join() === '5,6,7' && r.ev === true && r.name === 'Lavender Test'; })());
+check('plant lines for the client lead with the everyday name', (() => { const it2 = { kind: 'planting', lv: 2, q: {}, plants: [{ variety: 'Choisya ternata', qty: 3, pick: A.picksFor('Choisya ternata') }, { variety: "Buxus 'Gamma'", qty: 2, pick: A.picksFor("Buxus 'Gamma'") }] }; const b = A.plantBullets(it2, 'S'); return /^Mexican orange blossom \(Choisya ternata\), #\d/.test(b[0]) && /^Boxwood \(Buxus 'Gamma'\), #\d/.test(b[1]); })());
+check('hand watering gets the watering schedule; irrigation does not; both get the substitution note', A.plantCare({ q: { irr: 'no' } }).water.length === 5 && A.plantCare({ q: { irr: 'yes' } }).water.length === 0 && A.plantCare({ q: {} }).notes.length === 1 && /closest match in the same size/.test(A.plantCare({ q: {} }).notes[0]));
+// planting hours follow the calibration from real jobs, under the planting service
+PLset(STOCK());
+const calIt = { kind: 'planting', lv: 2, q: {}, finish: false, kit: false, plants: lot('Lavender Test', 40) };
+const noCal = E4.pricePlanting(calIt, 'S', { level: 1, f: {} }, A.PIDX()), withCal = E4.pricePlanting(calIt, 'S', { level: 1, f: {}, cal: { 474944: 1.25 } }, A.PIDX());
+check('calibration from real planting jobs scales planting hours and labour, not the plants', near(withCal.ph, noCal.ph * 1.25) && near(withCal.lab, noCal.lab * 1.25) && withCal.cal === 1.25 && !noCal.cal && near(withCal.mats[0].sell, noCal.mats[0].sell), [noCal.ph, withCal.ph]);
+check('a calibration for another service leaves planting alone', near(E4.pricePlanting(calIt, 'S', { level: 1, f: {}, cal: { 474938: 2 } }, A.PIDX()).lab, noCal.lab));
 
 console.log(JSON.stringify({ checked: n, failed: fails }));
 process.exit(fails ? 1 : 0);
