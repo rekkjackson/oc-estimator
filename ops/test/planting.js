@@ -13,7 +13,7 @@ const src = 'var PIDX = null, PL = null, M = null, jobs = [], job = null, PP = {
   + grab('// ---------- plants index ----------', '// ---------- titles, tiers ----------')
   + grab('// Which stock rows suit a bed.', 'function vPlanting(a, it) {')
   + grab('// ---------- one-tap planting plan ----------', '// ---------- add-work sheet ----------')
-  + '\nthis.api = { setPal: p => { PAL = p; linkPalette(); }, palOf: () => PIDX.palOf, pal: () => PAL, buildPlants, plantRow, picksFor, levelPicks, plQty, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
+  + '\nthis.api = { setPal: p => { PAL = p; linkPalette(); }, palOf: () => PIDX.palOf, pal: () => PAL, buildPlants, plantRow, picksFor, levelPicks, plQty, fixPlants, autoPot, plantFilter, plantFit, seasonHit, plantBrief, buildPlan, roleOf, sizeFt, hedgeKinds, hedgeCount, hedgeRows, hedgeVarieties, hedgePicks, hedgeYears, hedgeApply, hedgeInfo, hedgeLine, hedgeWhen, set: (m, pl) => { M = m; PL = pl; buildPlants(); return PIDX; }, PIDX: () => PIDX };';
 const ctx = { console, Math, JSON, Object, Set, Map, String, Array, parseFloat, isNaN, E: null }; vm.createContext(ctx); vm.runInContext(src, ctx);
 const A = ctx.api;
 
@@ -287,6 +287,51 @@ check('staking: two stakes, two ties and half an hour per tree', stk.mats.filter
 check('staking only where there is a tree', !P4(lvItem({ stakes: true }), 'S').mats.some(m => m.stake));
 check('quantities typed as text are cleaned per level', (() => { const it2 = lvItem(); it2.plants[0].qt = { F: '3', S: ' 4 ', P: '5.9' }; const r = E4.priceItem(it2, 'P', { level: 1, hourly: 'flat', f: {} }, A.PIDX()); return r.parts[0].mats.find(m => m.name === 'Rhododendron Test').q === 5; })());
 check('a hand-picked plant has one quantity on every level', ['F', 'S', 'P'].every(t => P4({ kind: 'planting', lv: 2, q: {}, finish: false, plants: lot('Lavender Test', 7) }, t).mats[0].q === 7));
+
+// ---- 13. hedge builder ----
+check('heights are read from the stock list size', [['5-6 ft', 5.5], ['6 ft+', 6], ['3ft', 3], ['4 ft. +', 4], ['8 - 9 ft', 8.5], ['3m+', 9.8], ['2.5 m', 8.2], ['3 cm / 10 ft', 10], ["4-5'", 4.5], ['', null], ['-', null], ['5 cm', null], ['Small', null]].every(([x, h]) => A.sizeFt(x) === h), ['5-6 ft', '3m+', '2.5 m', '3 cm / 10 ft', '5 cm'].map(A.sizeFt));
+const HSTOCK = () => [
+  row("Thuja plicata 'Excelsa'", 'Conifer', '#2', '2-3 ft', 500, 18), row("Thuja plicata 'Excelsa'", 'Conifer', '#3', '4 ft', 200, 25), row("Thuja plicata 'Excelsa'", 'Conifer', '#7', '6 ft+', 300, 41),
+  row("Thuja plicata 'Excelsa'", 'Conifer', '#15', '7 ft', 4, 55), row("Thuja plicata 'Excelsa'", 'Conifer', '#20', '8-9 ft', 100, 92), row("Thuja plicata 'Excelsa'", 'Conifer', '#45', 'Standard Top Worked', 50, 195),
+  row('Prunus lusitanica Test', 'General', '#2', '2 ft+', 300, 20), row('Prunus lusitanica Test', 'General', '#7', 'Standard 6 ft / 2.5-3 ft STD', 80, 85),
+  row("Buxus 'Green Test'", 'General', '#2', '', 100, 18), row("Buxus 'Green Test'", 'General', '#5', '', 70, 35), row("Buxus sempervirens 'Variegata'", 'General', '#1', '', 100, 12),
+  row("Cupressocyparis x leylandii 'One'", 'Conifer', '#7', '6 ft', 100, 47), row("Cupressocyparis x leylandii 'Two'", 'Conifer', '#2', '4 ft', 100, 21), row("Cupressocyparis x leylandii 'Two'", 'Conifer', '#7', '6-8 ft', 100, 47),
+  row('Taxus x media Test', 'Conifer', '#20', '5 ft', 40, 120),
+];
+PLset(HSTOCK()); A.setPal(PALETTE);
+const HK = id => A.hedgeKinds().find(k => k.id === id);
+const mkHedge = (hd, q) => { const it2 = { kind: 'planting', lv: 2, pick: 'S', plants: [], hedge: Object.assign({ len: 40, h: 6, kind: 'excelsa', variety: '' }, hd), q: Object.assign({ sun: 'P', deer: 'some' }, q) }; it2.res = A.hedgeApply(it2); return it2; };
+check('the palette lists hedge plants, each tied to a palette plant', A.hedgeKinds().length >= 6 && A.hedgeKinds().every(k => PALETTE.entries.some(e => e.id === k.pe) && k.sp > 0 && k.grow > 0 && k.h[0] < k.h[1] && k.facts.length >= 2));
+check('the count comes from the length and the spacing, with an end plant', A.hedgeCount(40, HK('excelsa')) === 15 && A.hedgeCount(40, HK('boxwood')) === 33 && A.hedgeCount(2, HK('excelsa')) === 2 && A.hedgeCount(0, HK('excelsa')) === 0);
+const hx = mkHedge({});
+const hl = hx.plants[0], hrow = t => A.plantRow(hl, t);
+check('a hedge is one plant line with the same count on every level', hx.plants.length === 1 && hl.hg === 'excelsa' && hl.layer === 'hedge' && ['F', 'S', 'P'].every(t => hl.qt[t] === 15), hx.plants);
+check('levels are plant sizes: Foundation small, Premier at the height asked for', hrow('F').pot === '#2' && hrow('S').pot === '#3' && hrow('P').pot === '#7', ['F', 'S', 'P'].map(t => hrow(t).pot));
+check('large stock, standards and sizes without enough stock are not picked', !['F', 'S', 'P'].some(t => ['#15', '#20', '#45'].includes(hrow(t).pot)));
+check('years to the height asked for come from the growth rate', ['F', 'S', 'P'].map(t => A.hedgeInfo(hx, t).yrs).join() === '2,1,0', ['F', 'S', 'P'].map(t => A.hedgeInfo(hx, t)));
+check('the hedge strip sets the area for the soil and mulch', +hx.q.bed === 120);
+const hp = t => P4(hx, t);
+check('a hedge prices through the planting engine with no flags', ['F', 'S', 'P'].every(t => hp(t).sell > 0 && !hp(t).flags.length), hp('S').flags);
+check('hedge levels climb in price', hp('F').sell < hp('S').sell && hp('S').sell < hp('P').sell, ['F', 'S', 'P'].map(t => hp(t).sell));
+check('Foundation has no soil or mulch; Signature and Premier do', !hp('F').mats.some(m => m.fin) && hp('S').mats.filter(m => m.fin).length === 2 && hp('P').mats.filter(m => m.fin).length === 2);
+check('a longer hedge never costs less', [10, 20, 40, 80, 160].map(len => P4(mkHedge({ len }), 'S').sell).every((v, i, l) => !i || v >= l[i - 1]));
+const hTall = mkHedge({ h: 10 });
+check('a height no rated size reaches takes the tallest and says how long', A.plantRow(hTall.plants[0], 'P').pot === '#7' && A.hedgeInfo(hTall, 'P').yrs === 2, A.hedgeInfo(hTall, 'P'));
+const hLow = mkHedge({ kind: 'boxwood', h: 2, len: 20 });
+check('a plant with no listed height gets a usual height for its pot, marked as an estimate', hLow.plants[0].variety === "Buxus 'Green Test'" && A.hedgeInfo(hLow, 'F').est === true && A.hedgeInfo(hLow, 'F').h0 === 0.75 && A.hedgeInfo(hLow, 'F').yrs === 4, A.hedgeInfo(hLow, 'F'));
+check('a variety the hedge kind rules out is never used', !A.hedgeVarieties(HK('boxwood')).some(x => /Variegata/.test(x.v)));
+const hOne = mkHedge({ kind: 'laurel' });
+check('one size in stock: every level plants it, and the standard form is left out', ['F', 'S', 'P'].every(t => A.plantRow(hOne.plants[0], t).pot === '#2') && hOne.plants[0].qt.S === 17);
+check('with one size the levels still differ by the soil and mulch', P4(hOne, 'F').sell < P4(hOne, 'S').sell && near(P4(hOne, 'S').sell, P4(hOne, 'P').sell));
+const hLey = mkHedge({ kind: 'leyland' });
+check('among varieties the one with the most sizes is planted; another can be asked for', hLey.plants[0].variety === "Cupressocyparis x leylandii 'Two'" && mkHedge({ kind: 'leyland', variety: "Cupressocyparis x leylandii 'One'" }).plants[0].variety === "Cupressocyparis x leylandii 'One'");
+check('a hedge plant with only large stock is not offered', A.hedgeVarieties(HK('yew')).length === 0 && mkHedge({ kind: 'yew' }).res.err && mkHedge({ kind: 'yew' }).plants.length === 0);
+check('no length or no plant: nothing is added and the reason is given', mkHedge({ len: '' }).res.err === 'Enter the hedge length' && mkHedge({ kind: '' }).res.err === 'Choose a hedge plant');
+const hMix = mkHedge({}); hMix.plants.push({ variety: "Buxus 'Green Test'", qty: 3, pick: A.picksFor("Buxus 'Green Test'") }); hMix.hedge.len = 80; A.hedgeApply(hMix);
+check('changing the length rebuilds the hedge line and keeps plants added by hand', hMix.plants.length === 2 && hMix.plants.find(p => p.hg).qt.S === 28 && hMix.plants.some(p => !p.hg && p.qty === 3) && +hMix.q.bed === 240);
+check('the brief names the hedge', A.plantBrief(hx).hedge === '40 ft of Excelsa cedar, to be kept at about 6 ft' && A.plantBrief(item({})).hedge === '');
+check('the outputs say what goes in and when the hedge is at height', A.hedgeLine(hx, 'F') === '15 Excelsa cedar along 40 ft, planted 3 ft apart' && A.hedgeWhen(hx, 'F') === 'Plants go in about 2.5 ft tall and typically reach 6 ft in about 2 years with regular watering' && A.hedgeWhen(hx, 'P') === 'Plants go in about 6 ft tall: at the 6 ft height from day one', [A.hedgeLine(hx, 'F'), A.hedgeWhen(hx, 'F'), A.hedgeWhen(hx, 'P')]);
+check('a height the plant does not grow to gets no time to height', (() => { const o = mkHedge({ kind: 'boxwood', h: 8, len: 20 }); return A.hedgeInfo(o, 'S').yrs === null && A.hedgeInfo(o, 'S').over === true && A.hedgeWhen(o, 'S') === 'Plants go in about 1 ft tall'; })());
 
 console.log(JSON.stringify({ checked: n, failed: fails }));
 process.exit(fails ? 1 : 0);

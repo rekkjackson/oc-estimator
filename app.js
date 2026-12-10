@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09f';
+const APP_VERSION = '2026.12.09g';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -168,12 +168,13 @@ function autoPot(variety, tier) {
 // ---------- titles, tiers ----------
 function itemTitle(it) {
   if (it.kind === 'family') return E.FAM[it.fam].name;
-  if (it.kind === 'planting') return it.name || 'Planting';
+  if (it.kind === 'planting') return it.name || (it.hedge ? 'Hedge planting' : 'Planting');
   return (E.S[it.svc] || {}).name || 'Service';
 }
 function tierSvcs(it, t) { return it.kind === 'family' ? (E.FAM[it.fam].tiers[t] || []) : it.kind === 'svc' ? [it.svc] : [474944]; }
 function tierWhat(it, t) {
   // lv 2 (planting items made since the levels were reworked): a level is how finished the bed is on day one
+  if (it.kind === 'planting' && it.hedge) return hedgeLine(it, t) ? (hedgeWhen(it, t) || hedgeLine(it, t)) + (t !== 'F' && it.finish !== false ? '. Garden soil and a bark mulch finish along the hedge.' : '.') : 'Hedge: enter the length and choose the plant.';
   if (it.kind === 'planting' && it.lv === 2) { const fin = it.finish !== false ? ', with garden soil and a bark mulch finish' : ''; return { F: 'Young plants at wider spacing. The bed fills in over a few seasons.', S: 'Established plants at standard spacing' + fin + '.', P: 'Mature plants set close for a full bed in the first year, with a feature plant' + (fin ? ', garden soil and a bark mulch finish' : '') + '.' }[t]; }
   if (it.kind === 'planting') return { F: 'Starter sizes (#1 to #2 pots)', S: 'Established sizes (#2 to #3 pots)', P: 'Feature sizes (#5 to #7 pots)' }[t];
   const sids = tierSvcs(it, t), fam = it.kind === 'family' ? E.FAM[it.fam].name : '';
@@ -320,7 +321,7 @@ function suggestions() {
     if (TILES.some(([t, gn]) => gn === g.g && tiles.includes(t))) score += 3;
     if (!score) return;
     g.x.forEach((x, i) => {
-      const key = String(x); const prev = out.get(key);
+      const key = x === 'planting' && g.k.includes('hedge') ? 'hedge' : String(x); const prev = out.get(key);
       const s = score - i * 0.3;
       if (!prev || prev.s < s) out.set(key, { key, s, why: g.g });
     });
@@ -329,11 +330,13 @@ function suggestions() {
 }
 function targetName(key) {
   if (key === 'planting') return 'Planting (plant picker)';
+  if (key === 'hedge') return 'Hedge (by length)';
   if (key.startsWith('f:')) return E.FAM[key.slice(2)].name + ' (3 options)';
   return (E.S[+key] || {}).name || key;
 }
-function inJob(key) { return job.areas.some(a => a.items.some(it => (key === 'planting' && it.kind === 'planting') || (key.startsWith('f:') && it.fam === key.slice(2)) || String(it.svc) === key)); }
+function inJob(key) { return job.areas.some(a => a.items.some(it => (key === 'planting' && it.kind === 'planting' && !it.hedge) || (key === 'hedge' && !!it.hedge) || (key.startsWith('f:') && it.fam === key.slice(2)) || String(it.svc) === key)); }
 function newItem(key) {
+  if (key === 'hedge') return { id: uid(), kind: 'planting', hedge: { len: '', h: 6, kind: '', variety: '' }, plants: [], q: { sun: 'P', deer: 'some', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: '' }, pick: 'S', m: {}, lv: 2 };
   if (key === 'planting') return { id: uid(), kind: 'planting', plants: [], q: { sun: 'P', deer: 'some', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: '' }, pick: 'S', m: {}, lv: 2 };
   if (key.startsWith('f:')) return { id: uid(), kind: 'family', fam: key.slice(2), pick: 'S', m: {}, cfg: {} };
   return { id: uid(), kind: 'svc', svc: +key, m: {}, cfg: {} };
@@ -602,7 +605,7 @@ function measCard(it, fields, nf) {
 const backBar = a => `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="area">← ${esc(a.name)}</button>${RET ? `<button class="s" data-act="go" data-v="${RET}">← Back to ${RET === 'send' ? 'Review and send' : RET === 'present' ? 'the proposal' : RET === 'conf' ? 'confidence' : 'the list'}</button>` : ''}</div>`; // area link, plus a way back to wherever the item was opened from
 function vItem() {
   const a = area(), it = itemOf(); if (!it) { view = 'area'; return vArea(); }
-  if (it.kind === 'planting') return vPlanting(a, it);
+  if (it.kind === 'planting') return it.hedge ? vHedge(a, it) : vPlanting(a, it);
   const ts = E.itemTiers(it);
   if (!ts.includes(tierTab)) tierTab = E.chosenTier(it);
   const o = opts(a), r = E.priceItem(it, tierTab, o, PIDX);
@@ -693,7 +696,7 @@ function ttGroup(it, g) {
 }
 function plantBriefHtml(it) {
   const b = plantBrief(it);
-  return b.theme || b.site.length ? `<div class="pbrief">${b.theme ? `<div><b>Garden style:</b> ${esc(b.theme)}</div>` : ''}${b.site.length ? `<div><b>Chosen for:</b> ${esc(b.site.join(', '))}</div>` : ''}</div>` : '';
+  return b.hedge || b.theme || b.site.length ? `<div class="pbrief">${b.hedge ? `<div><b>Hedge:</b> ${esc(b.hedge)}</div>` : ''}${b.theme ? `<div><b>Garden style:</b> ${esc(b.theme)}</div>` : ''}${b.site.length ? `<div><b>Chosen for:</b> ${esc(b.site.join(', '))}</div>` : ''}</div>` : '';
 }
 function plantStrip(it) {
   const ps = (it.plants || []).filter(p => plAny(p) && PP.pics[p.variety]);
@@ -757,7 +760,32 @@ function plantBrief(it) {
   if ((q.seasons || []).length) site.push(['Sp', 'Su', 'Au', 'Wi'].filter(x => q.seasons.includes(x)).map(x => SEASON_NAME[x]).join(', ').replace(/, ([^,]*)$/, ' and $1') + ' colour');
   if (q.evergreen) site.push('evergreen');
   if (q.native) site.push('native plants');
-  return { theme: th ? th.name : '', site: site.filter(Boolean), bed: +q.bed > 0 ? +q.bed : 0, irr: q.irr === 'yes' ? 'working irrigation on these plants' : q.irr === 'no' ? 'no irrigation: client waters by hand to the schedule' : '' };
+  const hk = typeof hedgeKind === 'function' ? hedgeKind(it) : null, hedge = hk && +it.hedge.len > 0 ? `${+it.hedge.len} ft of ${hk.name}, to be kept at about ${+it.hedge.h || 6} ft` : '';
+  return { hedge, theme: th ? th.name : '', site: site.filter(Boolean), bed: hedge ? 0 : +q.bed > 0 ? +q.bed : 0, irr: q.irr === 'yes' ? 'working irrigation on these plants' : q.irr === 'no' ? 'no irrigation: client waters by hand to the schedule' : '' };
+}
+// The plant schedule card: every plant with its quantity and size on the level in view, and the kit, finish and
+// staking switches. Shared by the planting screen and the hedge screen.
+function plantSchedule(a, it) {
+  const bedItem = a.items.find(x => x !== it && ((x.kind === 'family' && x.fam === 'beds') || [474938, 474939, 474940, 474941, 474942, 474943].includes(x.svc)));
+  return `<div class="card"><h2>Plant schedule</h2>
+    ${(it.plants || []).length ? `<table class="tbl"><thead><tr><th>Plant</th><th class="num">Qty</th><th>${TN[tierTab]} size</th><th></th></tr></thead><tbody>${it.plants.map((pl, i) => {
+      const opts2 = PIDX.byVar[pl.variety] || [];
+      const sel = (pl.pick || {})[tierTab], row = plantRow(pl, tierTab), qNow = plQty(pl, tierTab);
+      // large stock (#20 and up, B&B, wire basket, boxed) has no planting rate: hours for one plant are typed here
+      const big = row && !row.unpriced && E.plantHours(E.potNum(row.pot)) == null;
+      const hrs = big ? `<input type="number" inputmode="decimal" min="0" step="0.25" data-plh="${i}" value="${esc(pl.hrs || '')}" placeholder="Hours to plant each" aria-label="Hours to plant each" class="${+pl.hrs > 0 ? '' : 'need'}" style="margin-top:6px">` : '';
+      const tags = [pl.manual ? 'order in' : row && row.gone ? 'no longer listed' : row && !(row.qty > 0) ? 'out of stock' : '', big ? 'large stock' : '', !qNow && pl.qt && plQty(pl, 'P') > 0 ? 'Premier only' : '', pl.chk ? 'check size' : '', pl.unv ? 'unverified' : ''].filter(Boolean).map(x => `<span class="tag w">${x}</span>`).join(' ');
+      const size = pl.manual
+        ? `<div class="row"><select data-plmpot="${i}" aria-label="Pot size">${MANUAL_POTS.map(x => `<option ${x === (pl.manual.pot || '#5') ? 'selected' : ''}>${x}</option>`).join('')}</select><input type="number" inputmode="decimal" min="0" step="0.01" data-plmc="${i}" value="${esc(pl.manual.cost || '')}" placeholder="Supplier price each" aria-label="Supplier price each"></div>`
+        : `<select data-plpot="${i}">${row && row.gone ? `<option value="${esc(sel)}" selected>${esc(row.pot)}${row.size && row.size !== '-' ? ' ' + esc(row.size) : ''} · ${money(row.price[0] * (1 + M.plant_markup))} · no longer listed</option>` : ''}${opts2.map(r => `<option value="${esc(r.k)}" ${r.k === sel ? 'selected' : ''}>${esc(r.pot)}${r.size && r.size !== '-' ? ' ' + esc(r.size) : ''} · ${money(r.price[0] * (1 + M.plant_markup))} · ${r.qty} in stock</option>`).join('')}</select>`;
+      return `<tr><td>${ppImg(PP.pics[pl.variety], 'pth')}${esc(pl.variety)}<div class="mut sm">${pl.cn ? esc(pl.cn) + ' · ' + esc(LAYER_NAME[pl.layer] || '') : esc(pl.type || '') + (pl.role ? (pl.type ? ' · ' : '') + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : '')} ${tags}</div>${pl.pe && !pl.tt ? `<div class="bar" style="margin:4px 0 0;gap:6px"><button class="s ${pl.lock ? '' : 'o'}" data-act="plLock" data-i="${i}" aria-pressed="${!!pl.lock}">${pl.lock ? 'Kept ✓' : 'Keep'}</button><button class="s o" data-act="plSwap" data-i="${i}">Swap</button></div>` : ''}</td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(qNow)}"></td>
+      <td>${size}${hrs}</td>
+      <td><button class="s d" data-act="delPlant" data-i="${i}" aria-label="Remove">×</button></td></tr>`;
+    }).join('')}</tbody></table>` : `<div class="mut">${it.hedge ? 'No hedge yet. Enter the length and choose a hedge plant.' : 'No plants yet. Answer the questions, then open the plant picker.'}</div>`}
+    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:10px"><input type="checkbox" data-act="plKit" ${it.kit !== false ? 'checked' : ''}> Install kit with every plant: bone meal and fertilizer</label>
+    ${it.lv === 2 ? `<label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:8px"><input type="checkbox" data-act="plFinish" ${it.finish !== false ? 'checked' : ''}> Signature and Premier include ${E.PLANTING.finish.map(x => `${x.depth} in of ${x.id === 'soil' ? 'garden soil' : 'bark mulch'}`).join(' and ')} ${it.hedge ? 'along the hedge' : 'over the bed'}</label>${bedItem && it.finish !== false ? `<div class="mut sm" style="margin:2px 0 0 32px">This area also has ${esc(itemTitle(bedItem))}. Switch this off if that item already covers the soil and mulch.</div>` : ''}` : ''}
+    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:8px"><input type="checkbox" data-act="plStakes" ${it.stakes ? 'checked' : ''}> Stake the trees (#${E.PLANTING.stakes.from} and larger)</label>
+    <div class="mut sm" style="margin-top:8px">Green Thumb price by quantity break, plus ${Math.round(M.plant_markup * 100)}%. Each option picks the nearest pot size in stock; change any size here. Planting labour goes by pot size, from ${money(E.plantHours(1) * M.rates.Standard)} for a #1 to ${money(E.plantHours(15) * M.rates.Standard)} for a #15, with a ${money(E.PLANTING.min)} minimum. Large stock needs its hours typed in.</div></div>`;
 }
 function vPlanting(a, it) {
   const q = it.q; const o = opts(a);
@@ -765,7 +793,6 @@ function vPlanting(a, it) {
   const r = E.priceItem(it, tierTab, o, PIDX), tq = tierTab, pm = ((r.parts[0] || {}).mats) || [];
   // another item in this area that carries a bed area (its measurement can fill this one), and one that lays soil or mulch
   const areaSrc = a.items.find(x => x !== it && x.m && +x.m.area > 0);
-  const bedItem = a.items.find(x => x !== it && ((x.kind === 'family' && x.fam === 'beds') || [474938, 474939, 474940, 474941, 474942, 474943].includes(x.svc)));
   const seg = (k, vals) => `<div class="seg">${vals.map(([v, l]) => `<button class="${q[k] === v ? 'on' : ''}" data-act="pq" data-k="${k}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
   return `${backBar(a)}
   <h1>${esc(itemTitle(it))}</h1>
@@ -786,28 +813,56 @@ function vPlanting(a, it) {
     ${areaSrc && !(+q.bed > 0) ? `<div class="bar" style="margin-top:6px"><button class="s o" data-act="useBed" data-v="${esc(areaSrc.m.area)}">Use ${esc(itemTitle(areaSrc))}: ${esc(areaSrc.m.area)} sq ft</button></div>` : ''}
     <div class="bar"><button data-act="planBuild">${(it.plants || []).length ? 'Rebuild planting plan' : 'Build planting plan'}</button>${(it.plants || []).length && it.planSeed ? '<button class="o" data-act="planShuffle">Try other plants</button>' : ''}<button class="o" data-act="picker">Open plant picker</button></div>
     <div class="mut sm">The plan comes from your plant palette. The theme sets the mix of evergreen backbone, shrubs, perennials, groundcover, grasses and ferns; plants are spaced from their mature spread, a little closer so the bed fills in sooner; Foundation is wider and Premier closer, which also adds a feature tree that fits the bed. Tap Keep on the plants the client likes, then Try other plants changes only the rest; Swap changes one.</div>
-    <div class="bar" style="margin-top:8px"><button class="s o" data-act="addPlanting">Add planting for another bed</button></div></div>
-  ${(PP.pairs || []).length ? `<div class="card"><h2>This or that</h2><div class="mut sm">Show the client both and tap the one they like. It goes straight into the plant schedule; tap it again to take it out.</div>${PP.pairs.map(g => ttGroup(it, g)).join('')}<div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>` : ''}
-  <div class="card"><h2>Plant schedule</h2>
-    ${(it.plants || []).length ? `<table class="tbl"><thead><tr><th>Plant</th><th class="num">Qty</th><th>${TN[tierTab]} size</th><th></th></tr></thead><tbody>${it.plants.map((pl, i) => {
-      const opts2 = PIDX.byVar[pl.variety] || [];
-      const sel = (pl.pick || {})[tierTab], row = plantRow(pl, tierTab), qNow = plQty(pl, tierTab);
-      // large stock (#20 and up, B&B, wire basket, boxed) has no planting rate: hours for one plant are typed here
-      const big = row && !row.unpriced && E.plantHours(E.potNum(row.pot)) == null;
-      const hrs = big ? `<input type="number" inputmode="decimal" min="0" step="0.25" data-plh="${i}" value="${esc(pl.hrs || '')}" placeholder="Hours to plant each" aria-label="Hours to plant each" class="${+pl.hrs > 0 ? '' : 'need'}" style="margin-top:6px">` : '';
-      const tags = [pl.manual ? 'order in' : row && row.gone ? 'no longer listed' : row && !(row.qty > 0) ? 'out of stock' : '', big ? 'large stock' : '', !qNow && pl.qt && plQty(pl, 'P') > 0 ? 'Premier only' : '', pl.chk ? 'check size' : '', pl.unv ? 'unverified' : ''].filter(Boolean).map(x => `<span class="tag w">${x}</span>`).join(' ');
-      const size = pl.manual
-        ? `<div class="row"><select data-plmpot="${i}" aria-label="Pot size">${MANUAL_POTS.map(x => `<option ${x === (pl.manual.pot || '#5') ? 'selected' : ''}>${x}</option>`).join('')}</select><input type="number" inputmode="decimal" min="0" step="0.01" data-plmc="${i}" value="${esc(pl.manual.cost || '')}" placeholder="Supplier price each" aria-label="Supplier price each"></div>`
-        : `<select data-plpot="${i}">${row && row.gone ? `<option value="${esc(sel)}" selected>${esc(row.pot)}${row.size && row.size !== '-' ? ' ' + esc(row.size) : ''} · ${money(row.price[0] * (1 + M.plant_markup))} · no longer listed</option>` : ''}${opts2.map(r => `<option value="${esc(r.k)}" ${r.k === sel ? 'selected' : ''}>${esc(r.pot)}${r.size && r.size !== '-' ? ' ' + esc(r.size) : ''} · ${money(r.price[0] * (1 + M.plant_markup))} · ${r.qty} in stock</option>`).join('')}</select>`;
-      return `<tr><td>${ppImg(PP.pics[pl.variety], 'pth')}${esc(pl.variety)}<div class="mut sm">${pl.cn ? esc(pl.cn) + ' · ' + esc(LAYER_NAME[pl.layer] || '') : esc(pl.type || '') + (pl.role ? (pl.type ? ' · ' : '') + esc({ feature: 'feature', shrub: 'shrub', small: 'perennial / groundcover' }[pl.role]) : '')} ${tags}</div>${pl.pe && !pl.tt ? `<div class="bar" style="margin:4px 0 0;gap:6px"><button class="s ${pl.lock ? '' : 'o'}" data-act="plLock" data-i="${i}" aria-pressed="${!!pl.lock}">${pl.lock ? 'Kept ✓' : 'Keep'}</button><button class="s o" data-act="plSwap" data-i="${i}">Swap</button></div>` : ''}</td><td class="num"><input class="qty" type="number" min="0" step="1" inputmode="numeric" data-plq="${i}" value="${esc(qNow)}"></td>
-      <td>${size}${hrs}</td>
-      <td><button class="s d" data-act="delPlant" data-i="${i}" aria-label="Remove">×</button></td></tr>`;
-    }).join('')}</tbody></table>` : '<div class="mut">No plants yet. Answer the questions, then open the plant picker.</div>'}
-    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:10px"><input type="checkbox" data-act="plKit" ${it.kit !== false ? 'checked' : ''}> Install kit with every plant: bone meal and fertilizer</label>
-    ${it.lv === 2 ? `<label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:8px"><input type="checkbox" data-act="plFinish" ${it.finish !== false ? 'checked' : ''}> Signature and Premier include ${E.PLANTING.finish.map(x => `${x.depth} in of ${x.id === 'soil' ? 'garden soil' : 'bark mulch'}`).join(' and ')} over the bed</label>${bedItem && it.finish !== false ? `<div class="mut sm" style="margin:2px 0 0 32px">This area also has ${esc(itemTitle(bedItem))}. Switch this off if that item already covers the soil and mulch.</div>` : ''}` : ''}
-    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin-top:8px"><input type="checkbox" data-act="plStakes" ${it.stakes ? 'checked' : ''}> Stake the trees (#${E.PLANTING.stakes.from} and larger)</label>
-    <div class="mut sm" style="margin-top:8px">Green Thumb price by quantity break, plus ${Math.round(M.plant_markup * 100)}%. Each option picks the nearest pot size in stock; change any size here. Planting labour goes by pot size, from ${money(E.plantHours(1) * M.rates.Standard)} for a #1 to ${money(E.plantHours(15) * M.rates.Standard)} for a #15, with a ${money(E.PLANTING.min)} minimum. Large stock needs its hours typed in.</div></div>
+    <div class="bar" style="margin-top:8px"><button class="s o" data-act="addPlanting">Add planting for another bed</button><button class="s o" data-act="addKey" data-k="hedge">Add a hedge</button></div></div>
+  ${(PP.pairs || []).length ? `<div class="card"><h2>This or that</h2><div class="mut sm">Show the client both and tap the one they like. It goes straight into the plant schedule; tap it again to take it out.</div>${PP.pairs.filter(g => !g.hedge || (it.tt || {})[g.id]).map(g => ttGroup(it, g)).join('')}<div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>` : ''}
+  ${plantSchedule(a, it)}
   <div class="card"><label>Name on estimate<input data-bind-item="name" value="${esc(it.name || '')}" placeholder="Planting"></label>
+    <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials</label>
+    <label style="margin-top:10px">Item notes (internal)<textarea data-bind-item="note">${esc(it.note || '')}</textarea></label>
+    <div class="bar"><button class="s o" data-act="moveItem">Move to another area</button><button class="s d" data-act="delItem">Remove item</button></div></div>`;
+}
+// The hedge screen: length, height wanted, and one hedge plant chosen from photo cards. The levels are plant sizes.
+function vHedge(a, it) {
+  const q = it.q, hd = it.hedge, o = opts(a);
+  if (!['F', 'S', 'P'].includes(tierTab)) tierTab = E.chosenTier(it);
+  const r = E.priceItem(it, tierTab, o, PIDX), pm = ((r.parts[0] || {}).mats) || [];
+  const kinds = hedgeKinds(), k = hedgeKind(it), len = +hd.len || 0, target = +hd.h || 6, HR = (PAL || {}).hedge_rules || {};
+  const seg = (key, vals) => `<div class="seg">${vals.map(([v, l]) => `<button class="${q[key] === v ? 'on' : ''}" data-act="pq" data-k="${key}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
+  const sunName = { F: 'full sun', P: 'part sun', S: 'shade' };
+  // each hedge plant with what speaks against it for this hedge; the ones that suit come first
+  const cards = kinds.map(k2 => {
+    const e = ((PAL || {}).entries || []).find(x => x.id === k2.pe) || {}, n = hedgeCount(len, k2), v = hedgeVariety(k2, n || 2, k2.id === hd.kind ? hd.variety : '', target), warn = [];
+    if (!v) warn.push('Not on the stock list in a size we plant by rate');
+    if (target > k2.h[1]) warn.push(`Best kept under ${k2.h[1]} ft`);
+    if (target < k2.h[0]) warn.push(`Wants to grow taller: best from ${k2.h[0]} ft up`);
+    if ((q.deer === 'heavy' && e.deer !== 'R') || (q.deer === 'some' && e.deer === 'F')) warn.push('Deer browse it');
+    if (e.sun && !e.sun.includes(q.sun || 'P')) warn.push('Not for ' + sunName[q.sun || 'P']);
+    const pk = v && target <= k2.h[1] && hedgePicks(k2, v.rows, target, n || 2), yr = x => hedgeYears(k2, x.h, target);
+    const when = pk ? (yr(pk.P) === 0 ? (yr(pk.F) === 0 ? `${target} ft from day one` : `${target} ft from day one, or in about ${yr(pk.F)} year${yr(pk.F) > 1 ? 's' : ''} from smaller plants`) : `${target} ft in about ${yr(pk.P)} to ${yr(pk.F)} years`.replace(/(\d+) to \1 years/, '$1 years').replace('about 1 years', 'about 1 year')) : '';
+    return { k2, v, warn, html: `<button class="ttcard ${hd.kind === k2.id ? 'on' : ''}" data-act="hgKind" data-k="${esc(k2.id)}" aria-pressed="${hd.kind === k2.id}" ${v ? '' : 'disabled'}>${ppImg(k2.img)}<b>${hd.kind === k2.id ? '✓ ' : ''}${esc(k2.name)}</b><ul>${k2.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul><span class="mut sm">Planted ${num(k2.sp, 2)} ft apart${n ? ': ' + n + ' plants' : ''}${when ? ' · ' + esc(when) : ''}</span>${warn.map(w => `<span class="tag w">${esc(w)}</span>`).join(' ')}</button>` };
+  }).sort((x, y) => (x.v ? 0 : 2) + (x.warn.length ? 1 : 0) - ((y.v ? 0 : 2) + (y.warn.length ? 1 : 0)));
+  const vs = k ? hedgeVarieties(k) : [], cur = (it.plants || []).find(p => p.hg);
+  // the three levels side by side: plant size, years to the height asked for, price
+  const lv = cur ? ['F', 'S', 'P'].map(t => { const x = hedgeInfo(it, t), pr = E.priceItem(it, t, o, PIDX); return `<tr><td><b>${TN[t]}</b>${it.pick === t ? ' ✓' : ''}</td><td>${x && x.row ? esc(x.row.pot) + (x.h0 != null ? ' · ' + (x.est ? 'about ' : '') + ftText(x.h0) : '') : ''}</td><td>${x && x.yrs != null ? (x.yrs ? `about ${x.yrs} year${x.yrs > 1 ? 's' : ''}` : 'day one') : x && x.over ? 'does not grow that tall' : ''}</td><td class="num">${money(pr.sell)}</td></tr>`; }).join('') : '';
+  return `${backBar(a)}
+  <h1>${esc(itemTitle(it))}</h1>
+  <div class="pricebar sticky"><div><div class="mut">${TN[tierTab]} · ${esc(tierWhat(it, tierTab))}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${(it.plants || []).reduce((s, p) => s + plQty(p, tierTab), 0)} plants · plants ${money(pm.filter(m => m.id === 'GTN').reduce((s, m) => s + m.sell, 0))}${pm.some(m => m.kit) ? ' · kit ' + money(pm.filter(m => m.kit).reduce((s, m) => s + m.sell, 0)) : ''}${pm.some(m => m.fin || m.stake) ? ' · soil, mulch, stakes ' + money(pm.filter(m => m.fin || m.stake).reduce((s, m) => s + m.sell, 0)) : ''} · labour ${money(r.lab)} · ${num(r.ph, 1)} h</div></div>
+  <div class="tabs">${['F', 'S', 'P'].map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
+  <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>
+  ${r.flags.length ? `<div class="flag">${r.flags.map(esc).join('<br>')}</div>` : ''}
+  <div class="card"><h2>The hedge</h2>
+    <label>Hedge length (ft)<input type="number" inputmode="decimal" min="0" data-hg="len" value="${esc(hd.len || '')}"></label>
+    <label style="margin-top:10px">Height the client wants</label><div class="seg">${(HR.heights || [3, 4, 6, 8, 10]).map(v => `<button class="${target === v ? 'on' : ''}" data-act="hgH" data-v="${v}">${v} ft</button>`).join('')}</div>
+    <label style="margin-top:10px">Sun</label>${seg('sun', [['F', 'Full sun'], ['P', 'Part sun'], ['S', 'Shade']])}
+    <label style="margin-top:10px">Deer pressure</label>${seg('deer', [['none', 'None'], ['some', 'Some'], ['heavy', 'Heavy']])}
+    <label style="margin-top:10px">Irrigation on the hedge (sets the warranty wording)</label>${seg('irr', [['yes', 'Yes, working'], ['no', 'No, hand watering']])}</div>
+  <div class="card"><h2>Which hedge</h2><div class="mut sm">Show the client the photos and tap the one they like. The count comes from the length and that plant's spacing.</div>
+    <div class="ttgrid">${cards.map(c => c.html).join('')}</div>
+    ${vs.length > 1 ? `<label>Variety<select data-hgvar="1">${vs.map(x => `<option value="${esc(x.v)}" ${cur && cur.variety === x.v ? 'selected' : ''}>${esc(x.v)} · ${x.sizes} size${x.sizes > 1 ? 's' : ''}</option>`).join('')}</select></label>` : ''}
+    ${lv ? `<h3>Size and time to ${target} ft</h3><table class="tbl"><thead><tr><th>Level</th><th>Plants go in at</th><th>${target} ft in</th><th class="num">Price</th></tr></thead><tbody>${lv}</tbody></table><div class="mut sm">Growth is a typical rate for this plant with regular watering and feeding, not a promise. Each level's size can be changed on the plant schedule.</div>` : `<div class="mut">${esc(!len ? 'Enter the hedge length.' : !k ? 'Choose a hedge plant.' : 'That plant is not on the stock list in a size with a planting rate: add it from another hedge card or price it as large stock on a planting item.')}</div>`}
+    <div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>
+  ${plantSchedule(a, it)}
+  <div class="card"><label>Name on estimate<input data-bind-item="name" value="${esc(it.name || '')}" placeholder="Hedge planting"></label>
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials</label>
     <label style="margin-top:10px">Item notes (internal)<textarea data-bind-item="note">${esc(it.note || '')}</textarea></label>
     <div class="bar"><button class="s o" data-act="moveItem">Move to another area</button><button class="s d" data-act="delItem">Remove item</button></div></div>`;
@@ -1018,6 +1073,102 @@ function buildPlan(it, seed, opt) {
   return { plants: out, miss, short, evergreen: ev, seasons: seas };
 }
 
+// ---------- hedge builder ----------
+// A hedge is a planting item with one line: a hedge plant, counted from the length and that plant's spacing. The
+// three levels are plant sizes, which is how long the hedge takes to reach the height asked for; Signature and
+// Premier add soil and mulch along the hedge. Hedge kinds, spacing and growth rates live in data/palette.json.
+const hedgeKinds = () => (PAL && PAL.hedges) || [];
+const hedgeKind = it => hedgeKinds().find(k => k.id === ((it || {}).hedge || {}).kind) || null;
+const hedgeCount = (len, k) => len > 0 ? Math.max(2, Math.ceil(len / (k.sp || 3)) + 1) : 0;
+// height in feet from a stock list size ("5-6 ft", "6 ft+", "3m+", "3 cm / 10 ft"); null when it gives none
+function sizeFt(size) {
+  const s = String(size || '').toLowerCase(), avg = m => m ? (m[2] ? (+m[1] + +m[2]) / 2 : +m[1]) : null;
+  const ft = avg(s.match(/(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*(?:ft|feet|')/));
+  if (ft != null) return ft;
+  const m = avg(s.match(/(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?\s*m\b/));
+  return m != null ? Math.round(m * 3.281 * 10) / 10 : null;
+}
+// a stock row's height: from its size when the list gives one, else a usual height for that pot (est)
+function hedgeH(k, r) {
+  const h = sizeFt(r.size); if (h != null) return { h, est: false };
+  const tbl = k.potH || ((PAL || {}).hedge_rules || {}).potH || {}, n = E.potNum(r.pot);
+  const e = Object.keys(tbl).map(Number).sort((a, b) => a - b).reduce((v, p) => p <= n ? tbl[p] : v, null);
+  return e == null ? null : { h: e, est: true };
+}
+// stock rows a hedge can be planted from: in stock, a pot with a planting rate, not a standard or shaped form
+function hedgeRows(k, variety) {
+  const sk = ((PAL || {}).hedge_rules || {}).skip, skip = sk ? new RegExp(sk, 'i') : null;
+  return (PIDX.byVar[variety] || []).filter(r => r.qty > 0 && E.plantHours(E.potNum(r.pot)) != null && !(skip && skip.test(r.pot + ' ' + (r.size || ''))))
+    .map(r => Object.assign({ r }, hedgeH(k, r))).filter(x => x.h != null);
+}
+function hedgeVarieties(k) {
+  if (!PIDX) return [];
+  const rx = new RegExp(k.match, 'i'), ex = k.exc ? new RegExp(k.exc, 'i') : null;
+  return Object.keys(PIDX.byVar).filter(v => rx.test(v) && !(ex && ex.test(v)))
+    .map(v => { const rows = hedgeRows(k, v); return { v, rows, stock: rows.reduce((a, x) => a + x.r.qty, 0), sizes: new Set(rows.map(x => x.h)).size }; })
+    .filter(x => x.rows.length).sort((a, b) => b.sizes - a.sizes || b.stock - a.stock || (a.v < b.v ? -1 : 1));
+}
+// The variety to plant: the one asked for; else the kind's usual hedging selection when it has enough stock; else the
+// one with the most sizes in enough stock, then the one that reaches the height soonest.
+function hedgeVariety(k, n, want, target) {
+  const vs = hedgeVarieties(k), ok = x => x.rows.some(y => y.r.qty >= n), full = x => new Set(x.rows.filter(y => y.r.qty >= n).map(y => y.h)).size, pre = k.prefer ? new RegExp(k.prefer, 'i') : null;
+  const soon = x => { const pk = hedgePicks(k, x.rows, target || 6, n); return pk ? hedgeYears(k, pk.P.h, target || 6) : 99; };
+  return vs.find(x => x.v === want) || (pre && vs.find(x => pre.test(x.v) && ok(x))) || vs.slice().sort((a, b) => (ok(b) - ok(a)) || full(b) - full(a) || soon(a) - soon(b) || b.stock - a.stock)[0] || null;
+}
+// years for a plant of height h0 to reach the height asked for; 0 = already there
+const hedgeYears = (k, h0, target) => h0 >= target - (((PAL || {}).hedge_rules || {}).instant || 0.5) ? 0 : Math.max(1, Math.ceil((target - h0) / (k.grow || 1)));
+// Sizes for the three levels, from rows with enough stock when there are any.
+//   Premier:    the cheapest size already at the height asked for, or the tallest there is
+//   Foundation: the cheapest smaller size that still gets there within the longest wait we offer, else the quickest
+//   Signature:  a size between the two when there is one, else Foundation's (it then differs by the soil and mulch)
+function hedgePicks(k, rows, target, n) {
+  const cost = x => x.r.price[0], inst = ((PAL || {}).hedge_rules || {}).instant || 0.5;
+  let c = rows.filter(x => x.r.qty >= n); if (!c.length) c = rows.slice();
+  if (!c.length) return null;
+  const at = c.filter(x => x.h >= target - inst);
+  const P = at.length ? at.slice().sort((a, b) => cost(a) - cost(b) || a.h - b.h)[0] : c.slice().sort((a, b) => b.h - a.h || cost(a) - cost(b))[0];
+  const below = c.filter(x => x.h < P.h && cost(x) < cost(P));
+  const maxY = ((PAL || {}).hedge_rules || {}).max_years || 5, soonEnough = below.filter(x => hedgeYears(k, x.h, target) <= maxY);
+  const F = soonEnough.length ? soonEnough.slice().sort((a, b) => cost(a) - cost(b) || b.h - a.h)[0] : below.length ? below.slice().sort((a, b) => b.h - a.h || cost(a) - cost(b))[0] : P;
+  const mid = c.filter(x => x.h > F.h && x.h < P.h && cost(x) > cost(F) && cost(x) < cost(P)), half = (F.h + P.h) / 2;
+  const S = mid.length ? mid.slice().sort((a, b) => Math.abs(a.h - half) - Math.abs(b.h - half))[0] : F;
+  return { F, S, P };
+}
+// (Re)build the hedge line from the length, height and plant chosen. Plants added by hand stay.
+function hedgeApply(it) {
+  const hd = it.hedge || {}, k = hedgeKind(it), len = +hd.len || 0, target = +hd.h || 6;
+  const others = (it.plants || []).filter(p => !p.hg);
+  it.plants = others;
+  if (!k) return { err: 'Choose a hedge plant' };
+  if (!(len > 0)) return { err: 'Enter the hedge length' };
+  if (!PIDX) return { err: 'No plant stock list loaded' };
+  const n = hedgeCount(len, k), v = hedgeVariety(k, n, hd.variety, target);
+  if (!v) return { err: k.name + ' is not on the stock list in a size with a planting rate' };
+  const pk = hedgePicks(k, v.rows, target, n);
+  it.plants = others.concat({ variety: v.v, type: pk.S.r.type || '', qty: n, qt: { F: n, S: n, P: n }, role: 'shrub', layer: 'hedge', cn: k.name, hg: k.id, pick: { F: pk.F.r.k, S: pk.S.r.k, P: pk.P.r.k } });
+  (it.q = it.q || {}).bed = Math.round(len * (k.strip || 3));
+  return { n, variety: v.v };
+}
+// what one level of a hedge is: count, plant height at planting, years to the height asked for
+function hedgeInfo(it, t) {
+  const hd = (it || {}).hedge, k = hedgeKind(it), pl = k && (it.plants || []).find(p => p.hg);
+  if (!pl) return null;
+  const row = plantRow(pl, t), hh = row && !row.unpriced ? hedgeH(k, row) : null, target = +hd.h || 6;
+  const over = target > k.h[1];
+  return { k, n: plQty(pl, t), len: +hd.len || 0, target, row, over, h0: hh ? hh.h : null, est: hh ? hh.est : true, yrs: hh && !over ? hedgeYears(k, hh.h, target) : null };
+}
+const ftText = h => (Math.round(h * 2) / 2) + ' ft';
+// two sentences for the outputs: what goes in (count and spacing), and when the hedge is at the height asked for
+function hedgeLine(it, t) {
+  const x = hedgeInfo(it, t);
+  return x && x.n ? `${x.n} ${x.k.name} along ${x.len} ft, planted ${x.k.sp} ft apart` : '';
+}
+function hedgeWhen(it, t) {
+  const x = hedgeInfo(it, t); if (!x || !x.n || x.h0 == null) return '';
+  const go = `Plants go in about ${ftText(x.h0)} tall`;
+  return x.yrs == null ? go : x.yrs ? `${go} and typically reach ${x.target} ft in about ${x.yrs} year${x.yrs > 1 ? 's' : ''} with regular watering` : `${go}: at the ${x.target} ft height from day one`;
+}
+
 // ---------- add-work sheet ----------
 function addSheet() {
   const q = (sheet.q || '').toLowerCase();
@@ -1030,6 +1181,7 @@ function addSheet() {
   <label style="margin-top:10px">Search<input id="addSearch" value="${esc(sheet.q || '')}" placeholder="patio, mulch, hedge, irrigation…"></label>
   <div id="addList">${fam.length ? `<h3>With Foundation / Signature / Premier options</h3>${fam.map(f => `<div class="it"><div class="n"><b>${esc(f.name)}</b><div class="mut sm">${Object.keys(f.tiers).map(t => TN[t]).join(' · ')}</div></div><button class="s" data-act="addKey" data-k="f:${f.id}">Add</button></div>`).join('')}` : ''}
   ${!q || 'planting plants shrubs perennials'.includes(q) ? `<div class="it"><div class="n"><b>Planting</b><div class="mut sm">Questions, plan builder and Green Thumb plant picker. Priced by pot size, three levels</div></div><button class="s" data-act="addKey" data-k="planting">Add</button></div>` : ''}
+  ${!q || 'hedge privacy screen cedar laurel yew boxwood'.includes(q) ? `<div class="it"><div class="n"><b>Hedge</b><div class="mut sm">By length: height wanted, the hedge plant, time to privacy. Three levels</div></div><button class="s" data-act="addKey" data-k="hedge">Add</button></div>` : ''}
   <h3>Single services</h3>${svcs.map(s => `<div class="it"><div class="n"><b>${esc(s.name)}</b><div class="mut sm">${s.kind === 'assess' ? 'Assessment $45' : s.kind === 'unit' ? 'Priced by ' + esc(s.unit) : 'Built from tasks'} · ${s.id}</div></div><button class="s" data-act="addKey" data-k="${s.id}">Add</button></div>`).join('')}</div></div>`;
 }
 function extraSheet() {
@@ -1098,16 +1250,17 @@ function lookbookHtml(sids) {
 }
 
 // ---------- client presentation (proposal) ----------
-function itemKey(it) { return it.kind === 'family' ? 'f:' + it.fam : it.kind === 'planting' ? 'planting' : String(it.svc); }
+function itemKey(it) { return it.kind === 'family' ? 'f:' + it.fam : it.kind === 'planting' ? (it.hedge ? 'hedge' : 'planting') : String(it.svc); }
 // materials a client chooses or sees; base, bedding, fabric, joint and similar stay in the internal notes
 const CLIENT_MAT = new Set(['seed', 'soil', 'mulch', 'stone', 'edgeBoard', 'edgingBlock', 'pavers', 'border', 'wall', 'wallCaps', 'sod', 'boulders', 'slabUnits', 'timber', 'lights', 'controller']);
 function features(it, t, a) {
   if (it.kind === 'planting') {
     // what the level includes first, then the plants (at most 12 lines: a long schedule ends with a count)
     const mats = ((E.priceItem(it, t, opts(a), PIDX).parts[0] || {}).mats) || [], inc = [];
-    mats.filter(m => m.fin).forEach(m => inc.push(m.fin === 'soil' ? 'Garden blend soil worked into the bed' : `Bark mulch finish, ${m.depth} in deep`));
+    mats.filter(m => m.fin).forEach(m => inc.push(m.fin === 'soil' ? (it.hedge ? 'Garden blend soil worked in along the hedge' : 'Garden blend soil worked into the bed') : `Bark mulch finish, ${m.depth} in deep`));
     if (mats.some(m => m.kit)) inc.push('Bone meal and fertilizer with every plant');
     if (mats.some(m => m.stake)) inc.push('Trees staked');
+    if (it.hedge && hedgeLine(it, t)) inc.unshift(hedgeLine(it, t));
     const pb = plantBullets(it, t), room = 12 - inc.length;
     return inc.concat(pb.length > room ? pb.slice(0, room - 1).concat(`and ${pb.length - room + 1} more plants`) : pb);
   }
@@ -1142,6 +1295,7 @@ function addonsFor(a, it) {
   const have = new Set(job.areas.flatMap(x => x.items.map(itemKey)));
   return (M.addons[itemKey(it)] || []).map(String).filter(k => !have.has(k)).map(k => {
     if (k === 'planting') return { k, name: 'Planting', price: null };
+    if (k === 'hedge') return { k, name: 'Hedge', price: null };
     const tmp = newItem(k); tmp.m = Object.assign({}, it.m);
     const r = E.priceItem(tmp, E.chosenTier(tmp), opts(a), PIDX);
     const ok = r.sell > 0 && !r.assess && !r.flags.some(f => /Measurement missing|Enter hours|No labour/.test(f));
@@ -1272,6 +1426,7 @@ function estRows(a, it, t, parts, r) {
   const mt = measureText(it); if (mt) rows.push(`<strong>Measured:</strong> ${esc(mt)}`);
   if (it.kind === 'planting') {
     const br = plantBrief(it);
+    if (br.hedge) rows.push(`<strong>Hedge:</strong> ${esc(br.hedge + (hedgeWhen(it, t) ? '. ' + hedgeWhen(it, t) : ''))}`);
     if (br.theme) rows.push(`<strong>Garden style:</strong> ${esc(br.theme)}`);
     if (br.site.length) rows.push(`<strong>Chosen for:</strong> ${esc(br.site.join(', '))}`);
     const inc = features(it, t, job.areas.find(a => a.items.includes(it))).filter(x => !plantBullets(it, t).includes(x) && !/^and \d+ more plants$/.test(x));
@@ -1320,6 +1475,7 @@ function crewSheet(j) {
       const mt = measureText(it); if (mt) b.li.push('Measured: ' + mt);
       if (it.kind === 'planting') {
         const br = plantBrief(it);
+        if (br.hedge) b.li.push('Hedge: ' + br.hedge);
         if (br.theme) b.li.push('Garden style: ' + br.theme);
         if (br.site.length) b.li.push('Planned for: ' + br.site.join(', '));
         if (br.bed) b.li.push('Bed area: ' + br.bed + ' sq ft');
@@ -1408,7 +1564,7 @@ function buildPayload() {
         if (mm) b.li.push('Measurements: ' + mm);
         if (it.kind === 'planting') {
           const p = r.parts[0], br = plantBrief(it);
-          if (br.theme || br.site.length || br.bed || br.irr) b.li.push('Planting brief: ' + [br.theme && 'style ' + br.theme, br.site.join(', '), br.bed && 'bed ' + br.bed + ' sq ft', br.irr].filter(Boolean).join(' · '));
+          if (br.hedge || br.theme || br.site.length || br.bed || br.irr) b.li.push('Planting brief: ' + [br.hedge && 'hedge ' + br.hedge + ' (' + (hedgeKind(it).sp) + ' ft apart, strip ' + it.q.bed + ' sq ft)', br.theme && 'style ' + br.theme, br.site.join(', '), br.bed && 'bed ' + br.bed + ' sq ft', br.irr].filter(Boolean).join(' · '));
           p.mats.filter(m => m.id !== 'GTN').forEach(m => b.li.push(`${m.kit ? 'Install kit' : m.fin ? 'Finish' : 'Staking'} ${m.name}: ${num(m.q, 2)} ${m.unit} · cost ${money(m.cost)} · sell ${money(m.sell)}`));
           p.mats.filter(m => m.id === 'GTN').forEach(m => b.li.push(`${m.q} × ${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''} · cost ${money(m.cost)} · sell ${money(m.sell)} · ${num(m.h, 2)} h each${m.orderIn ? ' · ORDER IN' : m.q > m.stock ? ' · STOCK ' + m.stock : ''}`));
           p.parts.forEach(x => b.li.push(`Labour ${x.name}: ${x.extra ? (x.count ? x.count + ' trees · ' : '') : x.count + ' plants · '}${num(x.ph, 2)} h · ${money(x.lab)}`));
@@ -1957,6 +2113,8 @@ document.addEventListener('click', async e => {
       if (r.err || !r.plants.length) { toast(r.err || `No other ${LAYER_NAME[pl.layer]} in the palette suits this bed and is in stock.`); break; }
       it.plants.splice(i, 1, ...r.plants); fixPlants(job); save(); rerenderKeepScroll(); toast(`${pl.cn} swapped for ${r.plants[0].cn}`); break;
     }
+    case 'hgKind': it.hedge.kind = it.hedge.kind === d.k ? '' : d.k; it.hedge.variety = ''; hedgeApply(it); save(); rerenderKeepScroll(); break;
+    case 'hgH': it.hedge.h = +d.v; hedgeApply(it); save(); rerenderKeepScroll(); break;
     case 'useBed': it.q.bed = d.v; save(); rerenderKeepScroll(); break;
     case 'pq': it.q[d.k] = d.v; (it.qset = it.qset || {})[d.k] = true; save(); rerenderKeepScroll(); break;
     case 'pseason': { const l = it.q.seasons; const i = l.indexOf(d.v); i < 0 ? l.push(d.v) : l.splice(i, 1); save(); rerenderKeepScroll(); break; }
@@ -2001,7 +2159,7 @@ document.addEventListener('click', async e => {
     case 'delPlant': it.plants.splice(+d.i, 1); save(); rerenderKeepScroll(); break;
     // present
     case 'cvPick': { const ar = job.areas.find(x => x.id === d.a), x = ar.items.find(i => i.id === d.i); x.pick = d.t; save(); rerenderKeepScroll(); break; }
-    case 'cvAdd': { const ar = job.areas.find(x => x.id === d.a); const ni = addItem(ar, d.k); if (d.k !== 'planting') ni.m = Object.assign({}, (ar.items.find(i => (M.addons[itemKey(i)] || []).map(String).includes(d.k)) || {}).m || {}); save(); toast('Added ' + itemTitle(ni) + (d.k === 'planting' ? '. Pick plants on the Site tab.' : '')); rerenderKeepScroll(); break; }
+    case 'cvAdd': { const ar = job.areas.find(x => x.id === d.a); const ni = addItem(ar, d.k); if (d.k !== 'planting' && d.k !== 'hedge') ni.m = Object.assign({}, (ar.items.find(i => (M.addons[itemKey(i)] || []).map(String).includes(d.k)) || {}).m || {}); save(); toast('Added ' + itemTitle(ni) + (d.k === 'planting' ? '. Pick plants on the Site tab.' : '')); rerenderKeepScroll(); break; }
     case 'print': window.print(); break;
     case 'cvAll': job.areas.forEach(ar => ar.items.forEach(x => { if (E.itemTiers(x).includes(d.t)) x.pick = d.t; else if (E.itemTiers(x).length > 1) x.pick = E.itemTiers(x).slice(-1)[0]; })); save(); rerenderKeepScroll(); break;
     // send
@@ -2116,6 +2274,8 @@ document.addEventListener('change', async e => {
   if (t.dataset.plmc != null) { const pl = it.plants[+t.dataset.plmc]; if (pl.manual) pl.manual.cost = t.value; save(); rerenderKeepScroll(); return; }
   if (t.dataset.xt != null) { it.extra[+t.dataset.xt].tier = t.value; save(); rerenderKeepScroll(); return; }
   if (t.dataset.pqs) { it.q[t.dataset.pqs] = t.value; save(); rerenderKeepScroll(); return; }
+  if (t.dataset.hg) { it.hedge[t.dataset.hg] = t.value; hedgeApply(it); save(); rerenderKeepScroll(); return; }
+  if (t.dataset.hgvar) { it.hedge.variety = t.value; hedgeApply(it); save(); rerenderKeepScroll(); return; }
   if (t.dataset.ttl) { it.ttl = it.ttl || {}; it.ttl[t.dataset.ttl] = t.value; const g = PP.pairs.find(x => x.id === t.dataset.ttl), o = g && g.options.find(x => x.id === (it.tt || {})[g.id]), pl = g && (it.plants || []).find(p => p.tt === g.id); if (o && pl) pl.qty = ttQty(it, g, o); save(); rerenderKeepScroll(); return; }
   if (t.id === 'pkType') { sheet.f.type = t.value; renderSheet(); return; }
   if (t.dataset.act === 'tm') { it.tm = t.checked; save(); rerenderKeepScroll(); return; }

@@ -2,7 +2,7 @@
 """Browser tests for the field estimator. Exit 1 on any failure.
    OC_PASS=<passcode> python3 ops/test/ui.py [section ...]
 Sections: services tiles client responsive dig rules handoff functions (default: all)."""
-import json, sys, tempfile, os
+import json, re, sys, tempfile, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import open_app, exit_pin
 from playwright.sync_api import sync_playwright
@@ -351,35 +351,56 @@ def functions(p):
     check('tapping a theme selects it', pg.locator('.thcard.on[data-v=formal]').count() == 1)
     T('.thcard[data-v=formal]')
     check('tapping it again clears it', pg.locator('.thcard.on').count() == 0)
-    check('this-or-that pairs show two photo cards each', pg.locator('.ttcard').count() >= 10 and pg.locator('.ttcard img').count() == pg.locator('.ttcard').count())
+    check('this-or-that pairs show two photo cards each', pg.locator('.ttcard').count() >= 6 and pg.locator('.ttcard img').count() == pg.locator('.ttcard').count())
+    check('hedges are not a this-or-that any more: the planting screen offers the hedge builder', pg.locator('.ttcard[data-g^=hedge]').count() == 0 and pg.locator('[data-act=addKey][data-k=hedge]').count() == 1)
     n_before = pg.locator('[data-act=delPlant]').count()
-    hl = pg.locator('input[data-ttl=hedge-tall]').first
-    hl.fill('30'); hl.dispatch_event('change'); pg.wait_for_timeout(300)
-    T('.ttcard[data-g=hedge-tall][data-o=leyland]')
-    qty = lambda: pg.evaluate("(() => { const r = [...document.querySelectorAll('.tbl tbody tr')].find(x => /leylandii/i.test(x.textContent)); return r ? +r.querySelector('input.qty').value : 0; })()")
-    check('picking a hedge adds it with a count from the length', pg.locator('.ttcard.on[data-o=leyland]').count() == 1 and qty() == 11, f'qty {qty()}')
-    check('the picked plant shows its photo in the schedule', pg.locator('.tbl img.pth').count() >= 1)
-    hl = pg.locator('input[data-ttl=hedge-tall]').first
-    hl.fill('60'); hl.dispatch_event('change'); pg.wait_for_timeout(300)
-    check('changing the length updates the count', qty() == 21, f'qty {qty()}')
-    T('.ttcard[data-g=hedge-tall][data-o=excelsa]')
+    T('.ttcard[data-g=flowering][data-o=rhodo]')
     rows = lambda rx: pg.evaluate("rx => [...document.querySelectorAll('.tbl tbody tr')].filter(x => new RegExp(rx, 'i').test(x.textContent)).length", rx)
+    qty = lambda rx: pg.evaluate("rx => { const r = [...document.querySelectorAll('.tbl tbody tr')].find(x => new RegExp(rx, 'i').test(x.textContent)); return r ? +r.querySelector('input.qty').value : 0; }", rx)
+    check('picking a this-or-that plant adds it with its count', pg.locator('.ttcard.on[data-o=rhodo]').count() == 1 and qty('Vulcan') == 3, f"qty {qty('Vulcan')}")
+    check('the picked plant shows its photo in the schedule', pg.locator('.tbl img.pth').count() >= 1)
+    T('.ttcard[data-g=flowering][data-o=choisya]')
     # the client's pick replaces the same plant if the automatic plan already had it, so count rows by name
-    check('picking the other option swaps the plant', qty() == 0 and pg.locator('.ttcard.on[data-o=excelsa]').count() == 1 and rows('Excelsa') == 1 and rows('leylandii') == 0 and pg.locator('[data-act=delPlant]').count() <= n_before + 1)
+    check('picking the other option swaps the plant', pg.locator('.ttcard.on[data-o=choisya]').count() == 1 and rows('Choisya ternata') == 1 and rows('Vulcan') == 0 and pg.locator('[data-act=delPlant]').count() <= n_before + 1)
     pg.once('dialog', lambda d: d.accept())
     T('[data-act=planBuild]'); pg.wait_for_timeout(700)
-    check('rebuilding the plan keeps the this-or-that pick', pg.evaluate("[...document.querySelectorAll('.tbl tbody tr')].some(x => /Excelsa/.test(x.textContent))"))
-    T('.ttcard[data-g=hedge-tall][data-o=excelsa]')
-    check('tapping the pick again removes it', pg.locator('.ttcard.on').count() == 0 and not pg.evaluate("[...document.querySelectorAll('.tbl tbody tr')].some(x => /Excelsa/.test(x.textContent))"))
+    check('rebuilding the plan keeps the this-or-that pick', rows('Choisya ternata') == 1 and pg.locator('.ttcard.on[data-o=choisya]').count() == 1)
+    T('.ttcard[data-g=flowering][data-o=choisya]')
+    check('tapping the pick again removes it', pg.locator('.ttcard.on').count() == 0 and rows('Choisya ternata') == 0)
     check('planting screen fits the tablet', overflow(pg) <= 0, str(overflow(pg)))
-    T('.ttcard[data-g=hedge-tall][data-o=excelsa]')
+    # the hedge builder: its own item, counted from the length; the levels are plant sizes
+    T('[data-act=addKey][data-k=hedge]'); pg.wait_for_timeout(500)
+    check('a hedge opens its own screen with a length and photo cards', pg.locator('[data-act=hgKind]').count() >= 4 and pg.locator('input[data-hg=len]').count() == 1 and pg.locator('[data-act=planBuild]').count() == 0)
+    hl = pg.locator('input[data-hg=len]').first
+    hl.fill('40'); hl.dispatch_event('change'); pg.wait_for_timeout(300)
+    T('[data-act=hgKind][data-k=excelsa]'); pg.wait_for_timeout(300)
+    hq = lambda: pg.evaluate("(() => { const r = [...document.querySelectorAll('.tbl tbody tr')].find(x => x.querySelector('input.qty') && /Excelsa/.test(x.textContent)); return r ? +r.querySelector('input.qty').value : 0; })()")
+    check('choosing the hedge plant adds it with a count from the length', pg.locator('.ttcard.on[data-k=excelsa]').count() == 1 and hq() == 15, f'qty {hq()}')
+    hl = pg.locator('input[data-hg=len]').first
+    hl.fill('80'); hl.dispatch_event('change'); pg.wait_for_timeout(300)
+    check('changing the hedge length updates the count', hq() == 28, f'qty {hq()}')
+    lv = pg.evaluate("(() => { const t = [...document.querySelectorAll('.tbl')].find(x => !x.querySelector('input.qty')); return t ? [...t.querySelectorAll('tbody tr')].map(r => [...r.children].map(c => c.textContent.trim())) : []; })()")
+    lp = [float(re.sub(r'[^0-9.]', '', r[3]) or 0) for r in lv] if len(lv) == 3 else []
+    check('the hedge shows three levels with a plant size, a time to height and a price', len(lv) == 3 and all(r[1] and (r[2] == 'day one' or 'year' in r[2]) for r in lv), lv)
+    check('hedge levels step up in price', len(lp) == 3 and lp[0] > 0 and lp[0] <= lp[1] <= lp[2] and lp[0] < lp[2], lp)
+    T('[data-act=tier][data-t=S]')
+    bar = pg.locator('.pricebar').first.inner_text()
+    check('the hedge price bar says what the level is and prices soil and mulch', 'Plants go in about' in bar and 'bark mulch finish along the hedge' in bar and 'soil, mulch' in bar and '28 plants' in bar, bar)
+    T('[data-act=hgH][data-v="3"]'); pg.wait_for_timeout(300)
+    check('a lower height keeps the count and re-reads the time to height', hq() == 28 and pg.locator('[data-act=hgH].on[data-v="3"]').count() == 1)
+    check('hedge screen fits the tablet', overflow(pg) <= 0, str(overflow(pg)))
+    pg.once('dialog', lambda d: d.accept())
+    T('[data-act=delItem]'); pg.wait_for_timeout(400)
+    pg.locator('.it:has(b:text-is("Planting")) [data-act=openItem]').first.tap(); pg.wait_for_timeout(500)
+    check('back on the planting item after removing the hedge', pg.locator('[data-act=planBuild]').count() == 1)
+    T('.ttcard[data-g=flowering][data-o=choisya]')
     T('.thcard[data-v=formal]'); T('[data-act=pq][data-k=deer][data-v=heavy]'); T('[data-act=pq][data-k=irr][data-v=no]')
     T('[data-act=go][data-v=present]'); pg.wait_for_timeout(500)
     brief = pg.locator('.pbrief').first.inner_text() if pg.locator('.pbrief').count() else ''
     check('customer view shows the garden style and what the plants were chosen for', 'Garden style:' in brief and 'heavy deer pressure' in brief, brief)
     check('plant warranty wording follows the irrigation answer', 'as long as the watering schedule we leave with you is followed' in pg.locator('#main').inner_text())
     strip = pg.locator('.cv-item:has(.pstrip)').first.inner_html() if pg.locator('.pstrip').count() else ''
-    check('customer view shows photos with plain names and the credit', 'plants/excelsa.jpg' in strip and 'Excelsa cedar' in strip and 'Green Thumb' in strip, strip[:200])
+    check('customer view shows photos with plain names and the credit', 'plants/choisya.jpg' in strip and 'Mexican orange blossom' in strip and 'Green Thumb' in strip, strip[:200])
     check('customer view fits the tablet', overflow(pg) <= 0, str(overflow(pg)))
     pg.locator('[data-act=pinOpen]').first.tap(); pg.wait_for_timeout(400)
     for k in exit_pin():
