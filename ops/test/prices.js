@@ -123,6 +123,12 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   const s0 = sod(), s1 = sod({ soil: { on: true } }), sl = has(s0, 'soil');
   if (!sl || sl.on || has(s0, 'dumprun')) bad.push('SMALL SOD PILE should be offered, unticked, with no dump run');
   if (!(has(s1, 'soil').sell > 0) || !has(s1, 'dumprun') || !(has(s1, 'dumprun').sell > 0)) bad.push('SMALL SOD PILE when ticked should carry the dump fee and one dump run'); }
+// tree pruning: the third tree on costs less than the first two, and a young or dwarf tree less than a small one
+{ const tp = (c, size) => total(sv(474914), { count: c }, null, null, size ? { 'trees.size': size } : {}); n++;
+  const t2 = tp(2), t3 = tp(3), t5 = tp(5);
+  if (!(t3.work - t2.work < t2.work / 2 - 1) || !(t5.work > t3.work)) bad.push('TREE PRUNING: no step-down from the third tree');
+  if (!(t5.hours < 5 * tp(1).hours - 0.1)) bad.push('TREE PRUNING: five trees take as long as five single visits');
+  if (!(tp(5, 'young').work < tp(5, 'small').work && tp(5, 'small').work < t5.work)) bad.push('TREE PRUNING: sizes out of order'); }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }

@@ -79,7 +79,7 @@
       { id: 'diff', label: 'Difficulty', opts: [['easy', 'Easy: one storey, simple roofline ($7/ft)', {}], ['mod', 'Moderate: two storeys or some wrapping ($9/ft)', { f: 9 / 7 }], ['hard', 'Hard: steep, high or lots of wrapping ($11/ft)', { f: 11 / 7 }]], def: 'mod' },
     ] },
     trees: { svcs: [474914], qs: [
-      { id: 'size', label: 'Tree size', opts: [['small', 'Small (from the ground)', { f: 0.8 }], ['med', 'Medium (ladder)', {}], ['large', 'Large', { f: 1.6 }]], def: 'med' },
+      { id: 'size', label: 'Tree size', opts: [['young', 'Young or dwarf (under about 8 ft)', { f: 0.4 }], ['small', 'Small (from the ground)', { f: 0.8 }], ['med', 'Medium (ladder)', {}], ['large', 'Large', { f: 1.6 }]], def: 'med' },
       { id: 'last', label: 'Last pruned', opts: [['recent', 'Within 2 years', {}], ['long', 'Longer ago', { f: 1.4 }]], def: 'recent' },
     ] },
     raised: { svcs: [478122], qs: [
