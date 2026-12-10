@@ -210,7 +210,9 @@ const half = price(lot('Sedum Half', 12));
 check('a #1/2 pot is planted as a small plant', half.parts.length === 1 && half.parts[0].sid === 474944, half.parts);
 const graft = price(lot('Cherry Grafted', 2));
 check('"#10 Graft" is a 10 gallon plant: tree planting, no large-stock flag', graft.parts[0].sid === 474945 && !graft.flags.some(f => /large stock/.test(f)), graft.flags);
-check('"#10 Graft" gets the 10 gallon planting hours', Math.abs(graft.ph - 2 * 0.5) < 1e-9 && Math.abs(graft.lab - 80) < 1e-9, [graft.ph, graft.lab]);
+const PH = gal => E.PLANTING.hours.find(([g]) => g >= gal)[1]; // hours to plant one pot of that size, from the engine's table
+check('planting times average the job-calibrated 0.315 h on the usual mix of pots (57% #1, 23% #2, 16% #3, 4% #7)', Math.abs(0.57 * PH(1) + 0.23 * PH(2) + 0.16 * PH(3) + 0.04 * PH(7) - 0.315) < 0.01, 0.57 * PH(1) + 0.23 * PH(2) + 0.16 * PH(3) + 0.04 * PH(7));
+check('"#10 Graft" gets the 10 gallon planting hours', Math.abs(graft.ph - 2 * PH(10)) < 1e-9 && Math.abs(graft.lab - 2 * PH(10) * 80) < 1e-9, [graft.ph, graft.lab]);
 check('ball-and-burlap stock is flagged as large stock', price(lot('Spruce Big', 1)).flags.some(f => /large stock/.test(f)));
 check('"#20 - 4-6 ft" reads as a 20 gallon pot and is flagged as large stock', A.PIDX().byVar['Maple Twenty'][0].n === 20 && price(lot('Maple Twenty', 1)).flags.some(f => /large stock/.test(f)), A.PIDX().byVar['Maple Twenty'][0].n);
 check('sizes never step down from Foundation to Premier', A.PIDX().rows.every(r => { const p = { variety: r.variety, pick: A.picksFor(r.variety) }; const a = ['F', 'S', 'P'].map(t => A.plantRow(p, t).n); return a[0] <= a[1] && a[1] <= a[2]; }));
@@ -225,18 +227,20 @@ check('when the twin row goes, the plant falls back to the first row of that pot
 PLset(STOCK());
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 const l30 = price(lot('Lavender Test', 30));
-check('30 #1 plants: a tenth of an hour each at $80', near(l30.lab, 240) && near(l30.ph, 3), [l30.lab, l30.ph]);
-check('a #7 keeps the old $25.20', near(price(lot('Rhododendron Test', 10), 'P').lab, 252), price(lot('Rhododendron Test', 10), 'P').lab);
+check('30 #1 plants: the #1 time each at $80', near(l30.lab, 30 * PH(1) * 80) && near(l30.ph, 30 * PH(1)), [l30.lab, l30.ph]);
+check('a #7 is priced at the #7 time', near(price(lot('Rhododendron Test', 10), 'P').lab, 10 * PH(7) * 80), price(lot('Rhododendron Test', 10), 'P').lab);
 check('a bigger pot costs more to plant', (() => { const a = ['F', 'S', 'P'].map(t => price(lot('Rhododendron Test', 10), t).lab); return a[0] < a[1] && a[1] < a[2]; })());
 const mixed = price([{ variety: 'Lavender Test', qty: 2, pick: A.picksFor('Lavender Test') }, { variety: 'Maple Test', qty: 1, pick: A.picksFor('Maple Test') }]);
-check('one minimum for the whole planting item, small and large plants together', near(mixed.lab, 80) && mixed.parts.length === 2, [mixed.lab, mixed.parts]);
-check('the minimum charge budgets an hour', near(mixed.ph, 1), mixed.ph);
-check('above the minimum the labour is the sum of the plants', near(price([{ variety: 'Lavender Test', qty: 20, pick: A.picksFor('Lavender Test') }, { variety: 'Maple Test', qty: 2, pick: A.picksFor('Maple Test') }]).lab, 20 * 8 + 2 * 40));
+check('small and large plants are two parts of one planting item', mixed.parts.length === 2 && near(mixed.lab, mixed.parts.reduce((a, p) => a + p.lab, 0)), [mixed.lab, mixed.parts]);
+const tiny = price([{ variety: 'Lavender Test', qty: 2, pick: A.picksFor('Lavender Test') }]);
+check('one minimum for the whole planting item', near(tiny.lab, 80), tiny.lab);
+check('the minimum charge budgets an hour', near(tiny.ph, 1), tiny.ph);
+check('above the minimum the labour is the sum of the plants', near(price([{ variety: 'Lavender Test', qty: 20, pick: A.picksFor('Lavender Test') }, { variety: 'Maple Test', qty: 2, pick: A.picksFor('Maple Test') }]).lab, 20 * PH(1) * 80 + 2 * PH(10) * 80));
 const bigNo = price(lot('Spruce Big', 2));
 check('large stock with no hours blocks sending', bigNo.flags.some(f => BLOCK.test(f) && /large stock/.test(f)) && near(bigNo.lab, 80), bigNo.flags);
 const bigYes = price([{ variety: 'Spruce Big', qty: 2, hrs: '2.5', pick: A.picksFor('Spruce Big') }]);
 check('large stock with hours typed in is priced from them and unblocked', near(bigYes.lab, 2 * 2.5 * 80) && !bigYes.flags.some(f => BLOCK.test(f)), [bigYes.lab, bigYes.flags]);
-check('hours typed on a normal pot are ignored', near(price([{ variety: 'Lavender Test', qty: 30, hrs: '9', pick: A.picksFor('Lavender Test') }]).lab, 240));
+check('hours typed on a normal pot are ignored', near(price([{ variety: 'Lavender Test', qty: 30, hrs: '9', pick: A.picksFor('Lavender Test') }]).lab, 30 * PH(1) * 80));
 const k10 = price(lot('Lavender Test', 10));
 check('install kit: bone meal and fertilizer by pot size, sold as product', k10.mats.filter(m => m.kit).length === 2 && near(k10.kit, 0.3 * 6.83 * 1.25 + 0.3 * 7.35 * 1.25), k10.kit);
 check('the kit is part of the price', near(k10.mat, 10 * 8 * 0.95 * 1.4 + k10.kit), [k10.mat, k10.kit]);
@@ -248,7 +252,7 @@ check('an item with only the kit and no plants still reads as empty', E.pricePla
 const E2 = OCE.Engine(Object.assign({}, M, { materials: [{ id: 'PAX-005', name: 'Master fertilizer', unit: 'kg', landed: 10, markup: 0.5 }], factor_tasks: { ground: ['PLANT-'] }, factors: { ground: { normal: 1, rock: 1.75 } } }));
 const k2 = E2.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 10) }, 'S', { level: 1, f: {} }, A.PIDX());
 check('the kit fertilizer takes its price and markup from the master when it has the product', near(k2.kit, 0.3 * 6.83 * 1.25 + 0.3 * 10 * 1.5), k2.kit);
-check('rocky ground scales planting labour', near(E2.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 30) }, 'S', { level: 1, f: { ground: 'rock' } }, A.PIDX()).lab, 240 * 1.75));
+check('rocky ground scales planting labour', near(E2.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 30) }, 'S', { level: 1, f: { ground: 'rock' } }, A.PIDX()).lab, 30 * PH(1) * 80 * 1.75));
 const E3 = OCE.Engine(Object.assign({}, M, { planting: { hours: [[15, 0.5]], min: 50 } }));
 check('a planting table in the master replaces the built-in rates', near(E3.pricePlanting({ kind: 'planting', plants: lot('Lavender Test', 30) }, 'S', { level: 1, f: {} }, A.PIDX()).lab, 30 * 0.5 * 80));
 
@@ -335,13 +339,13 @@ check('a height the plant does not grow to gets no time to height', (() => { con
 
 // hedge plants have a least planting time by height: a tall cedar in a small pot takes longer than its pot says
 const hH = (it2, t) => P4(it2, t).mats.find(m => m.id === 'GTN');
-check('the least planting time by height: 4 ft 0.2 h, 5 ft 0.25, 6 ft 0.33, 7 ft 0.5; none below 4 ft or without a height', [[3.9, 0], [4, 0.2], [5.5, 0.25], [6, 0.33], [9, 0.5], [null, 0]].every(([ft, h]) => E4.hedgeFloor(ft) === h));
+check('the least planting time by height: 4 ft 0.5 h, 5 ft 0.625, 6 ft 0.83, 7 ft 1.25; none below 4 ft or without a height', [[3.9, 0], [4, 0.5], [5.5, 0.625], [6, 0.83], [9, 1.25], [null, 0]].every(([ft, h]) => E4.hedgeFloor(ft) === h));
 const HF = E4.PLANTING.hedge_factor;
 check('hedge plants carry the hedge factor on their planting time', HF > 1 && HF <= 1.3, HF);
-check('a short hedge plant takes its pot rate times the hedge factor', near(hH(hx, 'F').h, 0.13 * HF) && !hH(hx, 'F').floor, hH(hx, 'F').h);
-check('a 4 ft hedge plant in a #3 pot takes the height minimum, not the pot rate', near(hH(hx, 'S').h, 0.2 * HF) && hH(hx, 'S').floor === true, hH(hx, 'S').h);
-check('a 6 ft hedge plant in a #7 pot takes the height minimum', near(hH(hx, 'P').h, 0.33 * HF) && near(P4(hx, 'P').parts.find(x => x.sid === 474944).ph, 15 * 0.33 * HF), [hH(hx, 'P').h, P4(hx, 'P').parts.map(x => [x.sid, x.ph])]);
-check('the same plant picked by hand on a planting item keeps its pot rate', (() => { const k = A.plantRow(hx.plants[0], 'P').k, it2 = { kind: 'planting', lv: 2, q: {}, finish: false, plants: [{ variety: "Thuja plicata 'Excelsa'", qty: 15, pick: { F: k, S: k, P: k } }] }; return near(hH(it2, 'P').h, 0.315) && P4(it2, 'P').lab < P4(Object.assign({}, hx, { finish: false }), 'P').lab; })());
+check('a short hedge plant takes its pot rate times the hedge factor', near(hH(hx, 'F').h, PH(2) * HF) && !hH(hx, 'F').floor, hH(hx, 'F').h);
+check('a 4 ft hedge plant in a #3 pot takes the height minimum, not the pot rate', near(hH(hx, 'S').h, 0.5 * HF) && hH(hx, 'S').floor === true, hH(hx, 'S').h);
+check('a 6 ft hedge plant in a #7 pot takes the height minimum', near(hH(hx, 'P').h, 0.83 * HF) && near(P4(hx, 'P').parts.find(x => x.sid === 474944).ph, 15 * 0.83 * HF), [hH(hx, 'P').h, P4(hx, 'P').parts.map(x => [x.sid, x.ph])]);
+check('the same plant picked by hand on a planting item keeps its pot rate', (() => { const k = A.plantRow(hx.plants[0], 'P').k, it2 = { kind: 'planting', lv: 2, q: {}, finish: false, plants: [{ variety: "Thuja plicata 'Excelsa'", qty: 15, pick: { F: k, S: k, P: k } }] }; return near(hH(it2, 'P').h, PH(7)) && P4(it2, 'P').lab < P4(Object.assign({}, hx, { finish: false }), 'P').lab; })());
 
 // ---- 14. names, photos, bloom calendar, care notes, calibration ----
 PLset(STOCK2()); A.setPal(PALETTE);

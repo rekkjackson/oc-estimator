@@ -287,14 +287,15 @@
       return 99;
     }
     function plantUnit(row, qty) { const p = row.price; const i = qty >= 100 ? 3 : qty >= 50 ? 2 : qty >= 10 ? 1 : 0; return p[i] != null ? p[i] : p[0]; }
-    // Planting rates (approved 2026-12-09). The master may carry its own table as M.planting; until it does these apply.
+    // Planting rates. Times raised on 2026-12-10 (approved by Dave) so the usual mix of pots averages the master's
+    // job-calibrated 0.315 h a plant. The master may carry its own table as M.planting; until it does these apply.
     //   hours   person-hours to plant one plant, by pot size up to that many gallons, all in (set out, dig, plant,
-    //           backfill, water in). Sold at the Standard rate. Anchors: about ten #1 or five #5 pots an hour.
+    //           backfill, water in). Sold at the Standard rate. Anchors: four #1 or two #5 pots an hour.
     //   big     stock over the last size (#20 and up, B&B, wire basket, boxed): no rate. Hours are entered per job.
     //   min     one minimum for the whole planting item
     //   kit     what goes in with every plant unless switched off: grams of each product by pot size
     const PLANTING = Object.assign({
-      hours: [[1, 0.10], [2, 0.13], [3, 0.17], [5, 0.20], [7, 0.315], [10, 0.50], [15, 1.0]],
+      hours: [[1, 0.25], [2, 0.325], [3, 0.425], [5, 0.50], [7, 0.79], [10, 1.25], [15, 2.5]],
       min: 80,
       kit_g: [[1, 30], [3, 60], [7, 120], [15, 240], [999, 480]],
       kit: [{ id: 'KIT-BONE', name: 'Bone Magic 3-14-0 bone meal', landed: 6.83, markup: 0.25 }, { id: 'PAX-005', name: 'General garden fertilizer', landed: 7.35, markup: 0.25 }],
@@ -306,7 +307,7 @@
       stakes: { from: 10, mats: [['PAX-001', 2], ['PAX-002', 2]], task: 'TREE-STAKES' },
       //   hedge_floor  hedge plants only: the least time to plant one, by its height at planting in feet. A tall cedar
       //                in a small pot takes longer than its pot says. [height from, person-hours each]
-      hedge_floor: [[4, 0.2], [5, 0.25], [6, 0.33], [7, 0.5]],
+      hedge_floor: [[4, 0.5], [5, 0.625], [6, 0.83], [7, 1.25]],
       //   hedge_factor  hedge plants only: time on top of the single-plant rate for setting out the line and even spacing
       hedge_factor: 1.15,
     }, M.planting || {});
