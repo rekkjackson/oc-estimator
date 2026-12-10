@@ -130,6 +130,14 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   if (!(t5.hours < 5 * tp(1).hours - 0.1)) bad.push('TREE PRUNING: five trees take as long as five single visits');
   if (!(tp(5, 'young').work < tp(5, 'small').work && tp(5, 'small').work < t5.work)) bad.push('TREE PRUNING: sizes out of order');
   if (!(tp(1, 'young').work < tp(1, 'small').work && tp(1, 'small').work < tp(1).work)) bad.push('TREE PRUNING: one young or small tree is held at the medium price'); }
+// small jobs start low and meet the old prices at the old first step (Dave, 2026-12-10)
+{ const w = (id, m) => total(sv(id), m, null, null, {}).work; n++;
+  const near = (a, b) => Math.abs(a - b) < 0.5;
+  for (const [id, key, small, oldQ, oldP, bigQ, bigP] of [[474902, 'area', 2000, 7000, 80, 10000, 114.29], [474911, 'count', 2, 6, 240, 10, 400], [474912, 'len', 20, 40, 200, 60, 280], [474920, 'area', 1000, 4000, null, null, null], [474975, 'area', 80, 200, null, null, null]]) {
+    const s = w(id, { [key]: small }), o = w(id, { [key]: oldQ });
+    if (!(s < o)) bad.push('SMALL JOB ' + id + ': ' + small + ' costs as much as ' + oldQ);
+    if (oldP != null && (!near(o, oldP) || !near(w(id, { [key]: bigQ }), bigP))) bad.push('SMALL JOB ' + id + ': prices at ' + oldQ + ' and ' + bigQ + ' moved (' + o + ', ' + w(id, { [key]: bigQ }) + ')');
+    let prev = 0; for (let q = small / 2; q <= oldQ * 3; q += oldQ / 8) { const p = w(id, { [key]: q }); if (p < prev - 0.01) bad.push('SMALL JOB ' + id + ': price falls as size rises near ' + q); prev = p; } } }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }

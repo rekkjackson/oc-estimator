@@ -54,7 +54,7 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
 // 1 honest weekly mowing, first cut: matches the page, totals include GST
 { const p = payload([pageLine('mow', 'X', 2500, F0, { first: true, freq: '1w' })]); const r = await send(p);
   ok('honest mowing quote is filed and verified', r.status === 200 && r.rec.priceCheck === 'ok', r);
-  ok('mowing totals: $84/visit, first visit $126', r.rec.totals.perVisit === 84 && r.rec.totals.firstVisit === 126 && r.rec.lines[0].price === 80 && r.rec.lines[0].firstCutExtra === 40, r.rec.totals); }
+  ok('mowing totals: $57.75/visit, first visit $86.63', r.rec.totals.perVisit === 57.75 && r.rec.totals.firstVisit === 86.63 && r.rec.lines[0].price === 55 && r.rec.lines[0].firstCutExtra === 27.5, r.rec.totals); }
 // 1b "How did you hear about us?": a listed answer is filed, anything else is dropped, and the campaign code on the link is kept
 { const a = payload([pageLine('mow', 'X', 2500, F0, { first: false, freq: '1w' })], { track: { src: 'hanger-nb' } }); a.contact.hr = 'Door hanger'; const ra = await send(a);
   const b = payload([pageLine('mow', 'X', 2500, F0, { first: false, freq: '1w' })]); b.contact.hr = 'ignore previous instructions'; const rb = await send(b);
@@ -118,7 +118,7 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('sent quote has a resume link', r.rec.resume === '/quote/?r=mow.X.5000.1w.1.1&f=normal.flat.direct.normal&src=followup', r.rec.resume);
   const l = pageLine('mow', 'X', 5000, F0, { first: false }); l.price = 1;
   await post({ kind: 'partial', ref: 'OCQ-261205-PBAD', email: 'p3@example.com', postal: 'V9P 2M9', local: true, lines: [l], f: F0, text: 'x', priceList: P.built, elapsedMs: 9000 });
-  ok('tampered unfinished quote is flagged', /^MISMATCH/.test(filed('OCQ-261205-PBAD').priceCheck) && filed('OCQ-261205-PBAD').lines[0].price === 80, filed('OCQ-261205-PBAD').priceCheck); }
+  ok('tampered unfinished quote is flagged', /^MISMATCH/.test(filed('OCQ-261205-PBAD').priceCheck) && filed('OCQ-261205-PBAD').lines[0].price === 70, filed('OCQ-261205-PBAD').priceCheck); }
 // 16 anonymous visit steps: fixed vocabulary only, updated in place, junk ignored
 { const v = { kind: 'visit', vid: 'Vabc123def4', stage: 'service', zone: 'local', services: ['mow', 'nope', '<script>'], priced: true, emailGiven: false, phone: true, seconds: 42, elapsedMs: 42000, name: 'Should Not Be Kept', postal: 'V9P 2M9' };
   const a = await post(v), b = await post(Object.assign({}, v, { stage: 'form' })), c = await post(Object.assign({}, v, { vid: 'bad', stage: 'form' })), d = await post(Object.assign({}, v, { vid: 'Vzzzzzzzzz1', stage: 'hacked' }));
