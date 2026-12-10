@@ -112,12 +112,12 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   if (Math.abs(few - 1.5 * M.rates.Standard) > 0.01) bad.push('NURSERY PICKUP for 14 plants is not 1.5 hours at the Standard rate');
   if (!(many > 0) || Math.abs(many - few) < 0.01) bad.push('NURSERY DELIVERY missing at 15 plants');
   if (none !== 0) bad.push('NURSERY CHARGE on a planting item with no plants'); }
-// small loads: under 1.5 yd³ no truck is booked, so a pickup line is offered; it and a small sod pile are charged only when ticked
+// small loads: under 1.5 yd³ no truck is booked, so the crew's pickup trip is charged; a small sod pile is charged only when ticked
 { const mk = (area, logi) => { const j = jobOf(fam('beds'), { area }, null, 'F', { 'beds.existing': 0 }); j.logi = logi || {}; return ctx.logistics(j, null); };
   const sum = l => l.reduce((a, x) => a + x.sell, 0), has = (l, k) => l.find(x => x.key === k); n++;
-  const small = mk(100), ticked = mk(100, { bulkp: { on: true } }), big = mk(324);
-  if (!has(small, 'bulkp') || has(small, 'bulkp').on) bad.push('MATERIAL PICKUP should be offered, unticked, on a load under 1.5 yd³');
-  if (Math.abs(sum(ticked) - sum(small) - M.rates.Standard) > 0.01) bad.push('MATERIAL PICKUP when ticked is not 1 hour at the Standard rate');
+  const small = mk(100), off = mk(100, { bulkp: { on: false } }), big = mk(324);
+  if (!has(small, 'bulkp') || !has(small, 'bulkp').on) bad.push('MATERIAL PICKUP should be charged on a load under 1.5 yd³');
+  if (Math.abs(sum(small) - sum(off) - M.rates.Standard) > 0.01) bad.push('MATERIAL PICKUP is not 1 hour at the Standard rate, or does not come off when unticked');
   if (has(big, 'bulkp') || !has(big, 'org')) bad.push('MATERIAL PICKUP offered where a truck delivers');
   const sod = logi => { const j = jobOf(sv(474943), { area: 50, len: 10 }, null, null, {}); j.logi = logi || {}; return ctx.logistics(j, null); };
   const s0 = sod(), s1 = sod({ soil: { on: true } }), sl = has(s0, 'soil');

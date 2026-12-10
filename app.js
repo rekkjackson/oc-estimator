@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.10d';
+const APP_VERSION = '2026.12.10e';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -1875,7 +1875,7 @@ const ORGANIC = ['mulch', 'soil'], AGG = ['aggregate', 'stone', 'bedding', 'drai
 function mPrice(id) { const m = E.MAT[id]; return m && m.landed != null ? m.landed * (1 + (m.markup || 0)) : 0; }
 function logistics(j, force) {
   const NURSERY_PICKUP_H = 1.5; // person-hours to collect a plant order too small for nursery delivery (set by Dave, 2026-12-09)
-  const BULK_PICKUP_H = 1; // person-hours for the crew to collect soil, mulch or gravel when the load is too small for a yard truck (2026-12-10; Dave to confirm)
+  const BULK_PICKUP_H = 1; // person-hours for the crew to collect soil, mulch or gravel when the load is too small for a yard truck (charged by default on Dave's word, 2026-12-10; the one hour is Claude's figure)
   const zone = zoneFor(j), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0, machH = 0, ownRent = false;
   j.areas.forEach(a => {
     const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null };
@@ -1902,7 +1902,7 @@ function logistics(j, force) {
   truck('org', 'Soil and mulch', vol.org); truck('agg', 'Gravel and sand', vol.agg);
   // a load under 1.5 yd³ is not worth a yard truck: the crew collects it, one trip for soil, mulch and gravel together
   const smallV = [vol.org, vol.agg].filter(v => v >= 0.25 && v < 1.5).reduce((x, y) => x + y, 0);
-  if (smallV > 0) out.push({ key: 'bulkp', id: 'BULK-PICKUP', label: 'Material pickup', q: 1, unit: 'trip', why: `${num(smallV, 2)} yd³ is under the 1.5 a truck delivers. Tick if the crew makes a trip for it: ${num(BULK_PICKUP_H, 1)} person-hours`, price: BULK_PICKUP_H * M.rates.Standard, hrs: BULK_PICKUP_H, manual: true });
+  if (smallV > 0) out.push({ key: 'bulkp', id: 'BULK-PICKUP', label: 'Material pickup', q: 1, unit: 'trip', why: `${num(smallV, 2)} yd³, under the 1.5 a truck delivers: the crew collects it, ${num(BULK_PICKUP_H, 1)} person-hours`, price: BULK_PICKUP_H * M.rates.Standard, hrs: BULK_PICKUP_H });
   if (hard) out.push({ key: 'pal', id: 'DEL-011', label: 'Pallet / hardscape delivery', q: 1, unit: 'delivery', why: 'pavers, slabs or block ordered' });
   if (plants >= 15) out.push({ key: 'nur', id: 'DEL-010', label: 'Nursery delivery', q: 1, unit: 'delivery', why: `${plants} plants` });
   // under 15 plants the nursery does not deliver: the crew collects them, 1.5 person-hours at the Standard rate
