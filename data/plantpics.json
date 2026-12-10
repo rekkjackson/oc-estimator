@@ -1,5 +1,5 @@
 {
- "credit": "Plant photos: Green Thumb Nurseries",
+ "credit": "Plant photos: Green Thumb Nurseries and Wikimedia Commons contributors",
  "pics": {
   "Cupressocyparis x leylandii 'Emerald Isle'": "plants/leyland.jpg",
   "Thuja plicata 'Excelsa'": "plants/excelsa.jpg",
@@ -15,7 +15,8 @@
   "Erica carnea 'Schneekuppe' (Schneekuppe Heath)": "plants/heath.jpg",
   "Gaultheria shallon (Salal)": "plants/salal.jpg",
   "Salvia nemorosa 'East Friesland' (East Friesland Sage)": "plants/salvia.jpg",
-  "Pennisetum alopecuroides 'Hameln' (Dwarf Fountain Grass)": "plants/fountaingrass.jpg"
+  "Pennisetum alopecuroides 'Hameln' (Dwarf Fountain Grass)": "plants/fountaingrass.jpg",
+  "Thuja occidentalis 'Smaragd' (Emerald Green Arborvitae)": "plants/p-emerald-cedar.jpg"
  },
  "names": {
   "Cupressocyparis x leylandii 'Emerald Isle'": "Leyland cypress",
@@ -32,7 +33,8 @@
   "Erica carnea 'Schneekuppe' (Schneekuppe Heath)": "Winter heath",
   "Gaultheria shallon (Salal)": "Salal",
   "Salvia nemorosa 'East Friesland' (East Friesland Sage)": "Salvia 'East Friesland'",
-  "Pennisetum alopecuroides 'Hameln' (Dwarf Fountain Grass)": "Dwarf fountain grass"
+  "Pennisetum alopecuroides 'Hameln' (Dwarf Fountain Grass)": "Dwarf fountain grass",
+  "Thuja occidentalis 'Smaragd' (Emerald Green Arborvitae)": "Emerald cedar"
  },
  "themes": {
   "coastal": [
@@ -41,19 +43,19 @@
    "plants/feathergrass.jpg"
   ],
   "pollinator": [
+   "icons/examples/theme-pollinator.jpg",
    "plants/salvia.jpg",
-   "plants/p-coneflower.jpg",
-   "plants/lavender.jpg"
+   "plants/p-coneflower.jpg"
   ],
   "deer": [
+   "icons/examples/theme-deer.jpg",
    "plants/choisya.jpg",
-   "plants/p-pieris.jpg",
-   "plants/p-juniper-groundcover.jpg"
+   "plants/p-pieris.jpg"
   ],
   "shade": [
+   "icons/examples/theme-shade.jpg",
    "plants/swordfern.jpg",
-   "plants/p-hellebore.jpg",
-   "plants/p-fern-japanese-painted.jpg"
+   "plants/p-hellebore.jpg"
   ],
   "formal": [
    "icons/examples/hedge-shaped.jpg",
@@ -61,9 +63,9 @@
    "plants/yew.jpg"
   ],
   "colour": [
+   "icons/examples/theme-colour.jpg",
    "plants/jmaple.jpg",
-   "plants/p-hydrangea.jpg",
-   "plants/p-heavenly-bamboo.jpg"
+   "plants/p-hydrangea.jpg"
   ],
   "native": [
    "icons/examples/curved-bed-mulch.jpg",
@@ -283,6 +285,155 @@
   "heather-winter": "plants/heath.jpg",
   "salal": "plants/salal.jpg",
   "salvia": "plants/salvia.jpg",
-  "fountain-grass": "plants/fountaingrass.jpg"
+  "fountain-grass": "plants/fountaingrass.jpg",
+  "oregon-grape-tall": "plants/p-oregon-grape-tall.jpg",
+  "oregon-grape-dwarf": "plants/p-oregon-grape-dwarf.jpg",
+  "hakone-grass": "plants/p-hakone-grass.jpg",
+  "flowering-currant": "plants/p-flowering-currant.jpg",
+  "boxwood": "plants/p-boxwood.jpg",
+  "cypress-siberian": "plants/p-cypress-siberian.jpg",
+  "lithodora": "plants/p-lithodora.jpg",
+  "lilac": "plants/p-lilac.jpg",
+  "blue-oat-grass": "plants/p-blue-oat-grass.jpg"
+ },
+ "tags": {
+  "icons/examples/theme-pollinator.jpg": "Design inspiration",
+  "icons/examples/theme-deer.jpg": "Design inspiration",
+  "icons/examples/theme-shade.jpg": "Design inspiration"
+ },
+ "credits": {
+  "plants/p-oregon-grape-tall.jpg": {
+   "n": "Tall Oregon grape",
+   "t": "Mahonia aquifolium flowers and leaves.jpg",
+   "by": "Syp",
+   "via": "Wikimedia Commons",
+   "lic": "Public domain",
+   "licUrl": "",
+   "src": "https://commons.wikimedia.org/wiki/File:Mahonia_aquifolium_flowers_and_leaves.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-oregon-grape-dwarf.jpg": {
+   "n": "Dwarf Oregon grape",
+   "t": "Mahonia nervosa - Oregon grape.jpg",
+   "by": "brewbooks",
+   "via": "Wikimedia Commons",
+   "lic": "CC BY-SA 2.0",
+   "licUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Mahonia_nervosa_-_Oregon_grape.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-hakone-grass.jpg": {
+   "n": "Hakone grass",
+   "t": "Hakonechloa macra 'Aureola' kz02.jpg",
+   "by": "Krzysztof Ziarnek, Kenraiz",
+   "via": "Wikimedia Commons",
+   "lic": "CC BY 4.0",
+   "licUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Hakonechloa_macra_'Aureola'_kz02.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-flowering-currant.jpg": {
+   "n": "Flowering currant",
+   "t": "Pink Flowering Currant closeup, Ribes sanguineum.jpg",
+   "by": "Mark Robinson",
+   "via": "Wikimedia Commons",
+   "lic": "CC BY 2.0",
+   "licUrl": "https://creativecommons.org/licenses/by/2.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Pink_Flowering_Currant_closeup,_Ribes_sanguineum.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-boxwood.jpg": {
+   "n": "Boxwood",
+   "t": "Buxus sempervirens, Buchskugeln.jpg",
+   "by": "Burkhard Mücke",
+   "via": "Wikimedia Commons",
+   "lic": "CC BY-SA 4.0",
+   "licUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Buxus_sempervirens,_Buchskugeln.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-cypress-siberian.jpg": {
+   "n": "Siberian cypress",
+   "t": "Microbiota-decussata.jpg",
+   "by": "MartinThoma",
+   "via": "Wikimedia Commons",
+   "lic": "CC0 1.0",
+   "licUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Microbiota-decussata.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-lithodora.jpg": {
+   "n": "Lithodora",
+   "t": "Lithodora diffusa Heavenly Blue7.jpg",
+   "by": "Meneerke bloem",
+   "via": "Wikimedia Commons",
+   "lic": "CC BY-SA 3.0",
+   "licUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Lithodora_diffusa_Heavenly_Blue7.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-lilac.jpg": {
+   "n": "Lilac",
+   "t": "Syringa vulgaris - blooming.jpg",
+   "by": "Laquearius",
+   "via": "Wikimedia Commons",
+   "lic": "CC BY-SA 4.0",
+   "licUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Syringa_vulgaris_-_blooming.jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-blue-oat-grass.jpg": {
+   "n": "Blue oat grass",
+   "t": "Helictotrichon sempervirens (3912088892).jpg",
+   "by": "Matt Lavin",
+   "via": "Wikimedia Commons",
+   "lic": "CC BY-SA 2.0",
+   "licUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Helictotrichon_sempervirens_(3912088892).jpg",
+   "ch": "Cropped and resized"
+  },
+  "plants/p-emerald-cedar.jpg": {
+   "n": "Emerald cedar",
+   "t": "Thuja occidentalis 'Smaragd' - Christchurch Botanic Gardens - Christchurch, NZ - DSC02925.jpg",
+   "by": "Daderot",
+   "via": "Wikimedia Commons",
+   "lic": "CC0 1.0",
+   "licUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "src": "https://commons.wikimedia.org/wiki/File:Thuja_occidentalis_'Smaragd'_-_Christchurch_Botanic_Gardens_-_Christchurch,_NZ_-_DSC02925.jpg",
+   "ch": "Cropped and resized"
+  },
+  "icons/examples/theme-pollinator.jpg": {
+   "n": "Pollinator garden",
+   "t": "Lush Garden Pathway with Colorful Flowers in Summer",
+   "by": "Neville Hawkins",
+   "via": "Pexels",
+   "lic": "Pexels licence",
+   "licUrl": "https://www.pexels.com/license/",
+   "src": "https://www.pexels.com/photo/lush-garden-pathway-with-colorful-flowers-in-summer-37266505/",
+   "ch": "Cropped and resized",
+   "tag": "Design inspiration"
+  },
+  "icons/examples/theme-deer.jpg": {
+   "n": "Deer resistant",
+   "t": "Scenic Pathway through Lavender Garden",
+   "by": "Natalia Sevruk",
+   "via": "Pexels",
+   "lic": "Pexels licence",
+   "licUrl": "https://www.pexels.com/license/",
+   "src": "https://www.pexels.com/photo/scenic-pathway-through-lavender-garden-37953808/",
+   "ch": "Cropped and resized",
+   "tag": "Design inspiration"
+  },
+  "icons/examples/theme-shade.jpg": {
+   "n": "Woodland shade",
+   "t": "Green Shrubs and Pond in Japanese Garden",
+   "by": "Enric Cruz López",
+   "via": "Pexels",
+   "lic": "Pexels licence",
+   "licUrl": "https://www.pexels.com/license/",
+   "src": "https://www.pexels.com/photo/green-shrubs-and-pond-in-japanese-garden-9989598/",
+   "ch": "Cropped and resized",
+   "tag": "Design inspiration"
+  }
  }
 }

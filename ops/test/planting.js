@@ -373,6 +373,11 @@ check('every plant and theme picture exists in the repo', picFiles.every(f => fs
 check('every plant and theme picture is saved for offline use', picFiles.every(f => SW.includes("'" + f + "'")), picFiles.filter(f => !SW.includes("'" + f + "'")));
 check('every file in the offline list exists (a missing one stops the app installing)', (SW.match(/const CORE = \[([^\]]*)\]/)[1].match(/'[^']+'/g) || []).map(x => x.slice(1, -1)).filter(x => x !== './').every(f => fs.existsSync(path.join(R, f))));
 check('photos by palette plant point at palette plants', Object.keys(PICS.epics || {}).length >= 40 && Object.keys(PICS.epics).every(id => PALETTE.entries.some(e => e.id === id)), Object.keys(PICS.epics || {}).filter(id => !PALETTE.entries.some(e => e.id === id)));
+check('every credited photo is a photo the app uses', Object.keys(PICS.credits || {}).length >= 13 && Object.keys(PICS.credits).every(f => picFiles.includes(f)), Object.keys(PICS.credits || {}).filter(f => !picFiles.includes(f)));
+check('every credit names the work, the author, the source and the licence', Object.values(PICS.credits || {}).every(c => c.n && c.t && c.by && c.via && c.lic && /^https:\/\//.test(c.src) && c.ch));
+check('stock garden photos are marked as design inspiration', Object.keys(PICS.tags || {}).length === 3 && Object.keys(PICS.tags).every(f => Object.values(PICS.themes).flat().includes(f) && (PICS.credits[f] || {}).tag === PICS.tags[f]));
+check('every theme card leads with a garden photo', Object.values(PICS.themes).every(l => /^icons\/examples\//.test(l[0])), Object.entries(PICS.themes).filter(([k, l]) => !/^icons\/examples\//.test(l[0])).map(x => x[0]));
+check('every hedge card has a photo', PALETTE.hedges.every(h => h.img || (h.epic && (PICS.epics || {})[h.pe])), PALETTE.hedges.filter(h => !(h.img || (h.epic && (PICS.epics || {})[h.pe]))).map(h => h.id));
 check('no photo is over 150 KB', picFiles.every(f => fs.statSync(path.join(R, f)).size < 150 * 1024), picFiles.filter(f => fs.statSync(path.join(R, f)).size >= 150 * 1024));
 
 console.log(JSON.stringify({ checked: n, failed: fails }));
