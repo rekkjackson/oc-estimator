@@ -366,5 +366,14 @@ const noCal = E4.pricePlanting(calIt, 'S', { level: 1, f: {} }, A.PIDX()), withC
 check('calibration from real planting jobs scales planting hours and labour, not the plants', near(withCal.ph, noCal.ph * 1.25) && near(withCal.lab, noCal.lab * 1.25) && withCal.cal === 1.25 && !noCal.cal && near(withCal.mats[0].sell, noCal.mats[0].sell), [noCal.ph, withCal.ph]);
 check('a calibration for another service leaves planting alone', near(E4.pricePlanting(calIt, 'S', { level: 1, f: {}, cal: { 474938: 2 } }, A.PIDX()).lab, noCal.lab));
 
+// ---- 15. photos: every picture named in the data is in the repo and in the offline list ----
+const PICS = JSON.parse(fs.readFileSync(path.join(R, 'data/plantpics.json'), 'utf8')), SW = fs.readFileSync(path.join(R, 'sw.js'), 'utf8');
+const picFiles = [...new Set([...Object.values(PICS.pics), ...Object.values(PICS.epics || {}), ...Object.values(PICS.themes).flat(), ...PICS.pairs.flatMap(g => g.options.map(o => o.img)), ...PALETTE.hedges.map(h => h.img)].filter(Boolean))];
+check('every plant and theme picture exists in the repo', picFiles.every(f => fs.existsSync(path.join(R, f))), picFiles.filter(f => !fs.existsSync(path.join(R, f))));
+check('every plant and theme picture is saved for offline use', picFiles.every(f => SW.includes("'" + f + "'")), picFiles.filter(f => !SW.includes("'" + f + "'")));
+check('every file in the offline list exists (a missing one stops the app installing)', (SW.match(/const CORE = \[([^\]]*)\]/)[1].match(/'[^']+'/g) || []).map(x => x.slice(1, -1)).filter(x => x !== './').every(f => fs.existsSync(path.join(R, f))));
+check('photos by palette plant point at palette plants', Object.keys(PICS.epics || {}).length >= 40 && Object.keys(PICS.epics).every(id => PALETTE.entries.some(e => e.id === id)), Object.keys(PICS.epics || {}).filter(id => !PALETTE.entries.some(e => e.id === id)));
+check('no photo is over 150 KB', picFiles.every(f => fs.statSync(path.join(R, f)).size < 150 * 1024), picFiles.filter(f => fs.statSync(path.join(R, f)).size >= 150 * 1024));
+
 console.log(JSON.stringify({ checked: n, failed: fails }));
 process.exit(fails ? 1 : 0);

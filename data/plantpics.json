@@ -36,30 +36,37 @@
  },
  "themes": {
   "coastal": [
+   "icons/examples/garden-install.jpg",
    "plants/lavender.jpg",
    "plants/feathergrass.jpg"
   ],
   "pollinator": [
    "plants/salvia.jpg",
+   "plants/p-coneflower.jpg",
    "plants/lavender.jpg"
   ],
   "deer": [
    "plants/choisya.jpg",
-   "plants/lavender.jpg"
+   "plants/p-pieris.jpg",
+   "plants/p-juniper-groundcover.jpg"
   ],
   "shade": [
    "plants/swordfern.jpg",
-   "plants/rhodo.jpg"
+   "plants/p-hellebore.jpg",
+   "plants/p-fern-japanese-painted.jpg"
   ],
   "formal": [
+   "icons/examples/hedge-shaped.jpg",
    "plants/laurel.jpg",
    "plants/yew.jpg"
   ],
   "colour": [
    "plants/jmaple.jpg",
-   "plants/heath.jpg"
+   "plants/p-hydrangea.jpg",
+   "plants/p-heavenly-bamboo.jpg"
   ],
   "native": [
+   "icons/examples/curved-bed-mulch.jpg",
    "plants/swordfern.jpg",
    "plants/salal.jpg"
   ]
@@ -216,5 +223,52 @@
     }
    ]
   }
- ]
+ ],
+ "epics": {
+  "abelia-glossy": "plants/p-abelia-glossy.jpg",
+  "astilbe": "plants/p-astilbe.jpg",
+  "azalea": "plants/p-azalea.jpg",
+  "bleeding-heart": "plants/p-bleeding-heart.jpg",
+  "blue-hair-grass": "plants/p-blue-hair-grass.jpg",
+  "brunnera": "plants/p-brunnera.jpg",
+  "burning-bush-dwarf": "plants/p-burning-bush-dwarf.jpg",
+  "coneflower": "plants/p-coneflower.jpg",
+  "coral-bells": "plants/p-coral-bells.jpg",
+  "cypress-hinoki": "plants/p-cypress-hinoki.jpg",
+  "cypress-japanese-false": "plants/p-cypress-japanese-false.jpg",
+  "dogwood-shrub": "plants/p-dogwood-shrub.jpg",
+  "feather-reed-grass-karl-foerster": "plants/p-feather-reed-grass-karl-foerster.jpg",
+  "fern-autumn": "plants/p-fern-autumn.jpg",
+  "fern-japanese-painted": "plants/p-fern-japanese-painted.jpg",
+  "fern-lady": "plants/p-fern-lady.jpg",
+  "fern-western-maidenhair": "plants/p-fern-western-maidenhair.jpg",
+  "fuchsia-hardy": "plants/p-fuchsia-hardy.jpg",
+  "gaura": "plants/p-gaura.jpg",
+  "hardy-geranium": "plants/p-hardy-geranium.jpg",
+  "heather-summer": "plants/p-heather-summer.jpg",
+  "heavenly-bamboo": "plants/p-heavenly-bamboo.jpg",
+  "hellebore": "plants/p-hellebore.jpg",
+  "hydrangea": "plants/p-hydrangea.jpg",
+  "iris": "plants/p-iris.jpg",
+  "japanese-holly": "plants/p-japanese-holly.jpg",
+  "japanese-maple-laceleaf-and-dwarf": "plants/p-japanese-maple-laceleaf-and-dwarf.jpg",
+  "juniper-groundcover": "plants/p-juniper-groundcover.jpg",
+  "juniper-shrub": "plants/p-juniper-shrub.jpg",
+  "juniper-upright": "plants/p-juniper-upright.jpg",
+  "laurel-english-compact": "plants/p-laurel-english-compact.jpg",
+  "magnolia-compact": "plants/p-magnolia-compact.jpg",
+  "maiden-grass": "plants/p-maiden-grass.jpg",
+  "nootka-cypress": "plants/p-nootka-cypress.jpg",
+  "penstemon": "plants/p-penstemon.jpg",
+  "peony": "plants/p-peony.jpg",
+  "pieris": "plants/p-pieris.jpg",
+  "pine-dwarf": "plants/p-pine-dwarf.jpg",
+  "rose-shrub": "plants/p-rose-shrub.jpg",
+  "sedge": "plants/p-sedge.jpg",
+  "skimmia": "plants/p-skimmia.jpg",
+  "snowberry": "plants/p-snowberry.jpg",
+  "spruce-dwarf": "plants/p-spruce-dwarf.jpg",
+  "viburnum": "plants/p-viburnum.jpg",
+  "yarrow": "plants/p-yarrow.jpg"
+ }
 }
