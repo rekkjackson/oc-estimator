@@ -307,6 +307,8 @@
       //   hedge_floor  hedge plants only: the least time to plant one, by its height at planting in feet. A tall cedar
       //                in a small pot takes longer than its pot says. [height from, person-hours each]
       hedge_floor: [[4, 0.2], [5, 0.25], [6, 0.33], [7, 0.5]],
+      //   hedge_factor  hedge plants only: time on top of the single-plant rate for setting out the line and even spacing
+      hedge_factor: 1.15,
     }, M.planting || {});
     // height in feet from a stock list size ("5-6 ft", "6 ft+", "3m+", "3 cm / 10 ft"); null when it gives none
     function sizeFt(size) {
@@ -346,7 +348,7 @@
         let h = plantHours(n); line.big = h == null;
         if (h == null) { h = cnum(pl.hrs) || 0; if (!(h > 0)) o.flags.push(row.variety + ' ' + row.pot + ': large stock. Enter hours to plant each one on the plant schedule'); }
         // a hedge plant has a least planting time by its height
-        if (pl.hg && line.big === false) { const fl = hedgeFloor(sizeFt(row.size)); if (fl > h) { h = fl; line.floor = true; } }
+        if (pl.hg && line.big === false) { const fl = hedgeFloor(sizeFt(row.size)); if (fl > h) { h = fl; line.floor = true; } h *= PLANTING.hedge_factor || 1; }
         line.h = h;
         o.mats.push(line);
         (n <= 7 ? small : large).push({ n: qty, h });

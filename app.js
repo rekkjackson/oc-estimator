@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09m';
+const APP_VERSION = '2026.12.09n';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -384,7 +384,9 @@ function fieldsFor(it) {
     const s = E.S[sid]; if (!s) return;
     const wall = [474976, 474977, 474824].includes(sid);
     if (s.kind === 'unit') {
-      ({ 'sq ft': ['area'], 'linear ft': ['len'], 'count': ['count'], 'zones': ['zones'], 'controllers': ['count'], 'yd³': ['area', 'depth'] }[s.unit] || ['hours']).forEach(x => f.add(x));
+      // a mulch service priced by the yard takes its depth from the bed questions (finished depth less mulch already there), not from a second depth box
+      const byQ = s.unit === 'yd³' && (s.slots || []).some(sl => sl.on && sl.slot.split('.')[0] === 'mulch') && self.OCQ && ((OCQ.BY || {})[sid] || []).includes('beds');
+      ({ 'sq ft': ['area'], 'linear ft': ['len'], 'count': ['count'], 'zones': ['zones'], 'controllers': ['count'], 'yd³': byQ ? ['area'] : ['area', 'depth'] }[s.unit] || ['hours']).forEach(x => f.add(x));
       return;
     }
     if (s.kind === 'assess' && it.mode !== 'custom') return;
@@ -646,7 +648,7 @@ function questionsCard(it) {
   const digSvc = tierSvcs(it, tq).map(x => E.S[x]).find(x => x && (x.tasks || []).some(t => t === 'PATIO-EXC' || t.startsWith('EXC-')));
   gs.forEach(({ g, qs }) => qs.forEach(q => {
     const k = g + '.' + q.id, v = qa[k] != null ? qa[k] : q.def;
-    if (q.type === 'num') nums.push(`<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.m === 'exc' && digSvc ? E.digDepth(digSvc, {}) : q.def)}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`);
+    if (q.type === 'num') nums.push(`<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.m === 'exc' && digSvc ? E.digDepth(digSvc, {}) : (q.defBy && it.kind === 'svc' && q.defBy[it.svc] != null ? q.defBy[it.svc] : q.def))}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`);
     else if (q.type === 'text') rest.push(`<label>${esc(q.label)}<textarea data-qa="${k}">${esc(qa[k] || '')}</textarea></label>`);
     else rest.push(`<label>${esc(q.label)}</label><div class="seg" style="margin-bottom:${q.help ? 4 : 12}px">${q.opts.map(o => `<button class="${String(v) === o[0] ? 'on' : ''}" data-act="qa" data-k="${k}" data-v="${esc(o[0])}">${esc(o[1])}${q.item === 'dig' && o[0] === 'auto' && dig ? ` (${dig.auto === 'machine' ? 'excavator' : 'by hand'})` : ''}</button>`).join('')}</div>${q.help ? `<div class="mut sm" style="margin-bottom:12px">${esc(q.help)}${q.item === 'dig' && dig ? ` This dig: ${num(dig.vol, 1)} yd³.` : ''}</div>` : ''}`);
   }));

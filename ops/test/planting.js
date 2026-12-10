@@ -336,9 +336,11 @@ check('a height the plant does not grow to gets no time to height', (() => { con
 // hedge plants have a least planting time by height: a tall cedar in a small pot takes longer than its pot says
 const hH = (it2, t) => P4(it2, t).mats.find(m => m.id === 'GTN');
 check('the least planting time by height: 4 ft 0.2 h, 5 ft 0.25, 6 ft 0.33, 7 ft 0.5; none below 4 ft or without a height', [[3.9, 0], [4, 0.2], [5.5, 0.25], [6, 0.33], [9, 0.5], [null, 0]].every(([ft, h]) => E4.hedgeFloor(ft) === h));
-check('a short hedge plant keeps its pot rate', near(hH(hx, 'F').h, 0.13) && !hH(hx, 'F').floor, hH(hx, 'F').h);
-check('a 4 ft hedge plant in a #3 pot takes the height minimum, not the pot rate', near(hH(hx, 'S').h, 0.2) && hH(hx, 'S').floor === true, hH(hx, 'S').h);
-check('a 6 ft hedge plant in a #7 pot takes the height minimum', near(hH(hx, 'P').h, 0.33) && near(P4(hx, 'P').parts.find(x => x.sid === 474944).ph, 15 * 0.33), [hH(hx, 'P').h, P4(hx, 'P').parts.map(x => [x.sid, x.ph])]);
+const HF = E4.PLANTING.hedge_factor;
+check('hedge plants carry the hedge factor on their planting time', HF > 1 && HF <= 1.3, HF);
+check('a short hedge plant takes its pot rate times the hedge factor', near(hH(hx, 'F').h, 0.13 * HF) && !hH(hx, 'F').floor, hH(hx, 'F').h);
+check('a 4 ft hedge plant in a #3 pot takes the height minimum, not the pot rate', near(hH(hx, 'S').h, 0.2 * HF) && hH(hx, 'S').floor === true, hH(hx, 'S').h);
+check('a 6 ft hedge plant in a #7 pot takes the height minimum', near(hH(hx, 'P').h, 0.33 * HF) && near(P4(hx, 'P').parts.find(x => x.sid === 474944).ph, 15 * 0.33 * HF), [hH(hx, 'P').h, P4(hx, 'P').parts.map(x => [x.sid, x.ph])]);
 check('the same plant picked by hand on a planting item keeps its pot rate', (() => { const k = A.plantRow(hx.plants[0], 'P').k, it2 = { kind: 'planting', lv: 2, q: {}, finish: false, plants: [{ variety: "Thuja plicata 'Excelsa'", qty: 15, pick: { F: k, S: k, P: k } }] }; return near(hH(it2, 'P').h, 0.315) && P4(it2, 'P').lab < P4(Object.assign({}, hx, { finish: false }), 'P').lab; })());
 
 // ---- 14. names, photos, bloom calendar, care notes, calibration ----

@@ -5,7 +5,7 @@
   const G = {
     beds: { svcs: [474938, 474939, 474940, 474943, 474941], qs: [
       { id: 'target', label: 'Finished mulch depth (in)', type: 'num', def: 3 },
-      { id: 'existing', label: 'Mulch already there (in)', type: 'num', def: 0, help: 'Only the top-up is bought and placed.' },
+      { id: 'existing', label: 'Mulch already there (in)', type: 'num', def: 1, defBy: { 474943: 0 }, help: 'Only the top-up is bought and placed. Enter 0 for bare soil.' },
       { id: 'weeds', label: 'Weeds in the beds', opts: [['light', 'Light', { f: 0.85 }], ['normal', 'Normal', {}], ['heavy', 'Heavy', { f: 1.4 }]], def: 'normal' },
       { id: 'edges', label: 'Recut bed edges', opts: [['yes', 'Yes', { on: ['EDGE-CUT'] }], ['no', 'No', { off: ['EDGE-CUT'] }]], def: 'yes', only: 'EDGE-CUT' },
       { id: 'carry', label: 'Wheelbarrow distance', opts: [['short', 'Under 50 ft', {}], ['long', '50–150 ft', { tf: [['MULCH-', 'SOIL-'], 1.25] }], ['vlong', 'Over 150 ft', { tf: [['MULCH-', 'SOIL-'], 1.5] }]], def: 'short' },
@@ -117,15 +117,22 @@
       const key = g + '.' + q.id; const v = qa[key] != null ? qa[key] : q.def;
       item.cfg = item.cfg || {}; const cfg = item.cfg[sid] = item.cfg[sid] || { tasks: {}, slots: {} }; cfg.tasks = cfg.tasks || {}; cfg.slots = cfg.slots || {};
       if (q.type === 'num') {
+        // Bed refresh: the mulch to buy and place is the finished depth less what is already there (3 in and 1 in unless answered).
+        // It sets the mulch material and, on the level priced by the yard, the yards of labour too.
+        if (g === 'beds' && (q.id === 'target' || q.id === 'existing')) {
+          if (q.id === 'existing') {
+            const ans = k => qa[k] != null && qa[k] !== '', tgt = ans('beds.target') ? +qa['beds.target'] : 3, ex = ans('beds.existing') ? +qa['beds.existing'] : (q.defBy && q.defBy[sid] != null ? q.defBy[sid] : q.def), d = Math.max(0.5, tgt - ex);
+            const ms = (s.slots || []).filter(sl => sl.slot.split('.')[0] === 'mulch');
+            ms.forEach(sl => { cfg.slots[sl.slot] = Object.assign(cfg.slots[sl.slot] || {}, { depth: d }); });
+            if (s.unit === 'yd³' && ms.some(sl => sl.on)) item.m.depth = d;
+          }
+          return;
+        }
         if (qa[key] == null || qa[key] === '') { if (q.m && q.def !== '' && (item.m[q.m] == null || item.m[q.m] === '')) {} return; }
         const n = +v;
         if (q.m) item.m[q.m] = n;
         if (q.tq) { cfg.tasks[q.tq] = Object.assign(cfg.tasks[q.tq] || {}, { q: n, on: n > 0 }); }
         if (q.depth) (s.slots || []).forEach(sl => { if (sl.slot.split('.')[0] === q.depth) cfg.slots[sl.slot] = Object.assign(cfg.slots[sl.slot] || {}, { depth: n }); });
-        if (g === 'beds' && (q.id === 'target' || q.id === 'existing')) {
-          const tgt = +(qa['beds.target'] != null && qa['beds.target'] !== '' ? qa['beds.target'] : 3), ex = +(qa['beds.existing'] || 0);
-          (s.slots || []).forEach(sl => { if (sl.slot.split('.')[0] === 'mulch') cfg.slots[sl.slot] = Object.assign(cfg.slots[sl.slot] || {}, { depth: Math.max(0.5, tgt - ex) }); });
-        }
         return;
       }
       if (q.type === 'text') return;
