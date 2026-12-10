@@ -128,7 +128,8 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   const t2 = tp(2), t3 = tp(3), t5 = tp(5);
   if (!(t3.work - t2.work < t2.work / 2 - 1) || !(t5.work > t3.work)) bad.push('TREE PRUNING: no step-down from the third tree');
   if (!(t5.hours < 5 * tp(1).hours - 0.1)) bad.push('TREE PRUNING: five trees take as long as five single visits');
-  if (!(tp(5, 'young').work < tp(5, 'small').work && tp(5, 'small').work < t5.work)) bad.push('TREE PRUNING: sizes out of order'); }
+  if (!(tp(5, 'young').work < tp(5, 'small').work && tp(5, 'small').work < t5.work)) bad.push('TREE PRUNING: sizes out of order');
+  if (!(tp(1, 'young').work < tp(1, 'small').work && tp(1, 'small').work < tp(1).work)) bad.push('TREE PRUNING: one young or small tree is held at the medium price'); }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }
