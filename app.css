@@ -305,5 +305,5 @@ img.pth{width:44px;height:44px;object-fit:cover;border-radius:8px;flex:none;floa
 .bcal i{display:block;height:14px;border-radius:3px;background:var(--sky)}.bcal i.b{background:var(--brand)}.bcal i.o{background:var(--moss)}.bcal tr.sum td{border-top:1px solid var(--line);padding-top:5px;font-weight:600}.bcal tr.sum i.b{background:var(--fir2)}
 i.k{display:inline-block;width:14px;height:10px;border-radius:3px;vertical-align:baseline}i.k.b{background:var(--brand)}i.k.o{background:var(--moss)}
 
-.thnote{font-weight:400}
+
 .pcred{margin-top:6px;font-size:12px;line-height:1.4;color:var(--mut,#667)}.pcred summary{cursor:pointer;min-height:28px}.pcred ul{margin:4px 0 0;padding-left:18px}.pcred a{color:inherit}

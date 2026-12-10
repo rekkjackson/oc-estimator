@@ -378,6 +378,7 @@ check('every credit names the work, the author, the source and the licence', Obj
 check('stock garden photos are marked as design inspiration', Object.keys(PICS.tags || {}).length === 3 && Object.keys(PICS.tags).every(f => Object.values(PICS.themes).flat().includes(f) && (PICS.credits[f] || {}).tag === PICS.tags[f]));
 check('every theme card leads with a garden photo', Object.values(PICS.themes).every(l => /^icons\/examples\//.test(l[0])), Object.entries(PICS.themes).filter(([k, l]) => !/^icons\/examples\//.test(l[0])).map(x => x[0]));
 check('every hedge card has a photo', PALETTE.hedges.every(h => h.img || (h.epic && (PICS.epics || {})[h.pe])), PALETTE.hedges.filter(h => !(h.img || (h.epic && (PICS.epics || {})[h.pe]))).map(h => h.id));
+check('photo credits stay off the client screens and are listed in Settings', !/thnote/.test(app) && (app.match(/photoCredits\(/g) || []).length === 2 && /<h2>Photo credits<\/h2>/.test(app));
 check('no photo is over 150 KB', picFiles.every(f => fs.statSync(path.join(R, f)).size < 150 * 1024), picFiles.filter(f => fs.statSync(path.join(R, f)).size >= 150 * 1024));
 
 console.log(JSON.stringify({ checked: n, failed: fails }));

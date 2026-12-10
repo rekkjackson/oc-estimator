@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.09l';
+const APP_VERSION = '2026.12.09m';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -688,11 +688,12 @@ function partHtml(it, p) {
 // Plant photos, theme pictures and "this or that" pairs come from data/plantpics.json (photos: Green Thumb contractor kit).
 let PP = { pics: {}, themes: {}, pairs: [] };
 const ppImg = (src, cls) => src ? `<img class="${cls || ''}" src="${esc(src)}" alt="" loading="lazy">` : '';
-// Credits for photos that are neither Green Thumb's nor our own (data/plantpics.json "credits"), shown wherever those photos are shown.
+// Credits for photos that are neither Green Thumb's nor our own (data/plantpics.json "credits"). Kept off the client screens at Dave's request;
+// the list lives in Settings and in plants/CREDITS.md, because seven of the photos are licensed on condition of credit.
 function photoCredits(imgs) {
   const C = PP.credits || {}, seen = new Set(), ls = (imgs || []).filter(x => C[x] && !seen.has(x) && seen.add(x));
   const lk = (u, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
-  return ls.length ? `<details class="pcred"><summary>Photo credits</summary><ul>${ls.map(x => { const c = C[x]; return `<li>${esc(c.n)}${c.tag ? ' (' + esc(c.tag.toLowerCase()) + ')' : ''}: ${lk(c.src, c.t)} by ${esc(c.by)}, via ${esc(c.via)}. ${lk(c.licUrl, c.lic)}. ${esc(c.ch)}.</li>`; }).join('')}</ul></details>` : '';
+  return ls.length ? `<details class="pcred"><summary>Show the list</summary><ul>${ls.map(x => { const c = C[x]; return `<li>${esc(c.n)}${c.tag ? ' (' + esc(c.tag.toLowerCase()) + ')' : ''}: ${lk(c.src, c.t)} by ${esc(c.by)}, via ${esc(c.via)}. ${lk(c.licUrl, c.lic)}. ${esc(c.ch)}.</li>`; }).join('')}</ul></details>` : '';
 }
 function ttQty(it, g, o) { const len = +((it.ttl || {})[g.id]) || 0; return g.hedge ? (len > 0 ? Math.max(2, Math.ceil(len / (o.spacing || 3)) + 1) : 1) : (g.qty || 1); }
 function ttGroup(it, g) {
@@ -710,7 +711,7 @@ function plantStrip(it) {
     const own = (PP.pics || {})[p.variety], img = plantPic(p.variety); if (!img || seen.has(img)) return;
     const e = palEntry(p); seen.add(img); ps.push([img, own ? plainName(p.variety) || botName(p.variety) : (e && (e.cn || e.name)) || botName(p.variety)]);
   });
-  return ps.length ? `<h3 style="margin-bottom:0">Plants in this plan</h3><div class="pstrip">${ps.map(([img, n]) => `<figure>${ppImg(img)}<figcaption>${esc(n)}</figcaption></figure>`).join('')}</div><div class="mut sm">${esc(PP.credit || '')}${Object.keys(PP.epics || {}).length ? '. A photo shows the type of plant; the variety we supply can differ.' : ''}</div>${photoCredits(ps.map(x => x[0]))}` : '';
+  return ps.length ? `<h3 style="margin-bottom:0">Plants in this plan</h3><div class="pstrip">${ps.map(([img, n]) => `<figure>${ppImg(img)}<figcaption>${esc(n)}</figcaption></figure>`).join('')}</div><div class="mut sm">${esc(PP.credit || '')}${Object.keys(PP.epics || {}).length ? '. A photo shows the type of plant; the variety we supply can differ.' : ''}</div>` : '';
 }
 // Which stock rows suit a bed.
 //   Tagged rows are checked against the answers. Untagged rows (genera with no sun, deer, water or height tags) have
@@ -895,7 +896,7 @@ function vPlanting(a, it) {
     <label style="margin-top:10px">Height limit</label>${seg('height', [['any', 'Any'], ['medium', 'Under ~6 ft'], ['small', 'Low only']])}
     <label style="margin-top:10px">Colour season</label><div class="chips">${[['Sp', 'Spring'], ['Su', 'Summer'], ['Au', 'Autumn'], ['Wi', 'Winter']].map(([v, l]) => `<button class="chip ${q.seasons.includes(v) ? 'on' : ''}" data-act="pseason" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="chips"><button class="chip ${q.evergreen ? 'on' : ''}" data-act="ptog" data-k="evergreen">Evergreen</button><button class="chip ${q.native ? 'on' : ''}" data-act="ptog" data-k="native">Native</button></div>
-    <label style="margin-top:10px">Theme: which look does the client like?</label><div class="thgrid">${M.themes.map(t => `<button class="thcard ${q.theme === t.id ? 'on' : ''}" data-act="ptheme" data-v="${t.id}" aria-pressed="${q.theme === t.id}"><span class="thpics">${(PP.themes[t.id] || []).slice(0, 3).map(x => ppImg(x)).join('')}</span><span>${q.theme === t.id ? '✓ ' : ''}${esc(t.name)}</span>${(PP.themes[t.id] || []).slice(0, 3).some(x => (PP.tags || {})[x]) ? '<span class="mut sm thnote">Garden photo: design inspiration</span>' : ''}</button>`).join('')}</div>${photoCredits(M.themes.flatMap(t => (PP.themes[t.id] || []).slice(0, 3)))}
+    <label style="margin-top:10px">Theme: which look does the client like?</label><div class="thgrid">${M.themes.map(t => `<button class="thcard ${q.theme === t.id ? 'on' : ''}" data-act="ptheme" data-v="${t.id}" aria-pressed="${q.theme === t.id}"><span class="thpics">${(PP.themes[t.id] || []).slice(0, 3).map(x => ppImg(x)).join('')}</span><span>${q.theme === t.id ? '✓ ' : ''}${esc(t.name)}</span></button>`).join('')}</div>
     <label style="margin-top:10px">Irrigation on these plants (sets the warranty wording)</label>${seg('irr', [['yes', 'Yes, working'], ['no', 'No, hand watering']])}
     <label style="margin-top:10px">Bed area (sq ft: sets the plan${it.lv === 2 ? ' and the soil and mulch finish' : ''})<input type="number" inputmode="decimal" data-pqs="bed" value="${esc(q.bed || '')}"></label>
     ${areaSrc && !(+q.bed > 0) ? `<div class="bar" style="margin-top:6px"><button class="s o" data-act="useBed" data-v="${esc(areaSrc.m.area)}">Use ${esc(itemTitle(areaSrc))}: ${esc(areaSrc.m.area)} sq ft</button></div>` : ''}
@@ -949,7 +950,7 @@ function vHedge(a, it) {
     <div class="ttgrid">${cards.map(c => c.html).join('')}</div>
     ${vs.length > 1 ? `<label>Variety<select data-hgvar="1">${vs.map(x => `<option value="${esc(x.v)}" ${cur && cur.variety === x.v ? 'selected' : ''}>${esc(x.v)} · ${x.sizes} size${x.sizes > 1 ? 's' : ''}</option>`).join('')}</select></label>` : ''}
     ${lv ? `<h3>Size and time to ${target} ft</h3><table class="tbl"><thead><tr><th>Level</th><th>Plants go in at</th><th>${target} ft in</th><th class="num">Price</th></tr></thead><tbody>${lv}</tbody></table><div class="mut sm">Growth is a typical rate for this plant with regular watering and feeding, not a promise. Each level's size can be changed on the plant schedule. Hedge plants ${E.PLANTING.hedge_floor[0][0]} ft and taller carry a minimum planting time by height (${E.PLANTING.hedge_floor.map(([f, h]) => f + ' ft: ' + Math.round(h * 60) + ' min').join(', ')}).</div>` : `<div class="mut">${esc(!len ? 'Enter the hedge length.' : !k ? 'Choose a hedge plant.' : 'That plant is not on the stock list in a size with a planting rate: add it from another hedge card or price it as large stock on a planting item.')}</div>`}
-    <div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div>${photoCredits(hedgeKinds().map(k => k.img || (k.epic && (PP.epics || {})[k.pe])))}</div>
+    <div class="mut sm" style="margin-top:8px">${esc(PP.credit || '')}</div></div>
   ${plantSchedule(a, it)}
   <div class="card"><label>Name on estimate<input data-bind-item="name" value="${esc(it.name || '')}" placeholder="Hedge planting"></label>
     <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" data-act="tm" ${it.tm ? 'checked' : ''}> Time and materials</label>
@@ -1786,6 +1787,7 @@ function vSettings() {
     <div class="bar"><button class="s o" data-act="saveDefaults">Use these for new estimates</button></div></div>
   <div class="card"><h2>Client view</h2><div class="mut">Opening Present hides the tabs and settings so the client only sees the proposal. Tap Done in the corner and enter this PIN to get back.</div>
     <label>PIN (4 digits)<input data-exitpin inputmode="numeric" maxlength="4" pattern="[0-9]{4}" value="${esc(exitPin())}"></label></div>
+  ${Object.keys(PP.credits || {}).length ? `<div class="card"><h2>Photo credits</h2><div class="mut sm">Photos from outside sources and their licences. Not shown to clients.</div>${photoCredits(Object.keys(PP.credits))}</div>` : ''}
   <div class="card"><h2>Calibration from real jobs</h2><div class="mut">${CAL ? `${Object.keys(CAL.factors).length} services calibrated from Homeworks hours, saved ${esc(new Date(CAL.saved).toLocaleString('en-CA'))}. Budgeted hours (and the price of hour-built work) are scaled by each factor.` : 'No calibration yet. Run the calibration report on the Send page in Claude, save the file, and load it here.'}</div>
     ${CAL ? `<table class="tbl" style="margin-top:8px"><thead><tr><th>Service</th><th class="num">Jobs</th><th class="num">Factor</th></tr></thead><tbody>${Object.entries(CAL.factors).map(([k, v]) => `<tr><td>${esc((E.S[k] || {}).name || k)}</td><td class="num">${v.n}</td><td class="num">×${num(v.f, 2)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${job && CAL ? `<label style="margin-top:12px">Use calibration on this estimate</label>${seg('useCal', [[true, 'On'], [false, 'Off']])}` : ''}

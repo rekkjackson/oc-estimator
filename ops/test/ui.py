@@ -349,8 +349,7 @@ def functions(p):
     close_sheet(pg)
     # theme picture cards, this-or-that pairs and plant photos
     check('theme cards show with pictures', pg.locator('.thcard').count() == 7 and pg.locator('.thcard img').count() >= 7, f"{pg.locator('.thcard').count()} cards")
-    check('stock garden photos say design inspiration', pg.locator('.thcard .thnote').count() == 3 and pg.locator('.thcard[data-v=colour] .thnote').count() == 0, str(pg.locator('.thcard .thnote').count()))
-    check('theme photos carry their credits', 'Pexels' in pg.locator('.thgrid + .pcred').first.inner_html())
+    check('client screens carry no photo labels or licence lists', pg.locator('.thcard .thnote').count() == 0 and pg.locator('#main .pcred').count() == 0, str(pg.locator('#main .pcred').count()))
     T('.thcard[data-v=formal]')
     check('tapping a theme selects it', pg.locator('.thcard.on[data-v=formal]').count() == 1)
     T('.thcard[data-v=formal]')
