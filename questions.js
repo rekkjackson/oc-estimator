@@ -49,6 +49,7 @@
       { id: 'base', label: 'Gravel base depth (in)', type: 'num', def: 6, depth: 'aggregate' },
       { id: 'pattern', label: 'Pattern', opts: [['simple', 'Simple running bond', {}], ['mixed', 'Mixed sizes', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE'], 1.15] }], ['complex', 'Herringbone or circles', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE'], 1.35] }]], def: 'simple' },
       { id: 'cuts', label: 'Cuts and curves', opts: [['few', 'Few', {}], ['many', 'Many', { tf: [['PATIO-PAVER', 'SLAB-', 'PATIO-STONE', 'PAVER-RESTRAINT'], 1.25] }]], def: 'few' },
+      { id: 'frame', label: 'Timber frame around the pad (ft of timber)', type: 'num', def: '', tq: 'TIMBER-FRAME', sq: [['frameTimber', 1], ['frameFasteners', 0.5]], only: 'TIMBER-FRAME', help: 'An 8 x 12 ft pad takes 40 ft. 8 x 8 pressure-treated timber, pinned every 2 ft.' },
     ] },
     earth: { svcs: [474963, 474964, 474942], qs: [
       { id: 'exc', label: 'Dig depth (in)', type: 'num', def: 4, m: 'exc', help: 'Used for excavation and soil disposal.' },
@@ -60,8 +61,9 @@
       { id: 'height', label: 'Wall height (ft)', type: 'num', def: 2, m: 'height' },
       { id: 'dig', label: 'Digging', opts: [['auto', 'Auto', {}], ['machine', 'Mini excavator', {}], ['hand', 'By hand', {}]], def: 'auto', item: 'dig', only: ['PATIO-EXC', 'EXC-MINI'], help: 'Auto: mini excavator when access is direct and the dig is 3 yd³ or more, otherwise by hand. Excavator digs add the rental to the job.' },
       { id: 'drain', label: 'Drain pipe behind the wall', opts: [['yes', 'Yes', { on: ['DRAIN-PIPE'], slotOn: [['collectorPipe', true], ['outletPipe', true]] }], ['no', 'No', { off: ['DRAIN-PIPE'], slotOn: [['collectorPipe', false], ['outletPipe', false]] }]], def: 'yes' },
-      { id: 'caps', label: 'Cap units on top', opts: [['yes', 'Yes', { slotOn: [['wallCaps', true]] }], ['no', 'No', { slotOn: [['wallCaps', false]] }]], def: 'no' },
+      { id: 'caps', label: 'Cap units on top', opts: [['yes', 'Yes', { slotOn: [['wallCaps', true]] }], ['no', 'No', { slotOn: [['wallCaps', false]] }]], def: 'yes' },
       { id: 'corners', label: 'Corners and curves', opts: [['none', 'Straight', {}], ['some', 'Some', { tf: [['WALL-'], 1.15] }], ['many', 'Many', { tf: [['WALL-'], 1.3] }]], def: 'none' },
+      { id: 'steps', label: 'Steps built into the wall (risers, about 4 ft wide)', type: 'num', def: '', tq: 'WALL-STEP', sq: [['stepBlocks', 4], ['stepCaps', 3]], only: 'WALL-STEP', help: 'Each riser adds 2 hours, 4 wall units and 3 caps. A 4 ft wall needs about 7.' },
     ] },
     irrig: { svcs: [474953, 474954, 474955, 474959, 474960, 474961, 474956, 474957], qs: [
       { id: 'zones', label: 'Number of zones', type: 'num', def: '', m: 'zones' },
@@ -129,10 +131,15 @@
           }
           return;
         }
-        if (qa[key] == null || qa[key] === '') { if (q.m && q.def !== '' && (item.m[q.m] == null || item.m[q.m] === '')) {} return; }
+        if (qa[key] == null || qa[key] === '') {
+          // an answer that was cleared takes its task and materials off again
+          if (q.sq) { if (q.tq && cfg.tasks[q.tq]) delete cfg.tasks[q.tq]; q.sq.forEach(([b]) => { if (cfg.slots[b]) delete cfg.slots[b]; }); }
+          return; }
         const n = +v;
         if (q.m) item.m[q.m] = n;
         if (q.tq) { cfg.tasks[q.tq] = Object.assign(cfg.tasks[q.tq] || {}, { q: n, on: n > 0 }); }
+        // sq: material slots bought per unit of the answer (steps in a wall, timber round a pad)
+        if (q.sq) q.sq.forEach(([b, per]) => (s.slots || []).forEach(sl => { if (sl.slot === b) cfg.slots[b] = Object.assign(cfg.slots[b] || {}, { q: Math.ceil(n * per), on: n > 0 }); }));
         if (q.depth) (s.slots || []).forEach(sl => { if (sl.slot.split('.')[0] === q.depth) cfg.slots[sl.slot] = Object.assign(cfg.slots[sl.slot] || {}, { depth: n }); });
         return;
       }

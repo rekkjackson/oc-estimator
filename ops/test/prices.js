@@ -138,6 +138,16 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
     if (!(s < o)) bad.push('SMALL JOB ' + id + ': ' + small + ' costs as much as ' + oldQ);
     if (oldP != null && (!near(o, oldP) || !near(w(id, { [key]: bigQ }), bigP))) bad.push('SMALL JOB ' + id + ': prices at ' + oldQ + ' and ' + bigQ + ' moved (' + o + ', ' + w(id, { [key]: bigQ }) + ')');
     let prev = 0; for (let q = small / 2; q <= oldQ * 3; q += oldQ / 8) { const p = w(id, { [key]: q }); if (p < prev - 0.01) bad.push('SMALL JOB ' + id + ': price falls as size rises near ' + q); prev = p; } } }
+// wall steps and the pad's timber frame: hours and materials come with the answer and go when it is cleared
+{ const wall = qa => total(fam('wall'), { len: 40, height: 3, area: 120 }, null, 'S', qa); n++;
+  const w0 = wall({}), w7 = wall({ 'wall.steps': 7 }), wc = wall({ 'wall.steps': '' });
+  if (Math.abs((w7.hours - w0.hours) - 14) > 0.05) bad.push('WALL STEPS: 7 risers should add 14 hours, added ' + (w7.hours - w0.hours));
+  if (!(w7.work - w0.work > 14 * M.rates.Standard + 500)) bad.push('WALL STEPS: no blocks or caps came with the steps');
+  if (Math.abs(wc.work - w0.work) > 0.01) bad.push('WALL STEPS: a cleared answer still charges');
+  if (Math.abs(wall({ 'wall.caps': 'yes' }).work - w0.work) > 0.01 || !(wall({ 'wall.caps': 'no' }).work < w0.work)) bad.push('WALL CAPS: the shown default (yes) is not what is priced');
+  const pad = qa => total(sv(474965), { area: 96 }, null, null, qa), p0 = pad({}), p40 = pad({ 'patio.frame': 40 });
+  if (Math.abs((p40.hours - p0.hours) - 6) > 0.05) bad.push('PAD FRAME: 40 ft should add 6 hours, added ' + (p40.hours - p0.hours));
+  if (!(p40.work - p0.work > 6 * M.rates.Standard + 500)) bad.push('PAD FRAME: no timber came with the frame'); }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }
