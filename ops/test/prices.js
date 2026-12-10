@@ -112,6 +112,17 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   if (Math.abs(few - 1.5 * M.rates.Standard) > 0.01) bad.push('NURSERY PICKUP for 14 plants is not 1.5 hours at the Standard rate');
   if (!(many > 0) || Math.abs(many - few) < 0.01) bad.push('NURSERY DELIVERY missing at 15 plants');
   if (none !== 0) bad.push('NURSERY CHARGE on a planting item with no plants'); }
+// small loads: under 1.5 yd³ no truck is booked, so a pickup line is offered; it and a small sod pile are charged only when ticked
+{ const mk = (area, logi) => { const j = jobOf(fam('beds'), { area }, null, 'F', { 'beds.existing': 0 }); j.logi = logi || {}; return ctx.logistics(j, null); };
+  const sum = l => l.reduce((a, x) => a + x.sell, 0), has = (l, k) => l.find(x => x.key === k); n++;
+  const small = mk(100), ticked = mk(100, { bulkp: { on: true } }), big = mk(324);
+  if (!has(small, 'bulkp') || has(small, 'bulkp').on) bad.push('MATERIAL PICKUP should be offered, unticked, on a load under 1.5 yd³');
+  if (Math.abs(sum(ticked) - sum(small) - M.rates.Standard) > 0.01) bad.push('MATERIAL PICKUP when ticked is not 1 hour at the Standard rate');
+  if (has(big, 'bulkp') || !has(big, 'org')) bad.push('MATERIAL PICKUP offered where a truck delivers');
+  const sod = logi => { const j = jobOf(sv(474943), { area: 50, len: 10 }, null, null, {}); j.logi = logi || {}; return ctx.logistics(j, null); };
+  const s0 = sod(), s1 = sod({ soil: { on: true } }), sl = has(s0, 'soil');
+  if (!sl || sl.on || has(s0, 'dumprun')) bad.push('SMALL SOD PILE should be offered, unticked, with no dump run');
+  if (!(has(s1, 'soil').sell > 0) || !has(s1, 'dumprun') || !(has(s1, 'dumprun').sell > 0)) bad.push('SMALL SOD PILE when ticked should carry the dump fee and one dump run'); }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }

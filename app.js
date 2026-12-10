@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.10c';
+const APP_VERSION = '2026.12.10d';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -1875,6 +1875,7 @@ const ORGANIC = ['mulch', 'soil'], AGG = ['aggregate', 'stone', 'bedding', 'drai
 function mPrice(id) { const m = E.MAT[id]; return m && m.landed != null ? m.landed * (1 + (m.markup || 0)) : 0; }
 function logistics(j, force) {
   const NURSERY_PICKUP_H = 1.5; // person-hours to collect a plant order too small for nursery delivery (set by Dave, 2026-12-09)
+  const BULK_PICKUP_H = 1; // person-hours for the crew to collect soil, mulch or gravel when the load is too small for a yard truck (2026-12-10; Dave to confirm)
   const zone = zoneFor(j), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0, machH = 0, ownRent = false;
   j.areas.forEach(a => {
     const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null };
@@ -1899,11 +1900,16 @@ function logistics(j, force) {
     out.push({ key: key + 'f', id: fuel, label: `${label} fuel surcharge`, q, unit: zone === 3 ? 'h' : 'trip', why: 'per delivery' });
   };
   truck('org', 'Soil and mulch', vol.org); truck('agg', 'Gravel and sand', vol.agg);
+  // a load under 1.5 yd³ is not worth a yard truck: the crew collects it, one trip for soil, mulch and gravel together
+  const smallV = [vol.org, vol.agg].filter(v => v >= 0.25 && v < 1.5).reduce((x, y) => x + y, 0);
+  if (smallV > 0) out.push({ key: 'bulkp', id: 'BULK-PICKUP', label: 'Material pickup', q: 1, unit: 'trip', why: `${num(smallV, 2)} yd³ is under the 1.5 a truck delivers. Tick if the crew makes a trip for it: ${num(BULK_PICKUP_H, 1)} person-hours`, price: BULK_PICKUP_H * M.rates.Standard, hrs: BULK_PICKUP_H, manual: true });
   if (hard) out.push({ key: 'pal', id: 'DEL-011', label: 'Pallet / hardscape delivery', q: 1, unit: 'delivery', why: 'pavers, slabs or block ordered' });
   if (plants >= 15) out.push({ key: 'nur', id: 'DEL-010', label: 'Nursery delivery', q: 1, unit: 'delivery', why: `${plants} plants` });
   // under 15 plants the nursery does not deliver: the crew collects them, 1.5 person-hours at the Standard rate
   else if (plants > 0) out.push({ key: 'nurp', id: 'NURSERY-PICKUP', label: 'Nursery pickup', q: 1, unit: 'trip', why: `${plants} plants, under the 15 the nursery delivers: ${num(NURSERY_PICKUP_H, 1)} person-hours`, price: NURSERY_PICKUP_H * M.rates.Standard, hrs: NURSERY_PICKUP_H });
   if (soilOut >= 0.5) out.push({ key: 'soil', id: 'DSP-002', label: 'Dump fee: soil, fill and sod', q: Math.ceil(soilOut * 1.25 * 2) / 2, unit: 'yd³', why: `${num(soilOut, 1)} yd³ dug out, +25% swell` });
+  // a small pile (a quarter to half a yard) often leaves with another load: shown, charged only when ticked
+  else if (soilOut >= 0.25) out.push({ key: 'soil', id: 'DSP-002', label: 'Dump fee: soil, fill and sod', q: 0.5, unit: 'yd³', why: `${num(soilOut, 2)} yd³ dug out, a small load: tick if it is hauled to the dump`, manual: true });
   if (debris >= 0.25) out.push({ key: 'conc', id: 'DSP-003', label: 'Dump fee: concrete and paver debris', q: Math.ceil(debris * 2) / 2, unit: 'yd³', why: 'lifted paving' });
   out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? 'shrub and tree removal' : 'enter loads if hauling', manual: !green });
   // digging by machine: one mini excavator for the job, a day per 6 hours of digging
@@ -1913,7 +1919,7 @@ function logistics(j, force) {
     out.push({ key: 'excdel', id: zone === 1 ? 'DEL-007' : zone === 2 ? 'DEL-008' : 'DEL-009', label: 'Excavator delivery and pickup', q: 2, unit: zone === 3 ? 'h' : 'trip', why: 'tick if the rental yard delivers it', manual: true });
   }
   // own dump runs: crew travel, unloading and return (DUMP-RUN task), one per 8 yd³ load
-  const ov0 = j.logi || {}, qOf = k => { const o2 = ov0[k] || {}; const base = out.find(x => x.key === k); if (!base) return 0; if (o2.on === false) return 0; return o2.q != null && o2.q !== '' ? +o2.q : base.q; };
+  const ov0 = j.logi || {}, qOf = k => { const o2 = ov0[k] || {}; const base = out.find(x => x.key === k); if (!base) return 0; if (o2.on === false || (o2.on == null && base.manual)) return 0; return o2.q != null && o2.q !== '' ? +o2.q : base.q; };
   const loads = ['soil', 'conc', 'green'].reduce((n, k) => n + Math.ceil(qOf(k) / 8 - 1e-9), 0);
   const dr = E.T['DUMP-RUN'];
   if (loads && dr) { const h = (dr.bh[(j.settings.level || 1) - 1] || dr.bh[0]); const rate = j.settings.hourly === 'task' ? dr.rate : M.rates.Standard; out.push({ key: 'dumprun', id: 'DUMP-RUN', label: 'Dump runs: crew travel and unloading', q: loads, unit: 'load', why: `${num(h, 2)} person-hours per load`, price: h * rate, hrs: h }); }
