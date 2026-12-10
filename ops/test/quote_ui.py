@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Browser checks for the website quote page's service links (?s=...). Exit 1 on any failure.
    python3 ops/test/quote_ui.py        (no passcode needed: the page uses the public price list)"""
-import os, sys
+import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import attach, ORIGIN
 from playwright.sync_api import sync_playwright
@@ -58,7 +58,7 @@ with sync_playwright() as p:
     # one priced service
     b, pg, errs, _ = open_quote(p, '?s=mow&src=web-lawn')
     check('one service: heading', h2(pg).strip().endswith('Your service'), h2(pg))
-    check('one service: price shown', '$80' in pg.inner_text('#c-mow'), pg.inner_text('#c-mow')[:120])
+    check('one service: price shown', re.search(r'\$(5[5-9]|[67]\d|80)\b', pg.inner_text('#c-mow')) is not None, pg.inner_text('#c-mow')[:120])  # $55 small lawn to $80 at 7,000 sq ft
     pg.click('[data-rm=mow]')
     pg.wait_for_timeout(300)
     check('removing the only service returns to choosing', 'What do you need help with' in h2(pg) and (pg.locator('.need').count() + pg.locator('.tile').count()) > 0)
