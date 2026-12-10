@@ -15,6 +15,7 @@
       { id: 'top', label: 'Trim the top', opts: [['yes', 'Yes', {}], ['no', 'No', { f: 0.85 }]], def: 'yes' },
       { id: 'height', label: 'Hedge height', opts: [['low', 'Up to 6 ft', {}], ['mid', '6–10 ft (ladder)', { f: 1.35 }], ['high', 'Over 10 ft', { f: 1.8 }]], def: 'low' },
       { id: 'growth', label: 'Growth since last trim', opts: [['reg', 'Regular', {}], ['over', 'Overgrown', { f: 1.5 }]], def: 'reg' },
+      { id: 'what', label: 'What is being cut back', opts: [['hedge', 'A hedge or shrub run (by length)', { on: ['HEDGE-REDUCE'], off: ['SHRUB-REJUV'] }], ['shrubs', 'Single shrubs (by count)', { on: ['SHRUB-REJUV'], off: ['HEDGE-REDUCE'] }], ['both', 'Both', { on: ['HEDGE-REDUCE', 'SHRUB-REJUV'] }]], def: 'hedge', only: 'SHRUB-REJUV' },
     ] },
     shrubs: { svcs: [474911], qs: [
       { id: 'size', label: 'Shrub sizes', opts: [['small', 'Mostly small', { f: 0.75 }], ['mixed', 'Mixed', {}], ['large', 'Mostly large', { f: 1.4 }]], def: 'mixed' },
