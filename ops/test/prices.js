@@ -145,6 +145,10 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   if (!(w7.work - w0.work > 14 * M.rates.Standard + 500)) bad.push('WALL STEPS: no blocks or caps came with the steps');
   if (Math.abs(wc.work - w0.work) > 0.01) bad.push('WALL STEPS: a cleared answer still charges');
   if (Math.abs(wall({ 'wall.caps': 'yes' }).work - w0.work) > 0.01 || !(wall({ 'wall.caps': 'no' }).work < w0.work)) bad.push('WALL CAPS: the shown default (yes) is not what is priced');
+  const small = total(fam('wall'), { len: 8, height: 2, area: 16 }, null, 'S', {});
+  if (small.hours < 16 - 0.01) bad.push('SMALL WALL: under a crew-day (16 h): ' + small.hours);
+  const g0 = total(fam('wall'), { len: 20, height: 4, area: 80 }, null, 'S', { 'wall.dig': 'hand' }), g2 = total(fam('wall'), { len: 20, height: 4, area: 80 }, null, 'S', { 'wall.dig': 'hand', 'wall.site': 'vhard' });
+  if (!(g2.hours > g0.hours * 1.8 && g2.hours < g0.hours * 2.05)) bad.push('WALL SITE DIFFICULTY: very difficult should about double the hours (' + g0.hours + ' -> ' + g2.hours + ')');
   const pad = qa => total(sv(474965), { area: 96 }, null, null, qa), p0 = pad({}), p40 = pad({ 'patio.frame': 40 });
   if (Math.abs((p40.hours - p0.hours) - 6) > 0.05) bad.push('PAD FRAME: 40 ft should add 6 hours, added ' + (p40.hours - p0.hours));
   if (!(p40.work - p0.work > 6 * M.rates.Standard + 500)) bad.push('PAD FRAME: no timber came with the frame'); }

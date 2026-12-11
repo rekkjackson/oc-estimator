@@ -63,6 +63,7 @@
       { id: 'drain', label: 'Drain pipe behind the wall', opts: [['yes', 'Yes', { on: ['DRAIN-PIPE'], slotOn: [['collectorPipe', true], ['outletPipe', true]] }], ['no', 'No', { off: ['DRAIN-PIPE'], slotOn: [['collectorPipe', false], ['outletPipe', false]] }]], def: 'yes' },
       { id: 'caps', label: 'Cap units on top', opts: [['yes', 'Yes', { slotOn: [['wallCaps', true]] }], ['no', 'No', { slotOn: [['wallCaps', false]] }]], def: 'yes' },
       { id: 'corners', label: 'Corners and curves', opts: [['none', 'Straight', {}], ['some', 'Some', { tf: [['WALL-'], 1.15] }], ['many', 'Many', { tf: [['WALL-'], 1.3] }]], def: 'none' },
+      { id: 'site', label: 'Site difficulty', opts: [['normal', 'Normal', {}], ['hard', 'Tight access, roots or a slope', { tf: [['WALL-', 'EXC-', 'GRAVEL-PLACE', 'BACKFILL', 'DRAIN-'], 1.5] }], ['vhard', 'Very difficult: all carried in, among roots', { tf: [['WALL-', 'EXC-', 'GRAVEL-PLACE', 'BACKFILL', 'DRAIN-'], 2] }]], def: 'normal', help: 'A small wall on a hard site takes far longer per foot. Your 2024 wall under the cedar was budgeted at 57 hours.' },
       { id: 'steps', label: 'Steps built into the wall (risers, about 4 ft wide)', type: 'num', def: '', tq: 'WALL-STEP', sq: [['stepBlocks', 4], ['stepCaps', 3]], only: 'WALL-STEP', help: 'Each riser adds 2 hours, 4 wall units and 3 caps. A 4 ft wall needs about 7.' },
     ] },
     irrig: { svcs: [474953, 474954, 474955, 474959, 474960, 474961, 474956, 474957], qs: [
