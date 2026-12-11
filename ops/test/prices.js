@@ -147,8 +147,11 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   if (Math.abs(wall({ 'wall.caps': 'yes' }).work - w0.work) > 0.01 || !(wall({ 'wall.caps': 'no' }).work < w0.work)) bad.push('WALL CAPS: the shown default (yes) is not what is priced');
   const small = total(fam('wall'), { len: 8, height: 2, area: 16 }, null, 'S', {});
   if (small.hours < 16 - 0.01) bad.push('SMALL WALL: under a crew-day (16 h): ' + small.hours);
-  const g0 = total(fam('wall'), { len: 20, height: 4, area: 80 }, null, 'S', { 'wall.dig': 'hand' }), g2 = total(fam('wall'), { len: 20, height: 4, area: 80 }, null, 'S', { 'wall.dig': 'hand', 'wall.site': 'vhard' });
-  if (!(g2.hours > g0.hours * 1.8 && g2.hours < g0.hours * 2.05)) bad.push('WALL SITE DIFFICULTY: very difficult should about double the hours (' + g0.hours + ' -> ' + g2.hours + ')');
+  const g0 = total(fam('wall'), { len: 20, height: 4, area: 80 }, null, 'S', { 'wall.dig': 'hand' }), gs = k => total(fam('wall'), { len: 20, height: 4, area: 80 }, null, 'S', { 'wall.dig': 'hand', 'wall.site': k }), g1 = gs('hard'), g2 = gs('vhard'), g4 = gs('carry');
+  if (!(g1.hours > g0.hours * 1.35 && g1.hours < g0.hours * 1.55)) bad.push('WALL SITE DIFFICULTY: hard should be about 1.5 times the hours (' + g0.hours + ' -> ' + g1.hours + ')');
+  if (!(g2.hours > g0.hours * 2.25 && g2.hours < g0.hours * 2.55)) bad.push('WALL SITE DIFFICULTY: very difficult should be about 2.5 times the hours (' + g0.hours + ' -> ' + g2.hours + ')');
+  if (!(g4.hours > g0.hours * 3.6 && g4.hours < g0.hours * 4.05)) bad.push('WALL SITE DIFFICULTY: carried by hand should be about 4 times the hours (' + g0.hours + ' -> ' + g4.hours + ')');
+  if (!(g0.work < g1.work && g1.work < g2.work && g2.work < g4.work)) bad.push('WALL SITE DIFFICULTY: prices should rise with difficulty');
   const pad = qa => total(sv(474965), { area: 96 }, null, null, qa), p0 = pad({}), p40 = pad({ 'patio.frame': 40 });
   if (Math.abs((p40.hours - p0.hours) - 6) > 0.05) bad.push('PAD FRAME: 40 ft should add 6 hours, added ' + (p40.hours - p0.hours));
   if (!(p40.work - p0.work > 6 * M.rates.Standard + 500)) bad.push('PAD FRAME: no timber came with the frame'); }
