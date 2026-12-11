@@ -28,7 +28,7 @@ sell projects Nanaimo to Qualicum Beach through site visits.
 The page asks for postal code first (decides instant price vs quick check) and email. If a visitor gives an email and leaves
 without sending, the page saves an unfinished quote (`leads/partial/`) for one follow-up; marketing only if they ticked the box.
 
-## Cloudflare (live at https://oc-quote.pages.dev/quote/ — quote.outsideconcepts.ca is NOT set up yet; it needs a DNS record from whoever manages the company domain)
+## Cloudflare (live at https://oc-quote.pages.dev/quote/ — quote.outsideconcepts.ca is added to the Pages project and covered by the Turnstile widget; it goes live when the web designer adds CNAME quote -> oc-quote.pages.dev)
 
 Cloudflare Pages project connected to this repo (no build command, no output directory) serves the whole repo; `functions/` adds:
 - `POST /api/quote` (`functions/api/quote.js`) — files each request in the PRIVATE repo rekkjackson/oc-leads as `leads/quotes/<YYYY-MM>/<ref>.json`,

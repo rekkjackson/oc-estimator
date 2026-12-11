@@ -199,6 +199,42 @@
    "realPhoto": true
   },
   {
+   "id": "treeprune",
+   "group": "Garden care & cleanups",
+   "name": "Fruit & ornamental tree pruning",
+   "svc": 474914,
+   "size": "trees",
+   "m": "count",
+   "factors": [
+    "access"
+   ],
+   "lead": "Pruning for small fruit and ornamental trees that we can reach from the ground or a ladder.",
+   "scope": "Deadwood and crossing branches removed and the tree shaped for good structure and fruiting, with cleanup. Climbing work, trees near power lines and large or hazardous limbs are not included.",
+   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_ornamental_pruning.jpg",
+   "imgPos": "center",
+   "book": true,
+   "photo": true,
+   "firstPreset": true
+  },
+  {
+   "id": "treeremove",
+   "group": "Garden care & cleanups",
+   "name": "Small tree removal",
+   "svc": 478121,
+   "size": "trees",
+   "m": "count",
+   "factors": [
+    "access"
+   ],
+   "lead": "Safe removal of small trees (about 35 ft or under), taken down whole or in sections, with the brush and wood hauled away.",
+   "scope": "Felling or sectional take-down of small trees (about 35 ft or under), with the stump cut flush to the ground unless your estimate includes digging it out. Brush and wood are hauled away, or wood rounds are left on site if you prefer. Trees near power lines, leaning over buildings, hazardous or protected trees, and work needing climbing or a bucket truck are referred to a certified arborist. Where a municipal tree permit applies, it is obtained before work begins.",
+   "img": "https://files.copilotcrm.com/301/1796276833_5c01c1c453e70.jpg",
+   "imgPos": "center",
+   "book": true,
+   "photo": true,
+   "firstPreset": true
+  },
+  {
    "id": "mulch",
    "group": "Touch-ups and refreshes",
    "name": "Garden bed refresh (mulch)",
@@ -839,6 +875,25 @@
     ]
    ],
    "help": "Area to turf. A 20 × 25 ft yard is 500 sq ft."
+  },
+  "trees": {
+   "label": "Number of trees",
+   "unit": "trees",
+   "presets": [
+    [
+     "1",
+     1
+    ],
+    [
+     "2",
+     2
+    ],
+    [
+     "3 or more",
+     3
+    ]
+   ],
+   "help": "A photo of each whole tree, and one of its base, lets us price it without a visit."
   }
  },
  "factors": {
@@ -1031,7 +1086,9 @@
      "shrubs",
      "hedge",
      "mulch",
-     "edging"
+     "edging",
+     "treeprune",
+     "treeremove"
     ]
    },
    {

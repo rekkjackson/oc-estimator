@@ -71,6 +71,16 @@ with sync_playwright() as p:
     check('no page errors (project)', not errs, '; '.join(errs))
     b.close()
 
+    # tree work is priced from photos: both cards open from the link, start at one tree, and never show a price
+    b, pg, errs, _ = open_quote(p, '?s=treeprune,treeremove&src=web-tree-pruning')
+    check('trees: both cards shown, list tucked away', pg.locator('#c-treeprune').count() == 1 and pg.locator('#c-treeremove').count() == 1 and pg.locator('.tile').count() == 0)
+    cards = pg.inner_text('#c-treeprune') + pg.inner_text('#c-treeremove')
+    check('trees: priced from photos, no dollar price on the cards', 'Priced from photos' in cards and '$' not in cards, cards[:200])
+    check('trees: starts at one tree, worded in the singular', pg.locator('[data-q=treeprune]').input_value() == '1' and 'about 1 tree\t' in pg.inner_text('#app').replace('\n', '\t'), pg.inner_text('#app')[-900:-500])
+    check('trees: size limit is in the visible text', '35 ft' in pg.inner_text('#c-treeremove'))
+    check('no page errors (trees)', not errs, '; '.join(errs))
+    b.close()
+
     # no link, or a code that isn't a service: the normal page
     for q in ('', '?s=bogus', '?src=web-parksville'):
         b, pg, errs, before = open_quote(p, q)

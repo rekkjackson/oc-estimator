@@ -79,6 +79,10 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('photo-quoted hedge trimming files as quickCheck with no customer total', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'quickCheck' && r.rec.totals.oneTime === null, r.rec.priceCheck); }
 { const l = pageLine('mulch', 'X', P.sizes[P.offerings.find(o => o.id === 'mulch').size].presets[0][1], F0, { kind: 'quickCheck' }); const p = payload([l], { check: ['mulch'] }); const r = await send(p);
   ok('photo-quoted mulch refresh (no online price at all) files cleanly', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'quickCheck' && r.rec.lines[0].price === null, r.rec.priceCheck); }
+{ const p = payload([pageLine('treeprune', 'X', 1, F0, { kind: 'quickCheck' }), pageLine('treeremove', 'X', 2, F0, { kind: 'quickCheck' })], { check: ['treeprune', 'treeremove'] }); const r = await send(p);
+  ok('tree pruning and small tree removal file as photo quotes with no price', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines.length === 2 && r.rec.lines.every(l => l.kind === 'quickCheck' && l.price === null), r.rec.priceCheck); }
+{ const p = payload([pageLine('treeremove', 'X', 1, F0, {})]); const r = await send(p);
+  ok('a tree removal sent as an instant price is flagged', r.status === 200 && /priced from photos/.test(r.rec.priceCheck) && r.rec.lines[0].price === null, r.rec.priceCheck); }
 { const p = payload([pageLine('hedge', 'X', 25, F0, {})]); const r = await send(p);
   ok('an instant price for a photo-quoted service is flagged', /^MISMATCH/.test(r.rec.priceCheck) && /priced from photos/.test(r.rec.priceCheck), r.rec.priceCheck); }
 // 6 minimum charge on small one-time work, and spring + fall cleanup

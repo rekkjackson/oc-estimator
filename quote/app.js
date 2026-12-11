@@ -55,6 +55,8 @@ const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&a
 const money = n => '$' + (+n || 0).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money0 = n => '$' + Math.round(+n || 0).toLocaleString('en-CA');
 const num = n => (+n || 0).toLocaleString('en-CA');
+// "1 tree", "2 trees": count units drop their s for one (sq ft and ft are unchanged)
+const unitOf = (z, q) => +q === 1 ? String(z.unit).replace(/s$/, '') : z.unit;
 const params = new URLSearchParams(location.search);
 const track = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'src', 'gclid'].forEach(k => { if (params.get(k)) track[k] = params.get(k).slice(0, 80); });
 // "How did you hear about us?": the choices, and the one a campaign code on the link (?src=hanger-nb, ?src=mail-qb …) stands for
@@ -127,8 +129,8 @@ fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).
 
 function add(id, scroll, times) {
   if (S.sel.some(s => s.id === id)) { if (times) S.sel.find(s => s.id === id).times = times; return; }
-  const o = off(id), pre = P.sizes[o.size].presets;
-  S.sel.push({ id, tier: o.tiers ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[Math.min(1, pre.length - 1)][1], preset: Math.min(1, pre.length - 1), first: true, freq: '1w', times: times || 1 });
+  const o = off(id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);  // most services start on the middle size; tree work starts at one tree
+  S.sel.push({ id, tier: o.tiers ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[di][1], preset: di, first: true, freq: '1w', times: times || 1 });
   if (scroll) setTimeout(() => { const el = document.getElementById('c-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 30);
 }
 // Homeworks' newer image host resizes on request: smaller files on phones
@@ -282,7 +284,7 @@ function areaLine(ar, raw) {
 function sizeBlock(o, s, optional) {
   const Z = P.sizes[o.size];
   return `<span class="l">${esc(Z.label)}${optional ? ' <span class="muted small">(rough is fine, helps us plan)</span>' : ''}</span>
-      <div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(Z.unit)}</small></button>`).join('')}
+      <div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}
         <span class="num"><input inputmode="numeric" data-q="${o.id}" value="${s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span></div>
       ${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
 }
@@ -314,7 +316,7 @@ function checkCard(l) {
   const o = l.o, s = l.s;
   return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">Priced from photos<small>no charge</small></div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}</div>
-      <p class="inc"><span aria-hidden="true">📷</span> ${o.photo ? 'Hedges, shrubs and garden touch-ups vary a lot, so we price them from photos instead of guessing.' : `Outside ${esc(LOCAL_NAME())} we price from photos.`} After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</p>
+      <p class="inc"><span aria-hidden="true">📷</span> ${o.photo ? 'Hedges, shrubs, trees and garden touch-ups vary a lot, so we price them from photos instead of guessing.' : `Outside ${esc(LOCAL_NAME())} we price from photos.`} After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</p>
       ${o.tiers ? `<span class="l">Which level interests you?</span><div class="tiers" role="group" aria-label="Level">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
       ${sizeBlock(o, s, true)}
       ${included(o, s)}
@@ -334,7 +336,7 @@ function bookCard(l) {
 function summary(T) {
   let h = '<table class="sum">';
   const row = (a, b, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${a}</td><td>${b}</td></tr>`;
-  const desc = l => `${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.o.includes ? ' · haul-away included' : ''}${l.per === 'year' ? ' · yearly plan' : ''}${l.freq === '2w' ? ' · every 2 weeks' : l.freq === '1w' ? ' · weekly' : ''}${l.times === 2 ? ' · spring and fall, ' + money(l.unit) + ' each' : ''}</span>`;
+  const desc = l => `${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">${num(l.q)} ${esc(unitOf(P.sizes[l.o.size], l.q))}${l.o.includes ? ' · haul-away included' : ''}${l.per === 'year' ? ' · yearly plan' : ''}${l.freq === '2w' ? ' · every 2 weeks' : l.freq === '1w' ? ' · weekly' : ''}${l.times === 2 ? ' · spring and fall, ' + money(l.unit) + ' each' : ''}</span>`;
   if (T.visit.lines.length) {
     h += row('<b>Regular visits</b>', '');
     T.visit.lines.forEach(l => { h += row(desc(l), money(l.sell) + '<br><span class="muted small">per visit</span>'); });
@@ -350,11 +352,11 @@ function summary(T) {
   }
   if (T.check.length) {
     h += row('<b>Priced from photos</b> <span class="muted small">(no charge)</span>', '');
-    T.check.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(P.sizes[l.o.size].unit)}${l.per === 'visit' ? ' · regular visits' : ''}</span>`, 'From photos'); });
+    T.check.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(unitOf(P.sizes[l.o.size], l.q))}${l.per === 'visit' ? ' · regular visits' : ''}</span>`, 'From photos'); });
   }
   if (T.book.length) {
     h += row('<b>Projects</b> <span class="muted small">(priced on site)</span>', '');
-    T.book.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(P.sizes[l.o.size].unit)}</span>`, l.outside ? 'Outside our area' : 'On site'); });
+    T.book.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(unitOf(P.sizes[l.o.size], l.q))}</span>`, l.outside ? 'Outside our area' : 'On site'); });
     if (T.book.some(l => !l.outside)) h += row('Site visit', freeVisit() ? 'Free' : fee() + '<br><span class="muted small">credited to your project</span>', 't');
   }
   h += '</table>';
@@ -366,7 +368,7 @@ function summary(T) {
 }
 
 function chosen(L) {
-  return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + P.sizes[l.o.size].unit + ' = '
+  return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) + ' = '
     + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
     + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : ''));
 }
