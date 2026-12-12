@@ -177,7 +177,9 @@ export function verifyPrices(q, rec, P = PRICES) {
   const local = !!fsa && (on.localFSA || ['V9P']).includes(fsa);
   const issues = [];
   if (rec.local !== local) issues.push('page said ' + (rec.local ? 'local' : 'not local') + ' for ' + (pcode || 'no postal code'));
-  rec.local = local; rec.freeVisit = local && !!on.assessFreeLocal;
+  const inProject = !!fsa && ((on.projectFSA || []).includes(fsa) || (on.projectCodes || []).includes(pcode));
+  // free site visits everywhere projects are taken while online.assessFree is on; otherwise free in the local area only
+  rec.local = local; rec.freeVisit = (!!on.assessFree && (local || inProject)) || (local && !!on.assessFreeLocal);
   if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
   if (!q.f || typeof q.f !== 'object') { rec.priceCheck = 'unverified: sent from an older copy of the page'; return rec; }
   const E = OCE.Engine(P), f = {};

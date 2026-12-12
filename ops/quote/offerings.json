@@ -1004,6 +1004,7 @@
    "text": "Mowing, garden care visits, and a spring and fall cleanup, added in one tap. Same prices, one season agreement."
   },
   "assessFreeLocal": true,
+  "assessFree": true,
   "projectCodes": [
    "V0R 2H0"
   ],

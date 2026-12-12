@@ -7,6 +7,8 @@ from harness import attach, ORIGIN
 from playwright.sync_api import sync_playwright
 
 FAILS, CHECKS = [], [0]
+import json
+FREE_VISITS = bool(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../quote/prices.json'), encoding='utf8'))['online'].get('assessFree'))  # the site-visit fee switch
 
 
 def check(name, ok, detail=''):
@@ -69,6 +71,18 @@ with sync_playwright() as p:
     b, pg, errs, _ = open_quote(p, '?s=patio,walkway&src=web-patio', pc='V9K 1S7')
     check('project link: cards shown, list tucked away', pg.locator('#c-patio').count() == 1 and pg.locator('#c-walkway').count() == 1 and pg.locator('.tile').count() == 0)
     check('no page errors (project)', not errs, '; '.join(errs))
+    b.close()
+
+    # site visits are free everywhere projects are taken (online.assessFree): no fee wording outside the local area either
+    b, pg, errs, _ = open_quote(p, '?s=patio&src=web-patios', pc='V9T 1A1')
+    page = pg.inner_text('#app')
+    if FREE_VISITS: check('far project: free site visit, no assessment fee anywhere', 'Book my free site visit' in page and 'The site visit is free.' in page and '$45' not in page and 'assessment' not in page.lower(), page[-1500:-900])
+    else: check('far project: credited assessment fee shown (free-visit switch is off)', 'assessment' in page and 'credited' in page and 'Book my free site visit' not in page, page[-1500:-900])
+    check('no page errors (far project)', not errs, '; '.join(errs))
+    b.close()
+    b, pg, errs, _ = open_quote(p, '?s=patio&src=web-patios')
+    page = pg.inner_text('#app')
+    check('local project: still reads free in your area', 'Book my free site visit' in page and 'In your area the site visit is free.' in page and '$45' not in page, page[-1500:-900])
     b.close()
 
     # tree work is priced from photos: both cards open from the link, start at one tree, and never show a price

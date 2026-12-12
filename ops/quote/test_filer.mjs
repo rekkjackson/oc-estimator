@@ -64,7 +64,7 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('tampered price is flagged, not trusted', r.status === 200 && /^MISMATCH/.test(r.rec.priceCheck) && r.rec.lines[0].price === real && r.rec.lines[0].pagePrice === 5 && /^\[CHECK PRICE\]/.test(r.rec.subject) && /DO NOT CONFIRM/.test(r.rec.text), r.rec); }
 // 3 instant price claimed outside the local area
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })], { contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }); const r = await send(p);
-  ok('instant price outside V9P is flagged', /^MISMATCH/.test(r.rec.priceCheck) && r.rec.local === false && r.rec.freeVisit === false, r.rec.priceCheck); }
+  ok('instant price outside V9P is flagged', /^MISMATCH/.test(r.rec.priceCheck) && r.rec.local === false && r.rec.freeVisit === !!P.online.assessFree, r.rec.priceCheck); }
 // 4 quick check outside the area with the list price: fine
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: false, kind: 'quickCheck' })], { local: false, freeVisit: false, check: ['mow'], contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }); const r = await send(p);
   ok('quick check outside the area verifies and has no customer total', r.rec.priceCheck === 'ok' && r.rec.totals.perVisit === null, r.rec); }
@@ -103,6 +103,11 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
 // 11 site visit only (no priced lines)
 { const p = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: 'Signature', q: 300, unit: 'sq ft', per: 'once', t: 'S' }], { book: ['patio'] }); const r = await send(p);
   ok('site-visit request verifies with no prices', r.rec.priceCheck === 'ok' && r.rec.siteVisit[0] === 'patio' && r.rec.freeVisit === true, r.rec); }
+// 11b site visit outside the local area but inside the project area: free while online.assessFree is on, never free outside the project area
+{ const line = [{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: 'Signature', q: 300, unit: 'sq ft', per: 'once', t: 'S' }];
+  const far = await send(payload(line, { book: ['patio'], local: false, contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }));
+  const out = await send(payload([{ id: 'patio', kind: 'outside', name: 'Patio', tier: 'Signature', q: 300, unit: 'sq ft', per: 'once', t: 'S' }], { local: false, contact: { nm: 'Too Far', ph: '250 555 0102', em: '', ad: '1 Away St', pc: 'V8V 1A1' } }));
+  ok('site visit in the project area follows the free-visit switch; outside it is never free', far.rec.local === false && far.rec.freeVisit === !!P.online.assessFree && out.rec.freeVisit === false, [far.rec.freeVisit, out.rec.freeVisit]); }
 // 12 guards
 { const a = await post(payload([]), { origin: 'https://evil.example' }), b = await post('{', {}), c = await post(payload([], { contact: { nm: '', ph: '', em: '' } })), d = await post('[1]'), e = await post(payload([], { elapsedMs: 100 }));
   ok('other-site origin, bad JSON, missing contact, non-object and too-fast sends are refused', a.status === 403 && b.status === 400 && c.status === 400 && d.status === 400 && e.status === 429, [a.status, b.status, c.status, d.status, e.status]); }

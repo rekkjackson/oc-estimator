@@ -79,8 +79,10 @@ function mode() { const pc = pcNorm(S.pc); return !pc ? 'unknown' : LOCAL().incl
 const ON = () => P.online || {};
 // project area (Nanaimo to Qualicum Beach); unknown postal code = not decided yet
 const projOK = () => { const pc = pcNorm(S.pc); return !pc || (ON().projectFSA || []).includes(pc.slice(0, 3)) || (ON().projectCodes || []).includes(pc); };
-// site visit: free in the local area, $45 credited elsewhere
-const freeVisit = () => mode() === 'local' && ON().assessFreeLocal;
+// site visit: free everywhere we take projects while online.assessFree is on (growth year, Derek 2026-12-11).
+// Switch it off in ops/quote/offerings.json to go back to: free in the local area, the assessFee credited elsewhere.
+const freeVisit = () => !!ON().assessFree || (mode() === 'local' && !!ON().assessFreeLocal);
+const freeHere = () => mode() === 'local' ? 'In your area the site visit is free.' : 'The site visit is free.';
 const visitShort = () => freeVisit() ? 'Free site visit' : fee() + ' assessment, credited';
 const visitLong = () => freeVisit() ? 'a free site visit' : `a ${fee()} assessment, credited to your project`;
 const springOn = () => ON().spring && new Date().toISOString().slice(0, 10) < ON().spring.until;
@@ -188,7 +190,7 @@ function renderInner() {
   if (S.view === 'linked' && !S.sel.length) S.view = null;
   if (S.view == null || (S.view && S.view !== 'all' && S.view !== 'linked' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
   h += `<h2><span class="n">2</span> ${S.view === 'linked' ? (S.sel.length > 1 ? 'Your services' : 'Your service') : 'What do you need help with?'}</h2>`;
-  if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we price maintenance from a few photos of your yard (or we stop by, no charge). Projects and installs are booked as a site visit as usual.</div>`;
+  if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we price maintenance from a few photos of your yard (or we stop by, no charge). Projects and installs are booked as a ${ON().assessFree && projOK() ? 'free ' : ''}site visit as usual.</div>`;
   if (S.view === '') {
     h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span><span class="go" aria-hidden="true">›</span></button>`).join('') + `</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
@@ -214,8 +216,8 @@ function renderInner() {
     });
     // projects and installs: one row that opens. Local visitors come for season plans first; elsewhere projects are the main offer, so it starts open
     const projs = P.offerings.filter(o => book.includes(o.group)), projOpen = S.projOpen != null ? S.projOpen : (m !== 'local' || S.sel.some(x => isBook(off(x.id))));
-    h += `<details class="proj" id="proj"${projOpen ? ' open' : ''}><summary><span class="pt"><b>Patios, walls, new lawns and garden projects</b><small>${projs.length} project services · ${mode() === 'local' ? 'free site visit in your area' : `${fee()} site assessment, credited to your project`}</small></span></summary>
-      <div class="projhd"><h3>Projects and installs, ${esc(ON().projectName || '')}</h3><p>Every yard is different, so we price these on site. ${mode() === 'local' ? 'In your area the site visit is free.' : `Book a ${fee()} assessment and we credit it to your project.${mode() === 'unknown' && ON().assessFreeLocal ? ' Free in ' + esc(LOCAL_NAME()) + '.' : ''}`}</p></div>`;
+    h += `<details class="proj" id="proj"${projOpen ? ' open' : ''}><summary><span class="pt"><b>Patios, walls, new lawns and garden projects</b><small>${projs.length} project services · ${freeVisit() ? 'free site visit' + (mode() === 'local' ? ' in your area' : '') : `${fee()} site assessment, credited to your project`}</small></span></summary>
+      <div class="projhd"><h3>Projects and installs, ${esc(ON().projectName || '')}</h3><p>Every yard is different, so we price these on site. ${freeVisit() ? freeHere() : `Book a ${fee()} assessment and we credit it to your project.${mode() === 'unknown' && ON().assessFreeLocal ? ' Free in ' + esc(LOCAL_NAME()) + '.' : ''}`}</p></div>`;
     groups.filter(g => book.includes(g)).forEach(g => { h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`; });
     h += `</details>`;
   }
@@ -279,7 +281,7 @@ function areaLine(ar, raw) {
   if (!raw) return `Instant prices for ${esc(LOCAL_NAME())}. Further away, we price from a few photos.`;
   if (!ar) return raw.replace(/\s/g, '').length >= 6 ? 'That postal code doesn’t look right (example: V9P 1A1).' : '';
   if (LOCAL().includes(raw.toUpperCase().replace(/\s/g, '').slice(0, 3))) return `✓ ${esc(ar.name)}: our crews are in your area every week. Instant prices below, and project site visits are free.`;
-  return ar.served ? `✓ ${esc(ar.name)}: we work in your area. We price maintenance from a few photos of your yard.` : `${ar.name ? esc(ar.name) + ': w' : 'W'}e'll confirm we can get to you and take a quick look before pricing.`;
+  return ar.served ? `✓ ${esc(ar.name)}: we work in your area. We price maintenance from a few photos of your yard${ON().assessFree ? ', and project site visits are free' : ''}.` : `${ar.name ? esc(ar.name) + ': w' : 'W'}e'll confirm we can get to you and take a quick look before pricing.`;
 }
 function sizeBlock(o, s, optional) {
   const Z = P.sizes[o.size];
@@ -360,7 +362,7 @@ function summary(T) {
     if (T.book.some(l => !l.outside)) h += row('Site visit', freeVisit() ? 'Free' : fee() + '<br><span class="muted small">credited to your project</span>', 't');
   }
   h += '</table>';
-  if (T.book.some(l => !l.outside)) h += `<div class="note"><b>How projects work:</b> we visit, measure and talk through options with you, then send a written price. ${freeVisit() ? 'In your area the site visit is free.' : `The ${fee()} assessment is credited in full when you go ahead.`}</div>`;
+  if (T.book.some(l => !l.outside)) h += `<div class="note"><b>How projects work:</b> we visit, measure and talk through options with you, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}</div>`;
   if (T.check.length) h += `<div class="note"><b>Priced from photos:</b> ${esc(PHOTOS().text)} Include your reference number. Prefer we come by? Just say so, no charge.</div>`;
   if ((T.visit.lines.length || T.once.lines.length) && mode() === 'unknown') h += `<div class="note">These are ${esc(LOCAL_NAME())} prices. Add your postal code at the top to confirm yours.</div>`;
   if (T.visit.lines.length || T.once.lines.length) h += `<p class="help">Prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. They're based on what you've told us; we confirm the scope at your property, and if anything's different you get the new price before we start. Quote valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
@@ -383,7 +385,7 @@ function quoteText(L, T, c) {
   if (T.visit.total) out.push('Per visit incl. GST: ' + money(T.visit.total) + (T.visit.firstExtra ? ' (first visit ' + money(T.visit.firstTotal) + ')' : ''));
   if (T.once.total) out.push('One-time total incl. GST: ' + money(T.once.total) + (T.once.minTop ? ' (includes minimum charge)' : ''));
   if (T.check.length) out.push('Price from photos (customer was asked to text photos to the office line): ' + T.check.map(l => l.name).join(', '));
-  if (T.book.some(l => !l.outside)) out.push('Projects: book ' + (freeVisit() ? 'FREE site visit (V9P)' : fee() + ' site assessment (credited)'));
+  if (T.book.some(l => !l.outside)) out.push('Projects: book ' + (freeVisit() ? 'FREE site visit' + (mode() === 'local' ? ' (V9P)' : '') : fee() + ' site assessment (credited)'));
   if (T.book.some(l => l.outside)) out.push('Projects outside Nanaimo–Qualicum: enquiry only, reply honestly');
   out.push('', 'Price list ' + P.built + ' · page ' + location.pathname);
   if (Object.keys(track).length) out.push('Source: ' + Object.entries(track).map(([k, v]) => k + '=' + v).join(' '));
