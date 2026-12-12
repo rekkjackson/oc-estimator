@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright
 
 FAILS, CHECKS = [], [0]
 import json
+PLAN_FEE = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../quote/prices.json'), encoding='utf8'))['online'].get('planFee')  # the plan fee shown to project customers
 FREE_VISITS = bool(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../quote/prices.json'), encoding='utf8'))['online'].get('assessFree'))  # the site-visit fee switch
 
 
@@ -78,6 +79,7 @@ with sync_playwright() as p:
     page = pg.inner_text('#app')
     if FREE_VISITS: check('far project: free site visit, no assessment fee anywhere', 'Book my free site visit' in page and 'The site visit is free.' in page and '$45' not in page and 'assessment' not in page.lower(), page[-1500:-900])
     else: check('far project: credited assessment fee shown (free-visit switch is off)', 'assessment' in page and 'credited' in page and 'Book my free site visit' not in page, page[-1500:-900])
+    check('far project: plan fee explained as optional and credited', (('detailed plan and proposal, that is $300, credited in full' in page) and ('Most projects are priced from the visit at no charge' in page)) if PLAN_FEE else '$300' not in page, page[-1700:-900])
     check('no page errors (far project)', not errs, '; '.join(errs))
     b.close()
     b, pg, errs, _ = open_quote(p, '?s=patio&src=web-patios')

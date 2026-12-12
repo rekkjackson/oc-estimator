@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Browser tests for the field estimator. Exit 1 on any failure.
    OC_PASS=<passcode> python3 ops/test/ui.py [section ...]
-Sections: services tiles client responsive dig rules handoff functions (default: all)."""
+Sections: services tiles client responsive dig rules handoff functions planfee (default: all)."""
 import json, re, sys, tempfile, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import open_app, exit_pin
@@ -428,7 +428,53 @@ def functions(p):
     b.close()
 
 
-SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions}
+def planfee(p):
+    """The plan fee: charged on its own estimate, credited on the project estimate; the visit itself stays free."""
+    def pay(pg):  # what goes to Homeworks, read from the saved job file
+        with pg.expect_download() as d:
+            pg.locator('[data-act=download]').first.click()
+        path = os.path.join(tempfile.mkdtemp(), 'job.json')
+        d.value.save_as(path)
+        e = json.load(open(path))['estimate']
+        os.remove(path)
+        pg.wait_for_timeout(200)
+        return {'title': e['title'], 'terms': e['terms'], 'totals': e['totals'], 'lines': [{'name': l['name'], 'price': l['price'], 'include': l['include'], 'itemId': l.get('itemId')} for l in e['lines']]}
+    # 1 a new estimate with nothing but the fee can be sent
+    b, pg, errs = open_app(p, demo=False)
+    if pg.locator('[data-act=newJob]').count():
+        pg.locator('[data-act=newJob]').first.click(); pg.wait_for_timeout(600)
+    go(pg, 'send')
+    check('plan fee: off by default', pay(pg)['totals']['total'] == 0 and 'Design and detailed proposal' not in pg.inner_text('#main').split('Plan fee')[0])
+    pg.click('[data-act=plan][data-v=charge]'); pg.wait_for_timeout(400)
+    x = pay(pg); txt = pg.inner_text('#main')
+    check('plan fee: $300 + GST on its own estimate', x['totals']['sub'] == 300 and x['totals']['gst'] == 15 and x['totals']['total'] == 315 and x['totals']['top'] == 0, x['totals'])
+    check('plan fee: one line, named, no catalogue item', len(x['lines']) == 1 and x['lines'][0] == {'name': 'Design and detailed proposal', 'price': 300, 'include': True, 'itemId': None}, x['lines'])
+    check('plan fee: estimate title and credit term', x['title'] == 'Design and detailed proposal' and 'credited in full' in x['terms'], [x['title'], x['terms'][-160:]])
+    check('plan fee: counts as the item on the checklist', re.search(r'At least one item\s*OK', txt) is not None, txt[:400])
+    pg.click('[data-act=plan][data-v=""]'); pg.wait_for_timeout(300)
+    check('plan fee: None removes it', pay(pg)['totals']['total'] == 0 and len(pay(pg)['lines']) == 0)
+    check('plan fee (new estimate) no script errors', not errs, '; '.join(errs))
+    b.close()
+    # 2 credit on a project estimate
+    b, pg, errs = open_app(p, demo=True)
+    if pg.locator('[data-act=demoJob]').count():
+        pg.locator('[data-act=demoJob]').first.click(); pg.wait_for_timeout(900)
+    go(pg, 'send')
+    before = pay(pg)
+    pg.click('[data-act=plan][data-v=credit]'); pg.wait_for_timeout(400)
+    after = pay(pg)
+    check('plan credit: subtotal down $300, total down $315', abs(before['totals']['sub'] - after['totals']['sub'] - 300) < 0.011 and abs(before['totals']['total'] - after['totals']['total'] - 315) < 0.011, [before['totals'], after['totals']])
+    cl = [l for l in after['lines'] if l['name'] == 'Plan fee credit']
+    check('plan credit: one credit line at -300', len(cl) == 1 and cl[0]['price'] == -300 and cl[0]['include'] and len(after['lines']) == len(before['lines']) + 1, cl)
+    check('plan credit: term on the estimate', 'already paid is credited' in after['terms'], after['terms'][-200:])
+    check('plan credit: shown on the totals card', 'Plan fee credit' in pg.inner_text('#main'))
+    go(pg, 'present'); pg.wait_for_timeout(500)
+    check('plan credit: client view says it is credited', 'design and proposal fee is credited in this price' in pg.inner_text('body'), pg.inner_text('body')[-900:])
+    check('plan fee (project estimate) no script errors', not errs, '; '.join(errs))
+    b.close()
+
+
+SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee}
 if __name__ == '__main__':
     want = sys.argv[1:] or list(SECTIONS)
     with sync_playwright() as p:

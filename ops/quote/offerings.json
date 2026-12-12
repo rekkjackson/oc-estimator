@@ -1005,6 +1005,7 @@
   },
   "assessFreeLocal": true,
   "assessFree": true,
+  "planFee": 300,
   "projectCodes": [
    "V0R 2H0"
   ],
