@@ -11,6 +11,10 @@
 
   function Engine(M) {
     const S = {}, T = {}, MAT = {}, REN = {}, FAM = {};
+    // "Priced after assessment" services: the on-site assessment is free (Derek, 2026-12-11: site visits are free in a growth year).
+    // A master with assess_free: false charges each service's own fee (s.fee, $45) again; nothing else needs to change.
+    const assessFree = M.assess_free != null ? !!M.assess_free : true;
+    const assessFee = s => assessFree ? 0 : ((s && s.fee) || 45);
     M.services.forEach(s => S[s.id] = s);
     M.tasks.forEach(t => T[t.id] = t);
     M.materials.forEach(m => MAT[m.id] = m);
@@ -173,7 +177,7 @@
       o.mode = mode;
 
       if (mode === 'assess') {
-        o.sell = o.lab = s.fee || 45; o.ph = s.fee_hrs || 1; o.cost = o.ph * M.plan_cost;
+        o.sell = o.lab = assessFee(s); o.ph = s.fee_hrs || 1; o.cost = o.ph * M.plan_cost;
         o.flags.push('Priced after on-site assessment');
         return o;
       }
@@ -487,7 +491,7 @@
         crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, sizeFt, hedgeFloor, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, assessFee, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, sizeFt, hedgeFloor, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
   const api = { Engine, TIERS, TIER_NAME };

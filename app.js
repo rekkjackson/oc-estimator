@@ -1,11 +1,13 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.10k';
+const APP_VERSION = '2026.12.11a';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
 const money0 = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(n || 0);
+// what an on-site assessment costs the client: "free" unless the master turns the fee back on
+const assessPrice = s => E.assessFee(s) ? money0(E.assessFee(s)) : 'free';
 const num = (n, d = 2) => (Math.round((+n || 0) * 10 ** d) / 10 ** d).toString();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const TN = { F: 'Foundation', S: 'Signature', P: 'Premier', X: '' };
@@ -626,8 +628,8 @@ function vItem() {
   ${nf.length ? measCard(it, fields, nf) : ''}
   ${questionsCard(it)}
   ${!nf.length ? measCard(it, fields, nf) : ''}
-  ${sAssess ? `<div class="card"><h2>${TN[tierTab] || ''} custom work</h2><div class="seg"><button class="${it.mode !== 'custom' ? 'on' : ''}" data-act="mode" data-v="assess">Assessment (${money(sAssess.fee || 45)})</button>${sAssess.custom_on ? `<button class="${it.mode === 'custom' ? 'on' : ''}" data-act="mode" data-v="custom">Custom fixed price</button>` : ''}</div>
-    <div class="mut sm" style="margin-top:6px">${it.mode === 'custom' ? 'Priced from the tasks below at the Specialty rate, plus custom materials.' : 'Shows the client a $45 assessment. Firm price follows the assessment.'}</div></div>` : ''}
+  ${sAssess ? `<div class="card"><h2>${TN[tierTab] || ''} custom work</h2><div class="seg"><button class="${it.mode !== 'custom' ? 'on' : ''}" data-act="mode" data-v="assess">Assessment (${assessPrice(sAssess)})</button>${sAssess.custom_on ? `<button class="${it.mode === 'custom' ? 'on' : ''}" data-act="mode" data-v="custom">Custom fixed price</button>` : ''}</div>
+    <div class="mut sm" style="margin-top:6px">${it.mode === 'custom' ? 'Priced from the tasks below at the Specialty rate, plus custom materials.' : `Shows the client a ${assessPrice(sAssess)} on-site assessment. Firm price follows the assessment.`}</div></div>` : ''}
   </div><div class="ed-col">
   ${choicesHtml(a, it, tierTab, 'sel') ? `<div class="card"><h2>Client choices${ts.length > 1 ? ' for ' + TN[tierTab] : ''}</h2><div class="mut sm" style="margin-bottom:6px">Picks marked "costs more" change the price; herringbone adds laying time. Shown in the proposal and sent to Homeworks.</div>${choicesHtml(a, it, tierTab, 'sel')}</div>` : ''}
   ${r.parts.map(p => partHtml(it, p)).join('')}
@@ -1269,7 +1271,7 @@ function addSheet() {
   <div id="addList">${fam.length ? `<h3>With Foundation / Signature / Premier options</h3>${fam.map(f => `<div class="it"><div class="n"><b>${esc(f.name)}</b><div class="mut sm">${Object.keys(f.tiers).map(t => TN[t]).join(' · ')}</div></div><button class="s" data-act="addKey" data-k="f:${f.id}">Add</button></div>`).join('')}` : ''}
   ${!q || 'planting plants shrubs perennials'.includes(q) ? `<div class="it"><div class="n"><b>Planting</b><div class="mut sm">Questions, plan builder and Green Thumb plant picker. Priced by pot size, three levels</div></div><button class="s" data-act="addKey" data-k="planting">Add</button></div>` : ''}
   ${!q || 'hedge privacy screen cedar laurel yew boxwood'.includes(q) ? `<div class="it"><div class="n"><b>Hedge</b><div class="mut sm">By length: height wanted, the hedge plant, time to privacy. Three levels</div></div><button class="s" data-act="addKey" data-k="hedge">Add</button></div>` : ''}
-  <h3>Single services</h3>${svcs.map(s => `<div class="it"><div class="n"><b>${esc(s.name)}</b><div class="mut sm">${s.kind === 'assess' ? 'Assessment $45' : s.kind === 'unit' ? 'Priced by ' + esc(s.unit) : 'Built from tasks'} · ${s.id}</div></div><button class="s" data-act="addKey" data-k="${s.id}">Add</button></div>`).join('')}</div></div>`;
+  <h3>Single services</h3>${svcs.map(s => `<div class="it"><div class="n"><b>${esc(s.name)}</b><div class="mut sm">${s.kind === 'assess' ? 'Assessment, ' + assessPrice(s) : s.kind === 'unit' ? 'Priced by ' + esc(s.unit) : 'Built from tasks'} · ${s.id}</div></div><button class="s" data-act="addKey" data-k="${s.id}">Add</button></div>`).join('')}</div></div>`;
 }
 function extraSheet() {
   const q = (sheet.q || '').toLowerCase();
@@ -1529,7 +1531,7 @@ function estRows(a, it, t, parts, r) {
   const inc = [...new Set(live.flatMap(p => p.tasks.map(x => plainTask(x.id, x.name))))]; if (inc.length) rows.push(`<strong>Includes:</strong> ${esc(inc.join('; '))}`);
   const mats = [...new Set(live.flatMap(p => p.mats.filter(m => CLIENT_MAT.has(String(m.slot || '').split('.')[0]) || m.slot === 'extra' || m.slot === 'custom').map(m => m.name)))];
   if (mats.length) rows.push(`<strong>Materials:</strong> ${esc(mats.join('; '))}`);
-  if (P.some(p => p.mode === 'assess')) rows.push(P.length > 1 ? 'Part of this service is priced after an on-site assessment ($45 assessment visit).' : 'Price confirmed after an on-site assessment ($45 assessment visit).');
+  if (P.some(p => p.mode === 'assess')) { const w = assessPrice(E.S[P.find(p => p.mode === 'assess').sid]); rows.push(P.length > 1 ? `Part of this service is priced after an on-site assessment (${w} assessment visit).` : `Price confirmed after an on-site assessment (${w} assessment visit).`); }
   if (P.some(p => p.mode === 'tm')) rows.push('Time and materials: this line is an estimate. We confirm with you before going over it.');
   if (r && r.recurring) rows.push(`<strong>Visits:</strong> price is per visit${r.visits > 1 ? `, ${r.visits} visits` : ''}.`);
   return rows;
@@ -1689,7 +1691,7 @@ function buildPayload() {
   const all = [{ h: 1, t: 'Estimator summary', li: sum }].concat(blocks, [{ t: 'Built with', sub: `Outside Concepts estimator ${APP_VERSION} · data ${M.version} · L${job.settings.level} · hourly pricing: ${job.settings.hourly}` }]);
   const anyTm = tot.tm > 0, anyAssess = lines.some(l => l.assess);
   const terms = [`Estimate valid ${M.valid_days} days. Optional lines show the next level up for a service. To upgrade, switch the optional line on and the line above it off.`];
-  if (anyAssess) terms.push('Lines marked for assessment carry a $45 assessment fee; the firm price follows the assessment.');
+  if (anyAssess) terms.push(E.assessFee() ? `Lines marked for assessment carry a ${money0(E.assessFee())} assessment fee; the firm price follows the assessment.` : 'Lines marked for assessment are priced after a free on-site assessment; the firm price follows the assessment.');
   if (anyTm) terms.push('Time and materials lines are estimates, not fixed prices. We will confirm with you before going over the estimate. A 50% deposit is required before time and materials work starts.');
   const obs = observations(), crew = crewSheet(job);
   return {

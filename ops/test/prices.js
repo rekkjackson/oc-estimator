@@ -155,6 +155,15 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
   const pad = qa => total(sv(474965), { area: 96 }, null, null, qa), p0 = pad({}), p40 = pad({ 'patio.frame': 40 });
   if (Math.abs((p40.hours - p0.hours) - 6) > 0.05) bad.push('PAD FRAME: 40 ft should add 6 hours, added ' + (p40.hours - p0.hours));
   if (!(p40.work - p0.work > 6 * M.rates.Standard + 500)) bad.push('PAD FRAME: no timber came with the frame'); }
+// "Priced after assessment" services: the on-site assessment is free (Derek, 2026-12-11) and still budgets its hour;
+// a master with assess_free: false charges each service's fee again
+{ n++; const paid = OCE.Engine(Object.assign({}, M, { assess_free: false }));
+  for (const s of M.services.filter(s => s.kind === 'assess')) {
+    const it = { id: 'i', kind: 'svc', svc: s.id, m: {}, qa: {}, cfg: {} }, free = E.priceItem(it, 'X', {}, {}), was = paid.priceItem(it, 'X', {}, {});
+    if (!(free.assess && free.sell === 0 && free.ph >= 1)) bad.push('ASSESSMENT ' + s.id + ': should be free with its hour budgeted (' + free.sell + ', ' + free.ph + ' h)');
+    if (!(was.assess && was.sell === (s.fee || 45))) bad.push('ASSESSMENT ' + s.id + ': the fee does not come back with assess_free off (' + was.sell + ')'); }
+  const j = jobOf(sv(474793), {}, null, null, {}), t = E.jobTotals(j, {}, null, null, null);
+  if (t.total !== 0 || t.top !== 0) bad.push('ASSESSMENT: an assessment-only estimate should total $0 with no job minimum (' + t.total + ')'); }
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }
