@@ -852,21 +852,24 @@
    "look": [
     {
      "t": "Townhouse or small lot",
-     "img": "img/sizes/lawn-1.svg"
+     "img": "img/sizes/lawn-small.webp"
     },
     {
      "t": "Typical house lot",
-     "img": "img/sizes/lawn-2.svg"
+     "img": "img/sizes/lawn-medium.webp"
     },
     {
      "t": "Big or corner lot",
-     "img": "img/sizes/lawn-3.svg"
+     "img": "img/sizes/lawn-large.webp"
     },
     {
      "t": "Lots of open lawn",
-     "img": "img/sizes/lawn-4.svg"
+     "img": "img/sizes/lawn-acreage.webp"
     }
-   ]
+   ],
+   "q": "How much lawn do we mow?",
+   "legend": "Lawn we mow",
+   "render": true
   },
   "garden": {
    "label": "Garden bed area",
@@ -893,21 +896,24 @@
    "look": [
     {
      "t": "A few beds by the door",
-     "img": "img/sizes/garden-1.svg"
+     "img": "img/sizes/garden-small.webp"
     },
     {
      "t": "Beds around the house",
-     "img": "img/sizes/garden-2.svg"
+     "img": "img/sizes/garden-medium.webp"
     },
     {
      "t": "House beds plus borders",
-     "img": "img/sizes/garden-3.svg"
+     "img": "img/sizes/garden-large.webp"
     },
     {
      "t": "Gardens all around",
-     "img": "img/sizes/garden-4.svg"
+     "img": "img/sizes/garden-estate.webp"
     }
-   ]
+   ],
+   "q": "How much garden bed is there?",
+   "legend": "Garden beds",
+   "render": true
   },
   "yard": {
    "label": "Area to clean up",
@@ -974,17 +980,20 @@
    "look": [
     {
      "t": "A path or walkway",
-     "img": "img/sizes/surface-1.svg"
+     "img": "img/sizes/surface-small.webp"
     },
     {
      "t": "A patio-sized area",
-     "img": "img/sizes/surface-2.svg"
+     "img": "img/sizes/surface-medium.webp"
     },
     {
      "t": "Driveway-sized, or a few areas",
-     "img": "img/sizes/surface-3.svg"
+     "img": "img/sizes/surface-large.webp"
     }
-   ]
+   ],
+   "q": "How big is the area?",
+   "legend": "Area to cover or clean",
+   "render": true
   },
   "patio": {
    "label": "Patio size",
@@ -1007,17 +1016,20 @@
    "look": [
     {
      "t": "Table for two",
-     "img": "img/sizes/patio-1.svg"
+     "img": "img/sizes/patio-small.webp"
     },
     {
      "t": "Dining for six",
-     "img": "img/sizes/patio-2.svg"
+     "img": "img/sizes/patio-medium.webp"
     },
     {
      "t": "Dining plus a lounge area",
-     "img": "img/sizes/patio-3.svg"
+     "img": "img/sizes/patio-large.webp"
     }
-   ]
+   ],
+   "q": "How big a patio?",
+   "legend": "Patio",
+   "render": true
   },
   "hedge": {
    "label": "Hedge length",
@@ -1040,17 +1052,20 @@
    "look": [
     {
      "t": "One short run, like along a driveway",
-     "img": "img/sizes/hedge-1.svg"
+     "img": "img/sizes/hedge-short.webp"
     },
     {
      "t": "One full side of the yard",
-     "img": "img/sizes/hedge-2.svg"
+     "img": "img/sizes/hedge-medium.webp"
     },
     {
      "t": "Around the back yard",
-     "img": "img/sizes/hedge-3.svg"
+     "img": "img/sizes/hedge-long.webp"
     }
-   ]
+   ],
+   "q": "How much hedge needs trimming?",
+   "legend": "Hedge to trim",
+   "render": true
   },
   "edge": {
    "label": "Edge length",
@@ -1073,17 +1088,20 @@
    "look": [
     {
      "t": "Around one bed",
-     "img": "img/sizes/edge-1.svg"
+     "img": "img/sizes/edge-short.webp"
     },
     {
      "t": "The beds by the house",
-     "img": "img/sizes/edge-2.svg"
+     "img": "img/sizes/edge-medium.webp"
     },
     {
      "t": "House beds plus borders",
-     "img": "img/sizes/edge-3.svg"
+     "img": "img/sizes/edge-long.webp"
     }
-   ]
+   ],
+   "q": "How much edge?",
+   "legend": "Edge to cut",
+   "render": true
   },
   "gutter": {
    "label": "Gutter length",
@@ -1144,7 +1162,11 @@
      12
     ]
    ],
-   "help": "Count the stations on your controller."
+   "help": "Count the stations on your controller.",
+   "guide": {
+    "img": "img/sizes/controller-zones.webp",
+    "t": "Count the numbered stations on your sprinkler controller."
+   }
   },
   "shrubs": {
    "label": "Number of shrubs",
@@ -1163,7 +1185,24 @@
      20
     ]
    ],
-   "help": "Shrubs to trim and shape (not hedges)."
+   "help": "Shrubs to trim and shape (not hedges).",
+   "q": "How many shrubs?",
+   "legend": "Shrubs to trim",
+   "render": true,
+   "look": [
+    {
+     "t": "A handful by the front door",
+     "img": "img/sizes/shrubs-few.webp"
+    },
+    {
+     "t": "Along the front and one side",
+     "img": "img/sizes/shrubs-several.webp"
+    },
+    {
+     "t": "Front, side and back",
+     "img": "img/sizes/shrubs-many.webp"
+    }
+   ]
   },
   "wall": {
    "label": "Wall length",
@@ -1186,36 +1225,59 @@
    "look": [
     {
      "t": "A planter or step-up wall",
-     "img": "img/sizes/wall-1.svg"
+     "img": "img/sizes/wall-short.webp"
     },
     {
      "t": "Part of the back yard",
-     "img": "img/sizes/wall-2.svg"
+     "img": "img/sizes/wall-medium.webp"
     },
     {
      "t": "Across the back yard",
-     "img": "img/sizes/wall-3.svg"
+     "img": "img/sizes/wall-long.webp"
     }
-   ]
+   ],
+   "q": "How long is the wall?",
+   "legend": "Wall",
+   "render": true
   },
   "beds": {
    "label": "Number of 4 × 8 ft beds",
    "unit": "beds",
    "presets": [
     [
-     "1",
+     "1 bed",
      1
     ],
     [
-     "2",
+     "2 beds",
      2
     ],
     [
-     "4",
+     "3 or more",
      4
     ]
    ],
-   "help": ""
+   "help": "",
+   "q": "How many raised beds?",
+   "legend": "Raised beds",
+   "render": true,
+   "look": [
+    {
+     "t": "One 4 × 8 ft bed",
+     "img": "img/sizes/raised-1.webp",
+     "q": false
+    },
+    {
+     "t": "Two beds",
+     "img": "img/sizes/raised-2.webp",
+     "q": false
+    },
+    {
+     "t": "Three or more beds",
+     "img": "img/sizes/raised-3plus.webp",
+     "q": false
+    }
+   ]
   },
   "sod": {
    "label": "New lawn area",
@@ -1242,32 +1304,35 @@
    "look": [
     {
      "t": "A patch or side yard",
-     "img": "img/sizes/sod-1.svg"
+     "img": "img/sizes/sod-small.webp"
     },
     {
      "t": "The front yard",
-     "img": "img/sizes/sod-2.svg"
+     "img": "img/sizes/sod-medium.webp"
     },
     {
      "t": "The back yard",
-     "img": "img/sizes/sod-3.svg"
+     "img": "img/sizes/sod-large.webp"
     },
     {
      "t": "Front and back",
-     "img": "img/sizes/sod-4.svg"
+     "img": "img/sizes/sod-xl.webp"
     }
-   ]
+   ],
+   "q": "Where is the new lawn going?",
+   "legend": "New lawn",
+   "render": true
   },
   "trees": {
    "label": "Number of trees",
    "unit": "trees",
    "presets": [
     [
-     "1",
+     "1 tree",
      1
     ],
     [
-     "2",
+     "2 trees",
      2
     ],
     [
@@ -1275,7 +1340,27 @@
      3
     ]
    ],
-   "help": "A photo of each whole tree, and one of its base, lets us price it without a visit."
+   "help": "A photo of each whole tree, and one of its base, lets us price it without a visit.",
+   "q": "How many trees?",
+   "legend": "Trees",
+   "render": true,
+   "look": [
+    {
+     "t": "A single tree",
+     "img": "img/sizes/trees-1.webp",
+     "q": false
+    },
+    {
+     "t": "Two trees",
+     "img": "img/sizes/trees-2.webp",
+     "q": false
+    },
+    {
+     "t": "Three or more trees",
+     "img": "img/sizes/trees-3plus.webp",
+     "q": false
+    }
+   ]
   }
  },
  "factors": {

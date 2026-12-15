@@ -313,3 +313,6 @@ button.cd:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
 .sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ba figure{max-width:620px}
 @media(min-width:700px){.tlm,.tlr{grid-template-columns:12em repeat(9,1fr)}.tlr{grid-template-columns:12em 1fr}.tl{max-width:720px}}
+.szguide{display:flex;align-items:center;gap:12px;margin:4px 0 8px;background:#f5f8f3;border-radius:12px;padding:8px 12px}
+.szguide img{width:120px;height:auto;flex:none}
+.szguide figcaption{font-size:15px;line-height:1.3}

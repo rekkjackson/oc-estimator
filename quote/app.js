@@ -360,7 +360,8 @@ function sizeBlock(o, s, a) {
   const numIn = `<span class="num"><input id="q-${o.id}" inputmode="numeric" data-q="${o.id}" value="${s.todo && s.todo.size ? '' : s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span>`;
   const pressed = i => !s.unsure && !(s.todo && s.todo.size) && s.preset === i;
   const unsure = a.unsure ? `<button class="sz unsure" data-unsure="${o.id}" aria-pressed="${!!s.unsure}"><span class="ck" aria-hidden="true">✓</span><b>Not sure</b><span>We’ll measure at the visit</span></button>` : '';
-  if (!look) return head + `<div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${pressed(i)}">${esc(n)}<br><small>${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}
+  const guide = Z.guide ? `<figure class="szguide"><img src="${esc(Z.guide.img)}" alt="A sprinkler controller with its numbered stations highlighted" width="720" height="648" loading="lazy" decoding="async"><figcaption>${esc(Z.guide.t)}</figcaption></figure>` : '';
+  if (!look) return head + guide + `<div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${pressed(i)}">${esc(n)}<br><small>${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}
         ${a.unsure ? `<button data-unsure="${o.id}" aria-pressed="${!!s.unsure}">Not sure</button>` : ''}${numIn}</div>${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
   const ex = !s.unsure && !!S.exact[o.id], exact = !s.unsure && (ex || (!(s.todo && s.todo.size) && s.preset < 0));
   const on = i => pressed(i) && !ex, rd = '<i class="rd" aria-hidden="true"></i>';
@@ -370,7 +371,7 @@ function sizeBlock(o, s, a) {
   return `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>
       <div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
         <span class="szimg"><img src="${esc(look[i].img)}" alt="" loading="lazy" decoding="async"></span>
-        <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span><small>About ${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}</div>
+        <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span>${look[i].q === false ? '' : `<small>About ${num(v)} ${esc(unitOf(Z, v))}</small>`}</button>`).join('')}</div>
       <div class="szx${notSure ? '' : ' one'}">${notSure}${enter}</div>
       ${exact ? `<div class="exact"><label class="small" for="q-${o.id}">${ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : ''}`;
 }

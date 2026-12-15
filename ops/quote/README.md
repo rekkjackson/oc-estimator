@@ -97,7 +97,7 @@ highlighted, a plain-language line ("Typical house lot", "Front and back yard", 
 ("about 5,000 sq ft"). "Know the exact size? Enter it" opens the number box; a typed figure that matches no card clears the cards.
 - `sizes.<size>.look` in offerings.json: one `{ "t": plain-language line, "img": picture }` per preset, in preset order. A size without
   `look` (zones, shrubs, beds, trees: easy to count) keeps the number buttons.
-- Pictures: `node ops/quote/size_art.js` draws `quote/img/sizes/<size>-<n>.svg` to scale (same lot and view along a row, so cards compare).
+- Pictures: `quote/img/sizes/<size>-<choice>.webp`, 720 x 648 with a clear background, all from one 3D artwork set (same house, lot and camera; gold marks the part being measured). Optional per picture: `"q": false` hides the "About N" line (counted things). `sizes.zones.guide` is the controller picture shown above the zone buttons.
   To use a real photo (for example a drone shot of one of our jobs), save it about 480 x 360 in quote/img/ and point that preset's `img` at it;
   keep the whole row in the same style. Run `ops/quote/refresh.sh` afterwards so prices.json carries the change.
 
