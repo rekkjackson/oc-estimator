@@ -86,8 +86,10 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
 { const p = payload([pageLine('hedge', 'X', 25, F0, {})]); const r = await send(p);
   ok('an instant price for a photo-quoted service is flagged', /^MISMATCH/.test(r.rec.priceCheck) && /priced from photos/.test(r.rec.priceCheck), r.rec.priceCheck); }
 // 6 cleanups are priced at a site visit (Dec 2026): spring + fall is kept for the visit, an instant price for one is flagged
-{ const p = payload([{ id: 'cleanup', kind: 'siteVisit', name: 'Seasonal cleanup', tier: 'Signature', q: 2500, unit: 'sq ft', per: 'once', t: 'S', times: 2 }], { book: ['cleanup'] }); const r = await send(p);
-  ok('spring and fall cleanup files as a site visit with both visits noted and no price', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'siteVisit' && r.rec.lines[0].times === 2 && r.rec.lines[0].price == null && r.rec.siteVisit[0] === 'cleanup' && !(r.rec.totals && r.rec.totals.oneTime), r.rec); }
+{ const p = payload([{ id: 'cleanup', kind: 'siteVisit', name: 'Seasonal cleanup', tier: '', q: null, unit: 'sq ft', per: 'once', t: '', times: 2 }], { book: ['cleanup'] }); const r = await send(p);
+  ok('spring and fall cleanup files as a site visit with both visits noted and no price', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'siteVisit' && r.rec.lines[0].times === 2 && r.rec.lines[0].price == null && r.rec.siteVisit[0] === 'cleanup' && !(r.rec.totals && r.rec.totals.oneTime), r.rec);
+  ok('site visit: no size or level on file (asked at the visit)', r.rec.lines[0].q === null && r.rec.lines[0].unit === '' && r.rec.lines[0].tier === '', r.rec.lines[0]);
+  ok('site visit: the follow-up link still reopens the cleanup', /^\/quote\/\?r=cleanup\.F\.1000\.1w\.2\./.test(r.rec.resume), r.rec.resume); }
 { const p = payload([{ id: 'leaves', kind: 'priced', name: 'Leaf & debris cleanup', tier: '', q: 2500, unit: 'sq ft', per: 'once', t: 'X', price: 200, parts: [] }]); const r = await send(p);
   ok('an instant price for a cleanup is flagged and not filed', r.status === 200 && /not a service priced online/.test(r.rec.priceCheck) && r.rec.lines[0].price === null, r.rec.priceCheck); }
 // 7 double tap / retry on a weak connection: one record, both answers say filed

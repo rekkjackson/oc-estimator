@@ -71,6 +71,7 @@ with sync_playwright() as p:
     # a project link outside the instant-price area still opens on the project
     b, pg, errs, _ = open_quote(p, '?s=patio,walkway&src=web-patio', pc='V9K 1S7')
     check('project link: cards shown, list tucked away', pg.locator('#c-patio').count() == 1 and pg.locator('#c-walkway').count() == 1 and pg.locator('.tile').count() == 0)
+    check('project link: no level or size questions (asked at the visit)', pg.locator('#c-patio .tier, #c-patio .sz, #c-walkway .tier, #c-walkway .sz').count() == 0)
     check('no page errors (project)', not errs, '; '.join(errs))
     b.close()
 
@@ -101,6 +102,7 @@ with sync_playwright() as p:
     b, pg, errs, _ = open_quote(p, '?s=cleanup,leaves&src=web-cleanup')
     cards = pg.inner_text('#c-cleanup') + pg.inner_text('#c-leaves')
     check('cleanups: priced on site, no dollar price on the cards', 'Priced on site' in cards and '$' not in cards, cards[:300])
+    check('cleanups: no level or size questions (asked at the visit)', pg.locator('#c-cleanup .tier, #c-cleanup .sz, #c-leaves .sz, #c-cleanup [data-q]').count() == 0 and 'Which level' not in cards)
     page = pg.inner_text('#app')
     if FREE_VISITS: check('cleanups: booked as a free site visit', 'Book my free site visit' in page, page[-1500:-900])
     check('cleanups: no project plan-fee wording', 'Most projects' not in page and '$300' not in page, page[-1700:-900])

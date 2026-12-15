@@ -26,7 +26,7 @@ const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i
 
 // one chosen service as filed for the office systems; numbers only where numbers belong
 const num = (v, max = 1e6) => { const n = +v; return isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : null; };
-const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['priced', 'quickCheck', 'siteVisit', 'outside'].includes(l.kind) ? l.kind : 'unknown', name: clean(l.name, 80), tier: clean(l.tier, 20), q: num(l.q), unit: clean(l.unit, 20), per: clean(l.per, 10) };
+const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['priced', 'quickCheck', 'siteVisit', 'outside'].includes(l.kind) ? l.kind : 'unknown', name: clean(l.name, 80), tier: clean(l.tier, 20), q: l.q == null ? null : num(l.q), unit: clean(l.unit, 20), per: clean(l.per, 10) };
   if (o.kind === 'priced' || o.kind === 'quickCheck') { o.freq = ['1w', '2w'].includes(l.freq) ? l.freq : null; o.times = l.times === 2 ? 2 : 1; o.price = num(l.price, 100000); o.firstCutExtra = num(l.firstCutExtra, 100000); o.seasonVisits = num(l.seasonVisits, 60);
     o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
   else if (l.times === 2) o.times = 2;   // a cleanup booked as a site visit: spring and fall
@@ -37,7 +37,7 @@ const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['p
 function normalizeLines(lines, P = PRICES) {
   return lines.map(l => { const o = P.offerings.find(x => x.id === l.id);
     if (!o) return { id: '', kind: 'unknown', name: '', tier: '', q: null, unit: '', per: '' };
-    l.name = o.name; l.unit = (P.sizes[o.size] || {}).unit || ''; l.per = o.per || 'once';
+    l.name = o.name; l.unit = l.q == null ? '' : (P.sizes[o.size] || {}).unit || ''; l.per = o.per || 'once';   // site visits: no size given
     l.tier = o.tiers && TIER_CODE[l.tier] && o.tiers[TIER_CODE[l.tier]] ? l.tier : '';
     if (o.includes && l.kind === 'priced') l.includes = o.includes;
     return l; });
@@ -45,9 +45,11 @@ function normalizeLines(lines, P = PRICES) {
 // link back to the same quote: service ids, level, size, frequency, visits, first cut, and the site answers. No personal data.
 export function resumeLink(q, rec, P = PRICES) {
   const raw = Array.isArray(q.lines) ? q.lines : [], parts = [];
-  rec.lines.forEach((l, i) => { const o = P.offerings.find(x => x.id === l.id), r = raw[i] || {}; if (!o || !(l.q >= 1)) return;
-    const t = o.tiers ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.tiers && !o.tiers[t]) return;
-    parts.push([o.id, t, Math.round(l.q), l.freq === '2w' ? '2w' : '1w', l.times === 2 ? 2 : 1, r.first === false ? 0 : 1].join('.')); });
+  rec.lines.forEach((l, i) => { const o = P.offerings.find(x => x.id === l.id), r = raw[i] || {}; if (!o) return;
+    // site-visit services carry no size or level (asked at the visit): the link uses the first of each, which the page never shows
+    const visitOnly = o.book && !o.photo, q = l.q >= 1 ? l.q : visitOnly ? ((P.sizes[o.size] || {}).presets || [[0, 0]])[0][1] : 0; if (!(q >= 1)) return;
+    let t = o.tiers ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.tiers && !o.tiers[t] && visitOnly) t = Object.keys(o.tiers)[0]; if (o.tiers && !o.tiers[t]) return;
+    parts.push([o.id, t, Math.round(q), l.freq === '2w' ? '2w' : '1w', l.times === 2 ? 2 : 1, r.first === false ? 0 : 1].join('.')); });
   if (!parts.length) return '';
   const f = ['condition', 'slope', 'access', 'ground'].map(k => q.f && typeof q.f[k] === 'string' && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k]) ? q.f[k] : '').join('.');
   const link = '/quote/?r=' + parts.join('~') + (/[a-z]/.test(f) ? '&f=' + f : '') + '&src=followup';

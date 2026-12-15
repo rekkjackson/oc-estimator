@@ -337,14 +337,14 @@ function checkCard(l) {
 }
 function bookCard(l) {
   const o = l.o, s = l.s;
-  return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">${l.outside ? 'Outside our area<small>we\'ll let you know</small>' : `Priced on site<small>${visitShort()}</small>`}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
+  // level and size are talked through at the visit, so the card asks nothing but spring and fall on a cleanup
+  return `<div class="card svc" id="c-${o.id}">${banner(o, {})}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">${l.outside ? 'Outside our area<small>we\'ll let you know</small>' : `Priced on site<small>${visitShort()}</small>`}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
       ${o.includes ? `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>` : ''}
       ${l.outside ? `<div class="note">We do site visits from ${esc(ON().projectName || 'Nanaimo to Qualicum Beach')}. Send your details anyway and we'll tell you honestly whether we can help or who we'd recommend.</div>` : ''}
-      ${o.tiers ? `<span class="l">Which level interests you?</span><div class="tiers" role="group" aria-label="Level">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
-      ${sizeBlock(o, s, true)}
+      ${!l.outside ? `<p class="help">We look at the size and talk through options with you at the visit, so there's nothing to measure now.</p>` : ''}
       ${o.twice ? `<div class="q"><span class="l">How many cleanups?</span><div class="opts" role="group" aria-label="How many cleanups"><button data-times="${o.id}" data-v="1" aria-pressed="${(s.times || 1) === 1}">Once</button><button data-times="${o.id}" data-v="2" aria-pressed="${s.times === 2}">Spring and fall (2 visits)</button></div></div>` : ''}
-      ${included(o, s)}
+      ${o.scope ? `<details><summary>What's included</summary><p>${esc(o.scope)}</p></details>` : ''}
     </div>`;
 }
 
@@ -371,7 +371,7 @@ function summary(T) {
   }
   if (T.book.length) {
     h += row('<b>Priced at a site visit</b>', '');
-    T.book.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(unitOf(P.sizes[l.o.size], l.q))}${l.o.twice && l.s.times === 2 ? ' · spring and fall' : ''}</span>`, l.outside ? 'Outside our area' : 'On site'); });
+    T.book.forEach(l => { h += row(`${esc(l.name)}${l.o.twice && l.s.times === 2 ? '<br><span class="muted small">spring and fall</span>' : ''}`, l.outside ? 'Outside our area' : 'On site'); });
     if (T.book.some(l => !l.outside)) h += row('Site visit', freeVisit() ? 'Free' : fee() + '<br><span class="muted small">credited to your project</span>', 't');
   }
   h += '</table>';
@@ -384,7 +384,7 @@ function summary(T) {
 }
 
 function chosen(L) {
-  return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) + ' = '
+  return L.map(l => '- ' + l.name + (l.book ? '' : (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q)) + ' = '
     + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') + (l.o.twice && l.s.times === 2 ? ' (spring + fall, 2 visits)' : '') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
     + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : ''));
 }
@@ -409,7 +409,7 @@ function quoteText(L, T, c) {
 // per-visit price and budgeted hours per Homeworks item, as the engine computed them
 function sysLines(L) {
   return L.map(l => { const o = l.o, z = { id: o.id, kind: l.book ? (l.outside ? 'outside' : 'siteVisit') : l.check ? 'quickCheck' : 'priced', name: o.name, tier: l.tierName || '', q: l.q, unit: P.sizes[o.size].unit, per: o.per || 'once', t: l.tier };
-    if (l.book && o.twice) z.times = l.s.times === 2 ? 2 : 1;
+    if (l.book) { z.tier = ''; z.q = null; z.t = ''; if (o.twice) z.times = l.s.times === 2 ? 2 : 1; }   // size and level: at the visit
     if (!l.book) { z.first = !!(l.first && l.firstSell); z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
     return z; });
 }
