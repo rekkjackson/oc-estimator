@@ -47,8 +47,10 @@
    "scope": "",
    "img": "img/front-beds.jpg",
    "imgPos": "center 60%",
-   "note": "Priced per visit on a season agreement, mid-March to end of October. If the beds are overgrown now, we start with a Seasonal cleanup.",
-   "realPhoto": true
+   "note": "Priced per visit on a season agreement, mid-March to the end of October. We look at your beds and agree the visits and level with you at a free site visit. If the beds are overgrown now, we start with a Seasonal cleanup.",
+   "realPhoto": true,
+   "range": true,
+   "book": true
   },
   {
    "id": "irrcare",
@@ -140,7 +142,8 @@
    "twice": true,
    "realPhoto": true,
    "includes": "Hauling away the green waste is included.",
-   "book": true
+   "book": true,
+   "range": true
   },
   {
    "id": "leaves",
@@ -161,7 +164,8 @@
    "note": "Priced at a quick site visit, so the price fits your yard. One visit, finished with blowing.",
    "includes": "Hauling away the green waste is included.",
    "realPhoto": true,
-   "book": true
+   "book": true,
+   "range": true
   },
   {
    "id": "hedge",
@@ -180,7 +184,8 @@
    "imgPos": "center 55%",
    "note": "Hedges up to about 8 ft. Taller or overgrown hedges are confirmed on site.",
    "photo": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "range": true
   },
   {
    "id": "shrubs",
@@ -198,7 +203,8 @@
    "img": "img/shrub-shaping.jpg",
    "imgPos": "center",
    "photo": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "range": true
   },
   {
    "id": "treeprune",
@@ -216,7 +222,8 @@
    "imgPos": "center",
    "book": true,
    "photo": true,
-   "firstPreset": true
+   "firstPreset": true,
+   "range": true
   },
   {
    "id": "treeremove",
@@ -234,7 +241,8 @@
    "imgPos": "center",
    "book": true,
    "photo": true,
-   "firstPreset": true
+   "firstPreset": true,
+   "range": true
   },
   {
    "id": "mulch",
@@ -263,7 +271,8 @@
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
-   "photo": true
+   "photo": true,
+   "range": true
   },
   {
    "id": "soil",
@@ -281,7 +290,8 @@
    "img": "img/soil.jpg",
    "imgPos": "center",
    "book": true,
-   "photo": true
+   "photo": true,
+   "range": true
   },
   {
    "id": "edging",
@@ -310,7 +320,8 @@
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
-   "photo": true
+   "photo": true,
+   "range": true
   },
   {
    "id": "rock",
@@ -329,7 +340,8 @@
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
-   "photo": true
+   "photo": true,
+   "range": true
   },
   {
    "id": "gravel",
@@ -348,7 +360,8 @@
    "imgPos": "center",
    "book": true,
    "photo": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "range": true
   },
   {
    "id": "pavercare",
@@ -364,7 +377,8 @@
    "imgPos": "center",
    "book": true,
    "photo": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "range": true
   },
   {
    "id": "startup",
@@ -431,7 +445,8 @@
    "scope": "",
    "img": "img/aeration-plug.jpg",
    "imgPos": "center",
-   "book": true
+   "book": true,
+   "startsAt": 800
   },
   {
    "id": "newbed",
@@ -451,7 +466,8 @@
    "img": "img/garden-install.jpg",
    "imgPos": "center",
    "book": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "startsAt": 1000
   },
   {
    "id": "newlawn",
@@ -470,7 +486,8 @@
    "img": "img/new-sod.jpg",
    "imgPos": "center",
    "book": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "startsAt": 3000
   },
   {
    "id": "raised",
@@ -486,7 +503,8 @@
    "scope": "Each 4 x 8 ft bed is built from 2 x 6 Western Red Cedar with 4 x 4 cedar corner posts and exterior screws, set level on prepared ground. Beds are filled with garden blend soil to about an inch below the top. Bed height, any critter mesh on the base, and other sizes are confirmed in your estimate.",
    "img": "img/raised-beds.jpg",
    "imgPos": "center",
-   "book": true
+   "book": true,
+   "range": true
   },
   {
    "id": "patio",
@@ -520,7 +538,8 @@
    "img": "img/herringbone-patio.jpg",
    "imgPos": "center",
    "book": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "startsAt": 4000
   },
   {
    "id": "walkway",
@@ -588,7 +607,8 @@
    "img": "img/block-steps.jpg",
    "imgPos": "center",
    "book": true,
-   "realPhoto": true
+   "realPhoto": true,
+   "startsAt": 3500
   }
  ],
  "sizes": {
@@ -1145,7 +1165,7 @@
     "gardencare",
     "cleanup"
    ],
-   "text": "Mowing and garden care visits at the prices shown, plus a spring and fall cleanup priced at a site visit. One season agreement."
+   "text": "Mowing at the price shown, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement."
   },
   "assessFreeLocal": true,
   "assessFree": true,
@@ -1275,6 +1295,10 @@
      "gravel"
     ]
    }
-  ]
+  ],
+  "ranges": {
+   "note": "Typical prices for yards like yours. We confirm the exact price at the site visit or from your photos, before any work starts.",
+   "startsNote": "From past projects we have quoted. Every project is different, so the visit gives you the real number."
+  }
  }
 }

@@ -79,9 +79,10 @@ the others. No payment on the page: the $45 assessment outside V9P is paid at th
 The lead intake puts a to-do on the calendar on the day of the visit; the owner sets the exact arrival time.
 
 ## Three ways a service is quoted (Dec 6, 2026)
-- **Instant price (V9P only):** mowing, garden care, irrigation plan, startup/tune-up/winterize, aeration, fertilization.
+- **Instant price (V9P only):** mowing, irrigation plan, startup/tune-up/winterize, aeration, fertilization. (Garden care moved to a
+  range and a site visit on Dec 15, 2026; see below.)
 - **Priced from photos** (`"photo": true`): hedge and shrub trimming, mulch, soil, decorative rock, gravel, paver cleaning and joint sand, small edging. Also every maintenance service outside V9P. The customer is asked to text 3–4 photos to (778) 909-1136 with their reference; the line files as `quickCheck`.
-- **Site visit** (`"book": true`, no `photo`): seasonal cleanup and leaf & debris cleanup (Dec 15, 2026: yards vary too much to price a cleanup from a size
+- **Site visit** (`"book": true`, no `photo`): garden care visits, seasonal cleanup and leaf & debris cleanup (Dec 15, 2026: yards vary too much to price a cleanup from a size
   guess and a light/normal/heavy answer), patio, walkway, retaining wall, new lawn, lawn renovation, new and raised beds. Free while
   `online.assessFree` is on, otherwise free in V9P and $45 credited elsewhere. A cleanup keeps its "once / spring and fall" choice; the
   filed `siteVisit` line carries `times: 2` for spring and fall. Their rates are no longer in `quote/prices.json` (booked services publish none).
@@ -98,3 +99,25 @@ highlighted, a plain-language line ("Typical house lot", "Front and back yard", 
 - Pictures: `node ops/quote/size_art.js` draws `quote/img/sizes/<size>-<n>.svg` to scale (same lot and view along a row, so cards compare).
   To use a real photo (for example a drone shot of one of our jobs), save it about 480 x 360 in quote/img/ and point that preset's `img` at it;
   keep the whole row in the same style. Run `ops/quote/refresh.sh` afterwards so prices.json carries the change.
+
+
+## Step-by-step page, typical ranges and project figures (Phase 1, Dec 15, 2026)
+The page is a short flow, one screen per step (plan: the "Quote form overhaul plan" doc):
+1 what do you need (six problem tiles, then the services) → 2 postal code → 3 details, one service per screen (size pictures,
+how often, first cut, once or spring and fall; projects skip it) → 4 your price → 5 book (visit window, season start, photos) →
+6 name, mobile, email (optional), address → done (reference, add the visit to a calendar). Each screen is a history entry, so the
+phone's Back button steps back; choices and the current screen are kept in the tab (`ocq-draft-2`), and the postal code on the
+device, so a returning visitor skips step 2. `?s=` links open on step 3; follow-up links (`?r=`) open on step 4.
+- **Ranges** (`"range": true`): garden care, cleanups, leaf cleanup and the photo-priced services show "typical $X to $Y". They are
+  worked out when prices.json is built (`ops/quote/ranges.js`, from the full master): per size picture, low = lowest level for a normal
+  yard, high = the next level (or, with one level, an overgrown yard); never below the job minimum for one-time work; rounded out.
+  Only the rounded figures are published (`ranges` in prices.json); `verify.js` recomputes them from the master. A customer who taps
+  "Not sure" sees the typical size's range and the office line says "size to measure at the visit".
+- **Project figures** (`"startsAt"` in offerings.json): "Most start around $X" for patio ($4,000), retaining wall ($3,500), lawn
+  renovation ($800), new lawn ($3,000) and new garden bed ($1,000), from past Homeworks estimates (Feb 2023 to Sep 2026, before tax).
+  Walkway has too few past jobs and shows "priced at your free site visit". Edit the figures in offerings.json, then refresh.
+- The filer files what the customer saw (`range`, `startsAt` on the line) as the price list's own figures and flags a page that
+  showed something else. Visit steps carry `flow: 2` and the stages service, postal, details, price, book, form, sent; `funnel.js`
+  counts each flow on its own steps.
+- Not yet (Phase 2/3): photo upload in the form, automatic text-back, address suggestions, satellite view. Outside V9P, maintenance
+  is still "priced from photos" with no number (a range there needs a decision on travel).

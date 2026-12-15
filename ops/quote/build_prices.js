@@ -6,13 +6,18 @@
    maintenance services PRICED online, and each material's SELLING price per unit. Booked services (projects and
    installs, "book": true) are listed for display only: none of their rates, tasks or materials are published.
    No costs, markups, internal hourly cost, goals, calibration, logistics, travel or other services. engine.js runs on it unchanged, so the instant quote and the field
-   estimator give the same price for the same measurements (checked by verify.js). */
+   estimator give the same price for the same measurements (checked by verify.js).
+   Services with "range": true get a rounded typical price range per size picture (ranges.js), worked out here from the
+   full master: the range is published, the rates behind it are not. OC_PARTIAL=1 skips ranges the given master cannot
+   price (only for a rebuild without the real master; refresh.sh never sets it). */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
 const M = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const OFF = JSON.parse(fs.readFileSync(process.argv[3] || path.join(__dirname, 'offerings.json'), 'utf8'));
+const OCE = require(path.join(__dirname, '../../engine.js'));
+const { allRanges } = require(path.join(__dirname, 'ranges.js'));
 
 const famById = Object.fromEntries(M.families.map(f => [f.id, f]));
 const svcIds = new Set();
@@ -44,6 +49,9 @@ const families = M.families.filter(f => PRICED.some(o => o.fam === f.id)).map(f 
   return { id: f.id, name: f.name, tiers: Object.fromEntries(Object.keys(o.tiers).map(t => [t, f.tiers[t]])) };
 });
 
+const R = allRanges(OCE.Engine(M), M, OFF, process.env.OC_PARTIAL === '1');
+if (R.missing.length) process.stderr.write('WARNING: no range (not in this master): ' + R.missing.join(', ') + '\n');
+
 const out = {
   version: M.version, built: M.built, published: new Date().toISOString().slice(0, 10),
   gst: M.gst, job_min: M.job_min, valid_days: M.valid_days,
@@ -51,6 +59,6 @@ const out = {
   plan_cost: 0, recurring: (M.recurring || []).filter(i => svcIds.has(i)),
   factors: M.factors, factor_tasks: M.factor_tasks,
   services: pubServices, tasks, materials, rentals: [], families,
-  offerings: OFF.offerings, sizes: OFF.sizes, factorLabels: OFF.factors, assessFee: OFF.assessFee, groupsBook: OFF.groupsBook, online: OFF.online,
+  ranges: R.ranges, offerings: OFF.offerings, sizes: OFF.sizes, factorLabels: OFF.factors, assessFee: OFF.assessFee, groupsBook: OFF.groupsBook, online: OFF.online,
 };
 process.stdout.write(JSON.stringify(out));

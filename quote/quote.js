@@ -90,6 +90,18 @@
     return WD[t.getUTCDay()] + ', ' + MO[t.getUTCMonth()] + ' ' + t.getUTCDate() + ', ' + w.name + ' (' + w.hours + ')';
   }
 
-  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel };
+  // Typical price range for a service priced at a site visit or from photos (P.ranges, built by ops/quote/ranges.js):
+  // [low, high] for the size picture nearest q (q null = size not known: the typical size), doubled for spring and fall.
+  // null when the price list has no range for it.
+  function rangeFor(P, o, q, times) {
+    const R = P.ranges && P.ranges[o.id], pre = ((P.sizes || {})[o.size] || {}).presets || [];
+    if (!R || !pre.length) return null;
+    let i = q == null ? Math.min(o.firstPreset ? 0 : 1, pre.length - 1) : pre.findIndex(p => p[1] === q);
+    if (i < 0) i = pre.reduce((b, p, j) => Math.abs(Math.log(p[1] / q)) < Math.abs(Math.log(pre[b][1] / q)) ? j : b, 0);
+    const r = R[i]; if (!Array.isArray(r)) return null;
+    const k = times === 2 ? 2 : 1; return [r[0] * k, r[1] * k];
+  }
+
+  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);

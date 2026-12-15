@@ -73,7 +73,7 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   for (const o of P.offerings) { if (o.book || o.photo) continue; for (const t of OCQ.tiersOf(o)) for (const [, q] of P.sizes[o.size].presets) for (const f of fs) for (const opt of [{ first: true, freq: '1w', times: 1 }, { first: false, freq: '2w', times: 2 }]) {
     const p = payload([pageLine(o.id, t, q, f, opt)], { f }), rec = { contact: { postal: 'V9P 2M9' }, local: true, lines: p.lines.map(l => ({ id: l.id, kind: l.kind, tier: l.tier, freq: l.freq, times: l.times, price: l.price, firstCutExtra: l.firstCutExtra == null ? null : l.firstCutExtra })) };
     filer.verifyPrices(p, rec); cnt++; if (rec.priceCheck !== 'ok') { bad++; if (bad < 4) console.error(o.id, t, q, rec.priceCheck); } } }
-  ok(`page and server agree on all ${cnt} priced combinations`, bad === 0 && cnt > 250, bad); }
+  ok(`page and server agree on all ${cnt} priced combinations`, bad === 0 && cnt > 200, bad); }
 // 5b photo-quoted services: sent as quickCheck (no customer price) they verify; sent as an instant price they are flagged
 { const p = payload([pageLine('hedge', 'X', 25, F0, { kind: 'quickCheck' })], { check: ['hedge'] }); const r = await send(p);
   ok('photo-quoted hedge trimming files as quickCheck with no customer total', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'quickCheck' && r.rec.totals.oneTime === null, r.rec.priceCheck); }
@@ -132,12 +132,28 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   const l = pageLine('mow', 'X', 5000, F0, { first: false }); l.price = 1;
   await post({ kind: 'partial', ref: 'OCQ-261205-PBAD', email: 'p3@example.com', postal: 'V9P 2M9', local: true, lines: [l], f: F0, text: 'x', priceList: P.built, elapsedMs: 9000 });
   ok('tampered unfinished quote is flagged', /^MISMATCH/.test(filed('OCQ-261205-PBAD').priceCheck) && filed('OCQ-261205-PBAD').lines[0].price === 79, filed('OCQ-261205-PBAD').priceCheck); }
+// 6b typical ranges (Dec 2026): the range the page showed is checked against the price list and the server's figure is filed
+{ const o = P.offerings.find(x => x.id === 'cleanup'), want = OCQ.rangeFor(P, o, 2500, 2);
+  const p = payload([{ id: 'cleanup', kind: 'siteVisit', name: o.name, tier: '', q: 2500, unit: 'sq ft', per: 'once', t: '', times: 2, range: want }], { book: ['cleanup'] }); const r = await send(p);
+  ok('site-visit cleanup with the range shown files that range and its size', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].range.join() === want.join() && r.rec.lines[0].q === 2500 && r.rec.lines[0].unit === 'sq ft', r.rec);
+  const p2 = payload([{ id: 'cleanup', kind: 'siteVisit', name: o.name, tier: '', q: null, unit: '', per: 'once', t: '', times: 1, range: [1, 2] }], { book: ['cleanup'] }); const r2 = await send(p2);
+  const typ = OCQ.rangeFor(P, o, null, 1);
+  ok('a range that is not the price list\'s is flagged and replaced (size unknown: the typical size)', /^MISMATCH/.test(r2.rec.priceCheck) && r2.rec.lines[0].range.join() === typ.join(), [r2.rec.priceCheck, r2.rec.lines[0]]); }
+{ const p = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '', startsAt: 1, range: [5, 9] }], { book: ['patio'] }); const r = await send(p);
+  ok('a project files the price list\'s "most start around" figure and no range', r.rec.lines[0].startsAt === P.offerings.find(x => x.id === 'patio').startsAt && !r.rec.lines[0].range && /^MISMATCH/.test(r.rec.priceCheck), r.rec.lines[0]); }
+{ const gc = P.offerings.find(x => x.id === 'gardencare'), want = OCQ.rangeFor(P, gc, 800, 1);
+  const p = payload([{ id: 'gardencare', kind: 'siteVisit', name: gc.name, tier: '', q: 800, unit: 'sq ft', per: 'visit', t: '', range: want }], { book: ['gardencare'] }); const r = await send(p);
+  ok('garden care files as a site visit with its per-visit range', r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'siteVisit' && r.rec.lines[0].per === 'visit' && r.rec.lines[0].range.join() === want.join(), r.rec);
+  const p2 = payload([{ id: 'gardencare', kind: 'priced', name: gc.name, tier: 'Signature', q: 800, unit: 'sq ft', per: 'visit', t: 'S', price: 99, parts: [] }]); const r2 = await send(p2);
+  ok('an instant price for garden care is flagged', /not a service priced online/.test(r2.rec.priceCheck), r2.rec.priceCheck); }
 // 16 anonymous visit steps: fixed vocabulary only, updated in place, junk ignored
 { const v = { kind: 'visit', vid: 'Vabc123def4', stage: 'service', zone: 'local', services: ['mow', 'nope', '<script>'], priced: true, emailGiven: false, phone: true, seconds: 42, elapsedMs: 42000, name: 'Should Not Be Kept', postal: 'V9P 2M9' };
   const a = await post(v), b = await post(Object.assign({}, v, { stage: 'form' })), c = await post(Object.assign({}, v, { vid: 'bad', stage: 'form' })), d = await post(Object.assign({}, v, { vid: 'Vzzzzzzzzz1', stage: 'hacked' }));
   const rec = [...store.entries()].find(([k]) => k.includes('leads/visits/') && k.endsWith('Vabc123def4.json'))[1];
+  const e = await post(Object.assign({}, v, { vid: 'Vflow2abcde', stage: 'price', flow: 2, zone: '' })), rec2 = [...store.entries()].find(([k]) => k.endsWith('Vflow2abcde.json'))[1];
+  ok('step-by-step page: a price-screen step is recorded as flow 2', e.status === 200 && rec2.stage === 'price' && rec2.flow === 2 && rec2.zone === '', rec2);
   ok('visit step is recorded, updated in place, with no personal fields', a.status === 200 && b.status === 200 && rec.stage === 'form' && rec.services.join() === 'mow' && rec.priced === true && !('name' in rec) && !('postal' in rec) && !JSON.stringify(rec).includes('V9P'), rec);
-  ok('malformed visit steps are ignored', (await c.json()).skipped === true && (await d.json()).skipped === true && [...store.keys()].filter(k => k.includes('leads/visits/')).length === 1); }
+  ok('malformed visit steps are ignored', (await c.json()).skipped === true && (await d.json()).skipped === true && [...store.keys()].filter(k => k.includes('leads/visits/')).length === 2); }
 
 // 17 site-visit windows: list, hold, fill up, retry, closed window, and never losing the lead
 { const get = async () => (await (await filer.onRequestGet({ env, request: new Request('https://quote.example/api/quote?slots=1') })).json());

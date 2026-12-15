@@ -4,7 +4,7 @@
    leads/partial/<YYYY-MM>/<ref>.json (updated in place, at most a few times) for follow-up. Needs the secret GITHUB_TOKEN: fine-grained, Contents read/write on oc-leads ONLY (never a
    token that can reach payroll data). Optional QUOTE_REPO overrides the repo.
    Guards: same-site Origin only, JSON only, 32 KB max, hidden honeypot field (flagged, not dropped), 4 s minimum fill time,
-   8 quote requests and 6 unfinished-quote saves per 10 minutes per visitor (per Cloudflare location). No IP address is stored.
+   8 quote requests, 6 unfinished-quote saves and 10 visit steps per 10 minutes per visitor (per Cloudflare location). No IP address is stored.
    Anonymous visit steps (kind "visit": how far a visitor got, which services, no name, email, address or postal code) go to
    leads/visits/<YYYY-MM>/<id>.json so the office can see where people drop off (ops/quote/funnel.js). Capped per visitor and per hour;
    a failed visit write never affects a quote.
@@ -30,6 +30,9 @@ const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['p
   if (o.kind === 'priced' || o.kind === 'quickCheck') { o.freq = ['1w', '2w'].includes(l.freq) ? l.freq : null; o.times = l.times === 2 ? 2 : 1; o.price = num(l.price, 100000); o.firstCutExtra = num(l.firstCutExtra, 100000); o.seasonVisits = num(l.seasonVisits, 60);
     o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
   else if (l.times === 2) o.times = 2;   // a cleanup booked as a site visit: spring and fall
+  // the typical range (or "most start around") the customer was shown; checked against the price list in verifyPrices
+  if ((o.kind === 'siteVisit' || o.kind === 'quickCheck') && Array.isArray(l.range) && l.range.length === 2) { const a = num(l.range[0], 1e6), b = num(l.range[1], 1e6); if (a != null && b != null && b >= a) o.range = [a, b]; }
+  if (o.kind === 'siteVisit' && l.startsAt != null) o.startsAt = num(l.startsAt, 1e6);
   return o; };
 
 // service names, units and billing period are taken from the price list by id: nothing the visitor typed can end up in a
@@ -80,7 +83,7 @@ export async function onRequestPost({ request, env }) {
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
   const partial = q.kind === 'partial', visit = q.kind === 'visit';
-  if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : partial ? 'partial' : 'quote', partial || visit ? 6 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
+  if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : partial ? 'partial' : 'quote', visit ? 10 : partial ? 6 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
   const hp = !!q.botcheck;
@@ -92,11 +95,12 @@ export async function onRequestPost({ request, env }) {
   if (visit) {
     // anonymous step counter: fixed vocabulary only, nothing typed by the visitor is stored
     const vid = /^V[a-z0-9]{10}$/.test(q.vid || '') ? q.vid : '';
-    const stage = ['postal', 'service', 'form', 'sent'].includes(q.stage) ? q.stage : '';
+    // flow 2 (step-by-step page, Dec 2026): service, postal, details, price, book, form, sent. The first page sent postal, service, form, sent.
+    const stage = ['postal', 'service', 'details', 'price', 'book', 'form', 'sent'].includes(q.stage) ? q.stage : '';
     if (!vid || !stage || hp) return json({ ok: true, skipped: true });
     if (typeof caches !== 'undefined' && await limited(request, 'visit-all', 60, true)) return json({ ok: true, skipped: true });
     const now = new Date().toISOString();
-    const rec = { kind: 'visit', vid, at: now, stage, zone: ['local', 'far', 'outside'].includes(q.zone) ? q.zone : '',
+    const rec = { kind: 'visit', vid, at: now, stage, flow: q.flow === 2 ? 2 : 1, zone: ['local', 'far', 'outside'].includes(q.zone) ? q.zone : '',
       services: (Array.isArray(q.services) ? q.services : []).slice(0, 12).map(x => clean(x, 20)).filter(id => PRICES.offerings.some(o => o.id === id)),
       priced: q.priced === true, emailGiven: q.emailGiven === true, returning: q.returning === true, phone: q.phone === true, seconds: num(q.seconds, 86400), ref: /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : '', track, priceList: PRICES.built };
     const ok = await put(env, repo, `leads/visits/${now.slice(0, 7)}/${vid}.json`, `Visit ${vid} ${stage}`, rec, true);
@@ -183,6 +187,16 @@ export function verifyPrices(q, rec, P = PRICES) {
   const inProject = !!fsa && ((on.projectFSA || []).includes(fsa) || (on.projectCodes || []).includes(pcode));
   // free site visits everywhere projects are taken while online.assessFree is on; otherwise free in the local area only
   rec.local = local; rec.freeVisit = (!!on.assessFree && (local || inProject)) || (local && !!on.assessFreeLocal);
+  // ranges and project figures shown to the customer come from the price list: the server's figures are filed
+  rec.lines.forEach((out, i) => {
+    const o = P.offerings.find(x => x.id === out.id); if (!o || (out.kind !== 'siteVisit' && out.kind !== 'quickCheck')) return;
+    const want = OCQ.rangeFor(P, o, out.q == null ? null : Math.round(out.q), o.twice ? out.times : 1);
+    if (out.range || want) {
+      if (!want) { issues.push(o.id + ': page showed a range the price list does not have'); delete out.range; }
+      else { if (out.range && (out.range[0] !== want[0] || out.range[1] !== want[1])) issues.push(o.id + ': page showed $' + out.range.join('–$') + ', price list $' + want.join('–$')); out.range = want; }
+    }
+    if (out.kind === 'siteVisit') { if (o.startsAt) out.startsAt = o.startsAt; else delete out.startsAt; }
+  });
   if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
   if (!q.f || typeof q.f !== 'object') { rec.priceCheck = 'unverified: sent from an older copy of the page'; return rec; }
   const E = OCE.Engine(P), f = {};
@@ -272,7 +286,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-06b', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-15', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

@@ -33,5 +33,12 @@ const bookedSvcs = new Set(PUB.offerings.filter(o => o.book).flatMap(o => o.svc 
 const pricedSvcs = new Set(PUB.services.map(s => s.id));
 for (const id of bookedSvcs) if (pricedSvcs.has(id) && !PUB.offerings.some(o => !o.book && (o.svc === id || (o.fam && Object.values(fam[o.fam].tiers).flat().includes(id))))) { leaks++; console.error('LEAK booked service rate', id); }
 for (const k of ['"travel":', '"zones":{"parksville', '"zones":{"nanaimo', 'BDEL-', 'DSP-0', 'DUMP-RUN']) if (txt.includes(k)) { leaks++; console.error('LEAK', k); }
+// typical ranges: recomputed from the master, and only rounded figures are published (no range for a service without "range")
+const { allRanges } = require(path.join(__dirname, 'ranges.js'));
+const R = allRanges(full, M, PUB, process.env.OC_PARTIAL === '1').ranges;
+for (const o of PUB.offerings) {
+  const want = JSON.stringify(R[o.id] || null), got = JSON.stringify((PUB.ranges || {})[o.id] || null); n++;
+  if (want !== got) { bad++; console.error('RANGE', o.id, 'master', want, 'published', got); }
+}
 console.log(JSON.stringify({ checked: n, differences: bad, leaks }));
 process.exit(bad || leaks ? 1 : 0);

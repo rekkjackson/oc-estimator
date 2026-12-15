@@ -17,12 +17,17 @@ const isTest = r => /example\.com$/i.test((r.email || (r.contact || {}).email ||
 const visits = read('visits').filter(v => Date.parse(v.at) >= since);
 const quotes = read('quotes').filter(q => Date.parse(q.receivedAt) >= since && !isTest(q));
 const partials = read('partial').filter(p => Date.parse(p.savedAt) >= since && !isTest(p) && !quotes.some(q => q.ref === p.ref));
-const RANK = { postal: 1, service: 2, form: 3, sent: 4 };
-const at = n => visits.filter(v => (RANK[v.stage] || 0) >= n).length;
+// flow 1 (the one-page form, to Dec 2026): postal code first, then a service. Flow 2 (step by step): a service first, then the
+// postal code, details, the price screen, booking, the form. Each flow is counted on its own steps.
+const RANK1 = { postal: 1, service: 2, form: 3, sent: 4 }, RANK2 = { service: 1, postal: 2, details: 3, price: 4, book: 5, form: 6, sent: 7 };
+const v1 = visits.filter(v => v.flow !== 2), v2 = visits.filter(v => v.flow === 2);
 const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
-const rows = [['Entered a postal code', at(1)], ['Picked a service', at(2)], ['Started the booking form', at(3)], ['Sent the request', at(4)]];
+const funnel = (list, RANK, labels) => labels.map((label, i) => [label, list.filter(v => (RANK[v.stage] || 0) >= i + 1).length]);
+const rows = v2.length && !v1.length ? funnel(v2, RANK2, ['Picked a service', 'Entered a postal code', 'Answered the details', 'Saw their price', 'Reached booking', 'Started their details', 'Sent the request'])
+  : funnel(v1, RANK1, ['Entered a postal code', 'Picked a service', 'Started the booking form', 'Sent the request']);
+if (v1.length && v2.length) { console.log('Step-by-step page (flow 2):'); funnel(v2, RANK2, ['Picked a service', 'Entered a postal code', 'Answered the details', 'Saw their price', 'Reached booking', 'Started their details', 'Sent the request']).forEach(([l, n]) => console.log('  ' + l.padEnd(24) + String(n).padStart(5))); console.log('One-page form (flow 1):'); }
 console.log(`Instant quote funnel, last ${days} days (${visits.length} recorded visits)\n`);
-rows.forEach(([label, n], i) => console.log(`${label.padEnd(26)} ${String(n).padStart(5)}   ${i ? pct(n, rows[i - 1][1]) + ' of previous step' : ''}`));
+rows.forEach(([label, n], i) => console.log(`${label.padEnd(28)} ${String(n).padStart(5)}   ${i ? pct(n, rows[i - 1][1]) + ' of previous step' : ''}`));
 const drop = rows.slice(1).map(([label, n], i) => ({ label, lost: rows[i][1] - n })).sort((a, b) => b.lost - a.lost)[0];
 if (drop && drop.lost > 0) console.log(`\nBiggest drop: ${drop.lost} visitors left before "${drop.label.toLowerCase()}".`);
 const by = (list, key) => { const m = {}; list.forEach(v => { const k = key(v) || '(none)'; m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
