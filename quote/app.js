@@ -196,7 +196,7 @@ function detailSteps() { const out = lines().filter(asks).map(l => l.id); if (fa
 
 // ---- navigation: each screen (and each details screen) is a history entry
 function go(st, di, replace) {
-  S.step = st; S.di = di || 0; S.emOpen = false;
+  S.undo = null; S.step = st; S.di = di || 0; S.emOpen = false;
   if (S.step === 'details' && !detailSteps().length) { S.step = STEPS[STEPS.indexOf('details') + (STEPS.indexOf(st) >= STEPS.indexOf(currentFrom) ? 1 : -1)] || 'price'; S.di = 0; }
   try { history[replace ? 'replaceState' : 'pushState']({ st: S.step, di: S.di }, ''); } catch (x) { /* history not available */ }
   render(); scrollTo(0, 0); step();
@@ -252,6 +252,7 @@ function renderInner() {
   if (S.step === 'details') { const ds = detailSteps(); if (!ds.length) S.step = 'price'; else if (S.di >= ds.length) S.di = ds.length - 1; }
   if (['details', 'price', 'book', 'contact'].includes(S.step) && !pcNorm(S.pc)) S.step = 'where';
   let h = head(), bar = null;
+  if (S.undo) h += `<div class="note undo" role="status">Removed ${esc(off(S.undo.s.id).name)}. <button class="lnk sm" data-undo="1">Undo</button></div>`;
   if (S.step === 'need') ({ h, bar } = screenNeed(h));
   else if (S.step === 'where') ({ h, bar } = screenWhere(h));
   else if (S.step === 'details') ({ h, bar } = screenDetails(h, L));
@@ -411,7 +412,7 @@ function screenDetails(h, L) {
     <p class="help"><b>Regular visits ${money(l.sell)}.</b> If the grass is long, the first visit is ${money(l.firstSell || l.sell * 1.5)} (1.5×, once), because long grass takes extra passes, more trimming and more cleanup.</p></div>`;
   if (!l.book && !l.check && o.per === 'visit') h += seasonLine(l);
   }
-  h += `<div class="err small" id="dterr" role="alert"></div>`;
+  h += `<div class="err small" id="dterr" role="alert"></div><p class="rmrow"><button class="lnk sm rm" data-rm="${o.id}">Don’t want ${esc(o.name.toLowerCase())}? Remove it</button></p>`;
   h += included(o, s) + (l.flags && l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : '') + `</div>`;
   const last = S.di + 1 >= ds.length, sum = !l.book && !l.check && (T.once.total || T.visit.total) ? barSum(L, T) : { main: esc(big), sub: esc(small) };
   return { h, bar: todo ? { main: '', sub: todo === 'size' ? 'Pick the closest size' + (a.unsure ? ' or Not sure' : '') : 'Is the grass long?', btn: last ? outcomeBtn(L) : 'Next', off: true }
@@ -429,7 +430,7 @@ function priceRow(l) {
   const bits = [];
   if (!l.book && !l.check) { bits.push(sizeNote(l)); if (l.tierName) bits.push(l.tierName); if (l.freq === '2w') bits.push('every 2 weeks'); else if (l.freq === '1w') bits.push('weekly'); if (l.times === 2) bits.push('spring and fall'); }
   else if (!l.outside) { if (asks(l) && asks(l).size) bits.push(sizeNote(l)); if (o.twice && l.s.times === 2) bits.push('spring and fall'); }
-  return `<div class="pline" id="p-${o.id}"><div class="pn"><b>${esc(o.name)}</b>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}${di >= 0 ? `<button class="lnk sm" data-edit="${di}">Change</button>` : ''}</div>
+  return `<div class="pline" id="p-${o.id}"><div class="pn"><b>${esc(o.name)}</b>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}<span class="acts">${di >= 0 ? `<button class="lnk sm" data-edit="${di}">Change</button>` : ''}<button class="lnk sm rm" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">Remove</button></span></div>
     <div class="pp${l.book || l.check ? ' r' : ''}"><b>${esc(big)}</b><small>${esc(small)}</small></div>${l.outside || l.check || (l.book && !l.range) ? `<p class="help">${l.book && !l.o.startsAt && !l.outside ? `Priced at ${freeVisit() ? 'your free' : 'the'} site visit.` : confirmHow(l)}</p>` : ''}</div>`;
 }
 function totalsTable(T) {
@@ -492,7 +493,9 @@ function screenContact(h, L, T) {
   const cta = onlyOut ? 'Send my enquiry' : visitIn ? (freeVisit() ? 'Request my free visit' : 'Request my site visit') : instant && !T.check.length ? 'Send my quote request' : 'Send my request';
   const vw = visitIn && S.visit ? (OCQ.visitLabel(P, S.visit.date, S.visit.part) || '') : '';
   const ar = areaOf(pcNorm(S.pc));
-  h += `<h2>Your details</h2><form class="card" id="req" novalidate>
+  h += `<h2>Your details</h2><div class="card mini" id="sending"><span class="l">You’re sending</span>${L.map(l => { const [big, small] = shown(l);
+      return `<div class="mrow"><span><b>${esc(l.o.name)}</b> <small>${esc(big)}${small ? ' · ' + esc(small) : ''}</small></span><button class="lnk sm rm" data-rm="${l.o.id}" aria-label="Remove ${esc(l.o.name)}">Remove</button></div>`; }).join('')}
+    <button class="lnk sm" data-addmore="1">+ Add another service</button></div><form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" required>
     <label class="l" for="em">Email <span class="muted small">(optional)</span></label><input class="f" id="em" type="email" autocomplete="email">
@@ -746,6 +749,16 @@ function bind() {
   });
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { currentFrom = 'price'; go('details', +b.dataset.edit); });
   document.querySelectorAll('[data-addmore]').forEach(b => b.onclick = () => { S.view = 'all'; currentFrom = S.step; go('need'); });
+  // remove a service from anywhere; Undo puts it back as it was
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const i = S.sel.findIndex(x => x.id === b.dataset.rm); if (i < 0) return;
+    const was = S.step === 'details' ? detailSteps()[S.di] : null, gone = { s: S.sel[i], i, step: S.step, di: S.di };
+    S.sel.splice(i, 1);
+    if (!S.sel.length) { S.view = ''; go('need'); S.undo = gone; render(); return; }
+    if (S.step === 'details' && was === gone.s.id) { const ds = detailSteps(); if (!ds.length) { go('price', 0, true); S.undo = gone; render(); return; } S.di = Math.min(S.di, ds.length - 1); }
+    else if (S.step === 'details') { const ds = detailSteps(), k = ds.indexOf(was); if (k >= 0) S.di = k; }
+    S.undo = gone; render(); step(); });
+  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { const u = S.undo; if (!u || S.sel.some(x => x.id === u.s.id)) return; S.sel.splice(Math.min(u.i, S.sel.length), 0, u.s); S.undo = null;
+    if (u.step !== S.step) go(u.step, u.di, true); else { if (u.step === 'details') S.di = u.di; render(); } });
   document.querySelectorAll('[data-gobook]').forEach(b => b.onclick = () => { currentFrom = S.step; go('book'); });
   document.querySelectorAll('[data-gopc]').forEach(b => b.onclick = () => { currentFrom = S.step; go('where'); });
   document.querySelectorAll('[data-emopen]').forEach(b => b.onclick = () => { S.emOpen = true; render(); const e = $('#em0'); if (e) e.focus(); });
