@@ -1218,8 +1218,8 @@
   "needs": [
    {
     "id": "season",
-    "title": "Look after my yard all season",
-    "sub": "Mowing, garden care and sprinklers, one crew all season",
+    "title": "Yard care, all season",
+    "sub": "Mowing, gardens and sprinklers, one crew",
     "img": "img/tidy-front.jpg",
     "ids": [
      "mow",
@@ -1230,8 +1230,8 @@
    },
    {
     "id": "lawn",
-    "title": "My lawn needs help",
-    "sub": "Patchy, thin, mossy or compacted",
+    "title": "A greener, thicker lawn",
+    "sub": "Aeration, feeding and lawn renovation",
     "img": "img/striped-lawn.jpg",
     "ids": [
      "aerate",
@@ -1243,8 +1243,8 @@
    },
    {
     "id": "gardens",
-    "title": "My gardens are overgrown",
-    "sub": "Beds, shrubs and hedges that got away",
+    "title": "Tidy, shapely gardens",
+    "sub": "Beds, shrubs, hedges and trees",
     "img": "img/hedge-shaped.jpg",
     "ids": [
      "cleanup",
@@ -1259,7 +1259,7 @@
    },
    {
     "id": "cleanup",
-    "title": "One-time cleanup",
+    "title": "A fresh-start cleanup",
     "sub": "Spring or fall tidy, leaves, storm debris",
     "img": "img/leaf-cleanup.jpg",
     "ids": [
@@ -1269,8 +1269,8 @@
    },
    {
     "id": "irrigation",
-    "title": "Sprinklers and irrigation",
-    "sub": "Start up, tune up, winterize, repairs",
+    "title": "Sprinklers that just work",
+    "sub": "Start-up, tune-up, winterizing, repairs",
     "img": "img/irrigation-repair.jpg",
     "ids": [
      "irrcare",
@@ -1281,7 +1281,7 @@
    },
    {
     "id": "project",
-    "title": "Planning a project",
+    "title": "Something new outside",
     "sub": "Patios, walls, new lawns and garden beds",
     "img": "img/block-steps.jpg",
     "ids": [

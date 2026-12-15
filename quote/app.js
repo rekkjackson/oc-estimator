@@ -277,21 +277,23 @@ function screenNeed(h) {
   const NEEDS = ON().needs || [];
   if (S.view === 'linked') S.view = 'all';
   if (S.view == null || (S.view && S.view !== 'all' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
-  h += `<h2>What do you need help with?</h2>`;
-  if (S.view === '' && springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
+  const need = S.view && S.view !== 'all' && NEEDS.find(n => n.id === S.view);
   if (S.view === '') {
-    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span><span class="go" aria-hidden="true">›</span></button>`).join('') + `</div>`;
+    // the opening question (the banner shows it on the first visit; the heading stays for screen readers and returning visitors)
+    h += `<h2 class="needq">What’s your Outside Concept?</h2><p class="needlead">Tap what you’d love for your yard.</p>`;
+    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
+    if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>` + proof();
   }
-  const need = S.view && S.view !== 'all' && NEEDS.find(n => n.id === S.view);
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
-    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h3>${esc(need.title)}</h3><p>Tap everything you’d like priced. You can pick more than one.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
+    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h2>${esc(need.title)}</h2><p>Tap everything you’d like priced. You can pick more than one.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
     h += `<div class="tiles">` + ids.map(id => tile(off(id))).join('') + `</div>`;
     if (need.pkg && pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
     h += `<p class="browse"><button class="lnk" data-need="all">See all services ›</button></p>`;
   } else if (S.view === 'all') {
     if (NEEDS.length) h += `<p class="browse up"><button class="lnk" data-need="">‹ Help me choose</button></p>`;
+    h += `<h2>All services</h2>`;
     const groups = [...new Set(P.offerings.map(o => o.group))], book = P.groupsBook || [];
     groups.filter(g => !book.includes(g)).forEach(g => {
       if (g === 'Season plans') {

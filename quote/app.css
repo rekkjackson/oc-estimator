@@ -171,3 +171,21 @@ h2 .muted{font:600 14px var(--body)}
 @media print{.stephd,.prog,.emq,.browse{display:none!important}}
 body[data-hero="0"] .hero{display:none}
 .card.svc .hd{align-items:flex-start;margin-bottom:6px}.card.svc .hd .lead{flex:1;margin:0;font-size:16px}
+/* first screen: the question lives in the banner; photo cards for the six choices */
+.hero .eyebrow{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#cfe5c9}
+body[data-hero="1"] .stephd,body[data-hero="1"] .prog,body[data-hero="1"] .needlead{display:none}
+body[data-hero="1"] .needq{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+body[data-hero="1"] .needs{margin-top:14px}
+.needlead{color:var(--mut);margin:2px 0 12px}
+.needs{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.need{position:relative;display:block;aspect-ratio:4/4.4;min-height:0;border:0;padding:0;background:#24461f;border-radius:var(--r);overflow:hidden;box-shadow:var(--sh);transition:transform .15s,box-shadow .15s}
+.need:hover,.need:focus-visible{transform:translateY(-2px);box-shadow:0 8px 24px rgba(15,40,14,.25)}
+.need:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.need .ph{position:absolute;inset:0;flex:none;background:linear-gradient(135deg,#3d6b35,#1f4d1b)}
+.need .ph::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,30,9,0) 35%,rgba(10,30,9,.55) 62%,rgba(10,30,9,.92) 100%)}
+.need .nt{position:absolute;left:0;right:0;bottom:0;padding:12px 12px 13px;gap:4px;color:#fff}
+.need .nt b{font:700 19px/1.15 var(--head);color:#fff}
+.need .nt small{color:#dbe9d7;font-size:13px;line-height:1.3}
+.needhd h2{margin:6px 0 4px}
+@media(max-width:560px){.needs{grid-template-columns:1fr 1fr;gap:8px}.need .nt b{font-size:17px}.need .nt{padding:10px 10px 11px}.need .nt small{font-size:12.5px}}
+@media(min-width:561px){.needs{grid-template-columns:repeat(3,1fr);gap:12px}.need{aspect-ratio:4/3.3}}
