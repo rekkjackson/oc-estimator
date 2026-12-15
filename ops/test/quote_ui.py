@@ -97,6 +97,43 @@ with sync_playwright() as p:
     check('no page errors (trees)', not errs, '; '.join(errs))
     b.close()
 
+    # cleanups are priced at a site visit (Dec 2026): no price, the site visit, spring and fall kept for the office
+    b, pg, errs, _ = open_quote(p, '?s=cleanup,leaves&src=web-cleanup')
+    cards = pg.inner_text('#c-cleanup') + pg.inner_text('#c-leaves')
+    check('cleanups: priced on site, no dollar price on the cards', 'Priced on site' in cards and '$' not in cards, cards[:300])
+    page = pg.inner_text('#app')
+    if FREE_VISITS: check('cleanups: booked as a free site visit', 'Book my free site visit' in page, page[-1500:-900])
+    check('cleanups: no project plan-fee wording', 'Most projects' not in page and '$300' not in page, page[-1700:-900])
+    check('cleanups: no yard questions when nothing is priced', 'quick questions about your yard' not in page)
+    pg.click('[data-times=cleanup][data-v="2"]')
+    pg.wait_for_timeout(300)
+    check('cleanups: spring and fall shown in the summary', 'spring and fall' in pg.inner_text('table.sum'), pg.inner_text('table.sum'))
+    check('no page errors (cleanups)', not errs, '; '.join(errs))
+    b.close()
+
+    # size picker: a picture card per size, plain words first, the figure in small print, the exact size one tap away
+    b, pg, errs, _ = open_quote(p, '?s=mow&src=web-lawn')
+    check('sizes: one picture card per size', pg.locator('#c-mow .sz').count() == 4 and pg.locator('#c-mow .sz img').count() == 4)
+    pg.locator('#c-mow .szs').scroll_into_view_if_needed()
+    pg.wait_for_timeout(600)
+    check('sizes: pictures load', pg.evaluate("[...document.querySelectorAll('#c-mow .sz img')].every(i => i.complete && i.naturalWidth > 0)"))
+    check('sizes: plain words on the cards', 'Typical house lot' in pg.inner_text('#c-mow .szs') and 'about 5,000 sq ft' in pg.inner_text('#c-mow .szs'), pg.inner_text('#c-mow .szs'))
+    before = pg.inner_text('#c-mow .price')
+    pg.click('#c-mow .sz[data-i="2"]')
+    pg.wait_for_timeout(300)
+    check('sizes: a bigger card raises the price', pg.locator('#c-mow .sz[data-i="2"]').get_attribute('aria-pressed') == 'true' and pg.inner_text('#c-mow .price') != before, pg.inner_text('#c-mow .price'))
+    check('sizes: exact box tucked away until asked', pg.locator('[data-q=mow]').count() == 0)
+    pg.click('[data-exact=mow]')
+    pg.wait_for_timeout(300)
+    check('sizes: exact box opens with the figure focused', pg.evaluate("document.activeElement && document.activeElement.dataset.q === 'mow'") and pg.locator('[data-q=mow]').input_value() == '8000')
+    pg.fill('[data-q=mow]', '6100')
+    pg.keyboard.press('Tab')
+    pg.wait_for_timeout(300)
+    check('sizes: an exact figure clears the picked card and keeps the box open', pg.locator('#c-mow .sz[aria-pressed=true]').count() == 0 and pg.locator('[data-q=mow]').input_value() == '6100' and 'Your size' in pg.inner_text('#c-mow'))
+    check('sizes: fits a phone', pg.evaluate('document.documentElement.scrollWidth - innerWidth') <= 0)
+    check('no page errors (sizes)', not errs, '; '.join(errs))
+    b.close()
+
     # no link, or a code that isn't a service: the normal page
     for q in ('', '?s=bogus', '?src=web-parksville'):
         b, pg, errs, before = open_quote(p, q)

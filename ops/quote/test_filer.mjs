@@ -73,7 +73,7 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   for (const o of P.offerings) { if (o.book || o.photo) continue; for (const t of OCQ.tiersOf(o)) for (const [, q] of P.sizes[o.size].presets) for (const f of fs) for (const opt of [{ first: true, freq: '1w', times: 1 }, { first: false, freq: '2w', times: 2 }]) {
     const p = payload([pageLine(o.id, t, q, f, opt)], { f }), rec = { contact: { postal: 'V9P 2M9' }, local: true, lines: p.lines.map(l => ({ id: l.id, kind: l.kind, tier: l.tier, freq: l.freq, times: l.times, price: l.price, firstCutExtra: l.firstCutExtra == null ? null : l.firstCutExtra })) };
     filer.verifyPrices(p, rec); cnt++; if (rec.priceCheck !== 'ok') { bad++; if (bad < 4) console.error(o.id, t, q, rec.priceCheck); } } }
-  ok(`page and server agree on all ${cnt} priced combinations`, bad === 0 && cnt > 300, bad); }
+  ok(`page and server agree on all ${cnt} priced combinations`, bad === 0 && cnt > 250, bad); }
 // 5b photo-quoted services: sent as quickCheck (no customer price) they verify; sent as an instant price they are flagged
 { const p = payload([pageLine('hedge', 'X', 25, F0, { kind: 'quickCheck' })], { check: ['hedge'] }); const r = await send(p);
   ok('photo-quoted hedge trimming files as quickCheck with no customer total', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'quickCheck' && r.rec.totals.oneTime === null, r.rec.priceCheck); }
@@ -85,9 +85,11 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('a tree removal sent as an instant price is flagged', r.status === 200 && /priced from photos/.test(r.rec.priceCheck) && r.rec.lines[0].price === null, r.rec.priceCheck); }
 { const p = payload([pageLine('hedge', 'X', 25, F0, {})]); const r = await send(p);
   ok('an instant price for a photo-quoted service is flagged', /^MISMATCH/.test(r.rec.priceCheck) && /priced from photos/.test(r.rec.priceCheck), r.rec.priceCheck); }
-// 6 minimum charge on small one-time work, and spring + fall cleanup
-{ const p = payload([pageLine('cleanup', 'S', 2500, F0, { times: 2 })]); const r = await send(p), one = OCQ.line(E, P.offerings.find(o => o.id === 'cleanup'), 'S', 2500, F0).sell;
-  ok('spring and fall cleanup: per-visit price filed, total is two visits plus GST', r.rec.priceCheck === 'ok' && r.rec.lines[0].price === one && r.rec.totals.oneTime === Math.round(one * 2 * 1.05 * 100) / 100, r.rec.totals); }
+// 6 cleanups are priced at a site visit (Dec 2026): spring + fall is kept for the visit, an instant price for one is flagged
+{ const p = payload([{ id: 'cleanup', kind: 'siteVisit', name: 'Seasonal cleanup', tier: 'Signature', q: 2500, unit: 'sq ft', per: 'once', t: 'S', times: 2 }], { book: ['cleanup'] }); const r = await send(p);
+  ok('spring and fall cleanup files as a site visit with both visits noted and no price', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'siteVisit' && r.rec.lines[0].times === 2 && r.rec.lines[0].price == null && r.rec.siteVisit[0] === 'cleanup' && !(r.rec.totals && r.rec.totals.oneTime), r.rec); }
+{ const p = payload([{ id: 'leaves', kind: 'priced', name: 'Leaf & debris cleanup', tier: '', q: 2500, unit: 'sq ft', per: 'once', t: 'X', price: 200, parts: [] }]); const r = await send(p);
+  ok('an instant price for a cleanup is flagged and not filed', r.status === 200 && /not a service priced online/.test(r.rec.priceCheck) && r.rec.lines[0].price === null, r.rec.priceCheck); }
 // 7 double tap / retry on a weak connection: one record, both answers say filed
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })]); const before = puts; const a = await send(p), b = await send(p);
   ok('same reference sent twice is filed once', a.status === 200 && b.status === 200 && b.body.ok && puts === before + 1); }
@@ -116,12 +118,12 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('unfinished quote saves and updates in place', r.status === 200 && r2.status === 200 && filed('OCQ-261205-PART').text === '- Lawn mowing v2' && filed('OCQ-261205-PART').postal === 'V9P 2M9'); }
 
 // 14 unfinished quote with choices: price-checked by the server, names from the price list, link back to the same quote
-{ const l = pageLine('cleanup', 'P', 5000, { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, { times: 2 }); l.name = '<b>Free money</b> http://evil.example';
+{ const l = pageLine('aerate', 'X', 5000, { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }); l.name = '<b>Free money</b> http://evil.example';
   const m = pageLine('mow', 'X', 2500, F0, { first: false, freq: '2w' });
   const r = await post({ kind: 'partial', ref: 'OCQ-261205-PLIN', wantsCopy: true, email: 'p2@example.com', postal: 'V9P 2M9', local: true, lines: [l, m], f: { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, text: 'x', priceList: P.built, elapsedMs: 9000 });
   const rec = filed('OCQ-261205-PLIN');
-  ok('unfinished quote is price-checked and service names come from the price list', r.status === 200 && rec.priceCheck === 'ok' && rec.lines[0].name === 'Seasonal cleanup' && rec.lines[0].unit === 'sq ft' && rec.lines[0].price === l.price && rec.totals.oneTime > 0 && /Hauling away/.test(rec.lines[0].includes), rec);
-  ok('resume link carries choices only', rec.resume === '/quote/?r=cleanup.P.5000.1w.2.0~mow.X.2500.2w.1.0&f=heavy.flat.restricted.normal&src=followup', rec.resume); }
+  ok('unfinished quote is price-checked and service names come from the price list', r.status === 200 && rec.priceCheck === 'ok' && rec.lines[0].name === 'Core aeration' && rec.lines[0].unit === 'sq ft' && rec.lines[0].price === l.price && rec.totals.oneTime > 0, rec);
+  ok('resume link carries choices only', rec.resume === '/quote/?r=aerate.X.5000.1w.1.0~mow.X.2500.2w.1.0&f=heavy.flat.restricted.normal&src=followup', rec.resume); }
 // 15 a sent quote also gets the link, and a tampered unfinished quote is flagged
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: true })]); const r = await send(p);
   ok('sent quote has a resume link', r.rec.resume === '/quote/?r=mow.X.5000.1w.1.1&f=normal.flat.direct.normal&src=followup', r.rec.resume);

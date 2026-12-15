@@ -136,10 +136,11 @@
    "scope": "",
    "img": "img/courtyard-cleanup.jpg",
    "imgPos": "center 55%",
-   "note": "Priced per visit. Most season-plan customers book spring and fall.",
+   "note": "Every yard is different, so we price cleanups at a quick site visit instead of guessing. Most season-plan customers book spring and fall.",
    "twice": true,
    "realPhoto": true,
-   "includes": "Hauling away the green waste is included in this price."
+   "includes": "Hauling away the green waste is included.",
+   "book": true
   },
   {
    "id": "leaves",
@@ -157,9 +158,10 @@
    "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing.",
    "img": "img/leaf-cleanup.jpg",
    "imgPos": "center 60%",
-   "note": "One visit, finished with blowing.",
-   "includes": "Hauling away the green waste is included in this price.",
-   "realPhoto": true
+   "note": "Priced at a quick site visit, so the price fits your yard. One visit, finished with blowing.",
+   "includes": "Hauling away the green waste is included.",
+   "realPhoto": true,
+   "book": true
   },
   {
    "id": "hedge",
@@ -611,7 +613,25 @@
      15000
     ]
    ],
-   "help": "Mowed grass only. A typical city lot lawn is 3,000–6,000 sq ft."
+   "help": "Only the grass we mow, not beds or driveway. A typical city lot has 3,000–6,000 sq ft of lawn.",
+   "look": [
+    {
+     "t": "Townhouse or small lot",
+     "img": "img/sizes/lawn-1.svg"
+    },
+    {
+     "t": "Typical house lot",
+     "img": "img/sizes/lawn-2.svg"
+    },
+    {
+     "t": "Big or corner lot",
+     "img": "img/sizes/lawn-3.svg"
+    },
+    {
+     "t": "Lots of open lawn",
+     "img": "img/sizes/lawn-4.svg"
+    }
+   ]
   },
   "garden": {
    "label": "Garden bed area",
@@ -634,7 +654,25 @@
      3000
     ]
    ],
-   "help": "Add up the beds. A 4 × 25 ft bed is 100 sq ft."
+   "help": "Add up the beds. A 4 × 25 ft bed is 100 sq ft.",
+   "look": [
+    {
+     "t": "A few beds by the door",
+     "img": "img/sizes/garden-1.svg"
+    },
+    {
+     "t": "Beds around the house",
+     "img": "img/sizes/garden-2.svg"
+    },
+    {
+     "t": "House beds plus borders",
+     "img": "img/sizes/garden-3.svg"
+    },
+    {
+     "t": "Gardens all around",
+     "img": "img/sizes/garden-4.svg"
+    }
+   ]
   },
   "yard": {
    "label": "Area to clean up",
@@ -657,7 +695,25 @@
      8000
     ]
    ],
-   "help": "Beds, lawn edges and hard surfaces you want cleaned."
+   "help": "Beds, lawn edges and hard surfaces you want cleaned.",
+   "look": [
+    {
+     "t": "Front yard only",
+     "img": "img/sizes/yard-1.svg"
+    },
+    {
+     "t": "Front and back yard",
+     "img": "img/sizes/yard-2.svg"
+    },
+    {
+     "t": "A whole typical lot",
+     "img": "img/sizes/yard-3.svg"
+    },
+    {
+     "t": "Large lot or acreage",
+     "img": "img/sizes/yard-4.svg"
+    }
+   ]
   },
   "surface": {
    "label": "Surface area",
@@ -676,7 +732,21 @@
      800
     ]
    ],
-   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft."
+   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft.",
+   "look": [
+    {
+     "t": "A path or walkway",
+     "img": "img/sizes/surface-1.svg"
+    },
+    {
+     "t": "A patio-sized area",
+     "img": "img/sizes/surface-2.svg"
+    },
+    {
+     "t": "Driveway-sized, or a few areas",
+     "img": "img/sizes/surface-3.svg"
+    }
+   ]
   },
   "patio": {
    "label": "Patio size",
@@ -695,7 +765,21 @@
      400
     ]
    ],
-   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft."
+   "help": "Length × width. A 12 × 16 ft patio is 192 sq ft.",
+   "look": [
+    {
+     "t": "Table for two",
+     "img": "img/sizes/patio-1.svg"
+    },
+    {
+     "t": "Dining for six",
+     "img": "img/sizes/patio-2.svg"
+    },
+    {
+     "t": "Dining plus a lounge area",
+     "img": "img/sizes/patio-3.svg"
+    }
+   ]
   },
   "hedge": {
    "label": "Hedge length",
@@ -714,7 +798,21 @@
      120
     ]
    ],
-   "help": "Total length of hedge faces to trim. Height over 8 ft needs a site visit."
+   "help": "Total length of hedge faces to trim. Height over 8 ft needs a site visit.",
+   "look": [
+    {
+     "t": "One short run, like along a driveway",
+     "img": "img/sizes/hedge-1.svg"
+    },
+    {
+     "t": "One full side of the yard",
+     "img": "img/sizes/hedge-2.svg"
+    },
+    {
+     "t": "Around the back yard",
+     "img": "img/sizes/hedge-3.svg"
+    }
+   ]
   },
   "edge": {
    "label": "Edge length",
@@ -733,7 +831,21 @@
      200
     ]
    ],
-   "help": "Length of lawn-to-bed edge."
+   "help": "Length of lawn-to-bed edge.",
+   "look": [
+    {
+     "t": "Around one bed",
+     "img": "img/sizes/edge-1.svg"
+    },
+    {
+     "t": "The beds by the house",
+     "img": "img/sizes/edge-2.svg"
+    },
+    {
+     "t": "House beds plus borders",
+     "img": "img/sizes/edge-3.svg"
+    }
+   ]
   },
   "gutter": {
    "label": "Gutter length",
@@ -832,7 +944,21 @@
      50
     ]
    ],
-   "help": "Walls up to 3 ft high. Taller walls need engineering and a site visit."
+   "help": "Walls up to 3 ft high. Taller walls need engineering and a site visit.",
+   "look": [
+    {
+     "t": "A planter or step-up wall",
+     "img": "img/sizes/wall-1.svg"
+    },
+    {
+     "t": "Part of the back yard",
+     "img": "img/sizes/wall-2.svg"
+    },
+    {
+     "t": "Across the back yard",
+     "img": "img/sizes/wall-3.svg"
+    }
+   ]
   },
   "beds": {
    "label": "Number of 4 × 8 ft beds",
@@ -874,7 +1000,25 @@
      4000
     ]
    ],
-   "help": "Area to turf. A 20 × 25 ft yard is 500 sq ft."
+   "help": "Area to turf. A 20 × 25 ft yard is 500 sq ft.",
+   "look": [
+    {
+     "t": "A patch or side yard",
+     "img": "img/sizes/sod-1.svg"
+    },
+    {
+     "t": "The front yard",
+     "img": "img/sizes/sod-2.svg"
+    },
+    {
+     "t": "The back yard",
+     "img": "img/sizes/sod-3.svg"
+    },
+    {
+     "t": "Front and back",
+     "img": "img/sizes/sod-4.svg"
+    }
+   ]
   },
   "trees": {
    "label": "Number of trees",
@@ -1001,7 +1145,7 @@
     "gardencare",
     "cleanup"
    ],
-   "text": "Mowing, garden care visits, and a spring and fall cleanup, added in one tap. Same prices, one season agreement."
+   "text": "Mowing and garden care visits at the prices shown, plus a spring and fall cleanup priced at a site visit. One season agreement."
   },
   "assessFreeLocal": true,
   "assessFree": true,

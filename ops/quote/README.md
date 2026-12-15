@@ -20,7 +20,7 @@ sell projects Nanaimo to Qualicum Beach through site visits.
 - Instant prices only in V9P (Parksville, Nanoose Bay, Fairwinds): maintenance at list price (labour; fertilizing includes the product) + 5% GST, no
   travel/fuel/delivery/dump. One-time work: $149.99 job minimum (= estimator total for a Parksville job; parity.js).
 - Season plans first (mowing, garden care, irrigation plan): season agreement mid-March to end of October, billed per
-  visit, no minimum. Mowing weekly (first cut 1.5x once) or every 2 weeks at 1.5x every visit. Per-visit prices only (company policy: no season totals). "Full season package" adds mowing + garden care + spring and fall cleanup at the same prices.
+  visit, no minimum. Mowing weekly (first cut 1.5x once) or every 2 weeks at 1.5x every visit. Per-visit prices only (company policy: no season totals). "Full season package" adds mowing + garden care at the same prices, plus a spring and fall cleanup priced at a site visit.
 - Outside V9P: maintenance shows no price — "quick check first" (photos or a stop-by, no charge).
 - Projects and installs: never priced online. Site visit FREE in V9P, $45 credited elsewhere in V9K/V9R/V9S/V9T/V9V
   (Qualicum Beach to Nanaimo). Other postal codes: "outside our area" enquiry, lead still captured.
@@ -79,9 +79,22 @@ the others. No payment on the page: the $45 assessment outside V9P is paid at th
 The lead intake puts a to-do on the calendar on the day of the visit; the owner sets the exact arrival time.
 
 ## Three ways a service is quoted (Dec 6, 2026)
-- **Instant price (V9P only):** mowing, garden care, irrigation plan, startup/tune-up/winterize, aeration, fertilization, seasonal and leaf cleanup (with the light/normal/overgrown question).
+- **Instant price (V9P only):** mowing, garden care, irrigation plan, startup/tune-up/winterize, aeration, fertilization.
 - **Priced from photos** (`"photo": true`): hedge and shrub trimming, mulch, soil, decorative rock, gravel, paver cleaning and joint sand, small edging. Also every maintenance service outside V9P. The customer is asked to text 3–4 photos to (778) 909-1136 with their reference; the line files as `quickCheck`.
-- **Site visit** (`"book": true`, no `photo`): patio, walkway, retaining wall, new lawn, lawn renovation, new and raised beds. Free in V9P, $45 credited elsewhere.
+- **Site visit** (`"book": true`, no `photo`): seasonal cleanup and leaf & debris cleanup (Dec 15, 2026: yards vary too much to price a cleanup from a size
+  guess and a light/normal/heavy answer), patio, walkway, retaining wall, new lawn, lawn renovation, new and raised beds. Free while
+  `online.assessFree` is on, otherwise free in V9P and $45 credited elsewhere. A cleanup keeps its "once / spring and fall" choice; the
+  filed `siteVisit` line carries `times: 2` for spring and fall. Their rates are no longer in `quote/prices.json` (booked services publish none).
 - Not offered online (current clients or by phone only): gutter cleaning, pond cleanout, pressure washing, Christmas lights.
 - The page opens with six problem tiles (`online.needs`); "Browse all services" keeps the full menu.
 - Photos: only real job photos are marked `realPhoto` ("Our work"). Generated marketing banners are not used on the page.
+
+## Size picker (Dec 15, 2026)
+Sizes are chosen from picture cards instead of square-foot buttons: each card shows a top-down sketch of a property with the measured part
+highlighted, a plain-language line ("Typical house lot", "Front and back yard", "Dining for six") and the figure in small print
+("about 5,000 sq ft"). "Know the exact size? Enter it" opens the number box; a typed figure that matches no card clears the cards.
+- `sizes.<size>.look` in offerings.json: one `{ "t": plain-language line, "img": picture }` per preset, in preset order. A size without
+  `look` (zones, shrubs, beds, trees: easy to count) keeps the number buttons.
+- Pictures: `node ops/quote/size_art.js` draws `quote/img/sizes/<size>-<n>.svg` to scale (same lot and view along a row, so cards compare).
+  To use a real photo (for example a drone shot of one of our jobs), save it about 480 x 360 in quote/img/ and point that preset's `img` at it;
+  keep the whole row in the same style. Run `ops/quote/refresh.sh` afterwards so prices.json carries the change.

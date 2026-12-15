@@ -29,6 +29,7 @@ const num = (v, max = 1e6) => { const n = +v; return isFinite(n) && n >= 0 && n 
 const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['priced', 'quickCheck', 'siteVisit', 'outside'].includes(l.kind) ? l.kind : 'unknown', name: clean(l.name, 80), tier: clean(l.tier, 20), q: num(l.q), unit: clean(l.unit, 20), per: clean(l.per, 10) };
   if (o.kind === 'priced' || o.kind === 'quickCheck') { o.freq = ['1w', '2w'].includes(l.freq) ? l.freq : null; o.times = l.times === 2 ? 2 : 1; o.price = num(l.price, 100000); o.firstCutExtra = num(l.firstCutExtra, 100000); o.seasonVisits = num(l.seasonVisits, 60);
     o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
+  else if (l.times === 2) o.times = 2;   // a cleanup booked as a site visit: spring and fall
   return o; };
 
 // service names, units and billing period are taken from the price list by id: nothing the visitor typed can end up in a

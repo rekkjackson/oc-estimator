@@ -1,6 +1,7 @@
 /* Outside Concepts — website instant quote. Maintenance services are priced by the field estimator's own engine on
-   prices.json (built from estimating master v7): list price plus GST, nothing added. Projects and installs are shown
-   without a price and booked as a $45 on-site assessment, credited to the project. */
+   prices.json (built from estimating master v7): list price plus GST, nothing added. Cleanups, projects and installs are
+   shown without a price and booked as a site visit (free while online.assessFree is on). Sizes are picked from picture cards
+   (sizes.<size>.look in offerings.json), with the exact figure one tap away. */
 'use strict';
 // Optional fallback: a Web3Forms access key sends requests to the office inbox when /api/quote isn't available.
 const WEB3FORMS_KEY = '';
@@ -16,7 +17,7 @@ const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
-const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null };
+const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {} };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-1', KEEP_PC = 'ocq-postal-1';
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
@@ -83,6 +84,8 @@ const projOK = () => { const pc = pcNorm(S.pc); return !pc || (ON().projectFSA |
 // Switch it off in ops/quote/offerings.json to go back to: free in the local area, the assessFee credited elsewhere.
 const freeVisit = () => !!ON().assessFree || (mode() === 'local' && !!ON().assessFreeLocal);
 const freeHere = () => mode() === 'local' ? 'In your area the site visit is free.' : 'The site visit is free.';
+// one line on how site-visit services are priced, for the lists that mix them with priced services
+const visitWhy = () => !projOK() ? 'we let you know whether we can get to you' : freeVisit() ? (mode() === 'local' ? 'the visit is free in your area' : 'the visit is free') : `${fee()} assessment, credited to your work`;
 const visitShort = () => freeVisit() ? 'Free site visit' : fee() + ' assessment, credited';
 const visitLong = () => freeVisit() ? 'a free site visit' : `a ${fee()} assessment, credited to your project`;
 const springOn = () => ON().spring && new Date().toISOString().slice(0, 10) < ON().spring.until;
@@ -140,7 +143,7 @@ const sized = (u, w) => /^https:\/\/files\.copilotcrm\.com\//.test(u || '') ? u.
 const FROM = {};
 function fromPrice(o) {
   if (o.photo) return 'Priced from photos';
-  if (o.book) return 'Book a site visit';
+  if (o.book) return freeVisit() && projOK() ? 'Free site visit' : 'Book a site visit';
   if (FROM[o.id] == null) {
     const q = P.sizes[o.size].presets[0][1], t = o.tiers ? (o.tiers.F ? 'F' : Object.keys(o.tiers)[0]) : 'X';
     let v = OCQ.line(E, o, t, q, {}).sell;
@@ -156,7 +159,7 @@ const anyCheck = () => S.sel.some(s => off(s.id).photo || (mode() === 'far' && !
 const anyBook = () => S.sel.some(s => isBook(off(s.id)));
 
 const listOf = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
-const FOCUS_KEYS = ['need', 'save', 'tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg'];
+const FOCUS_KEYS = ['need', 'save', 'tog', 'rm', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg', 'exact'];
 function focusSel() {
   const a = document.activeElement; if (!a || !a.dataset || !$('#app').contains(a)) return a && a.id ? '#' + a.id : null;
   const k = FOCUS_KEYS.filter(x => a.dataset[x] != null).map(x => `[data-${x}="${CSS.escape(a.dataset[x])}"]`).join('');
@@ -190,7 +193,7 @@ function renderInner() {
   if (S.view === 'linked' && !S.sel.length) S.view = null;
   if (S.view == null || (S.view && S.view !== 'all' && S.view !== 'linked' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
   h += `<h2><span class="n">2</span> ${S.view === 'linked' ? (S.sel.length > 1 ? 'Your services' : 'Your service') : 'What do you need help with?'}</h2>`;
-  if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we price maintenance from a few photos of your yard (or we stop by, no charge). Projects and installs are booked as a ${ON().assessFree && projOK() ? 'free ' : ''}site visit as usual.</div>`;
+  if (m === 'far') h += `<div class="note">Outside ${esc(LOCAL_NAME())} we price maintenance from a few photos of your yard (or we stop by, no charge). Cleanups, projects and installs are priced at a ${ON().assessFree && projOK() ? 'free ' : ''}site visit.</div>`;
   if (S.view === '') {
     h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span><span class="go" aria-hidden="true">›</span></button>`).join('') + `</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
@@ -200,7 +203,7 @@ function renderInner() {
   const need = S.view && S.view !== 'all' && S.view !== 'linked' && NEEDS.find(n => n.id === S.view);
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
-    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h3>${esc(need.title)}</h3>${need.pkg ? `<p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}${ids.some(id => isBook(off(id))) ? `<p>Projects are priced on site: ${mode() === 'local' ? 'the site visit is free in your area' : `${fee()} site assessment, credited to your project`}. Smaller touch-ups are priced from photos.</p>` : ''}</div>`;
+    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h3>${esc(need.title)}</h3>${need.pkg ? `<p>${esc(SEASON().label[0].toUpperCase() + SEASON().label.slice(1))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}${ids.some(id => isBook(off(id))) ? `<p>${ids.every(id => isBook(off(id))) ? 'These are' : 'Some of these are'} priced at a site visit, because every yard is different: ${visitWhy()}.${ids.some(id => off(id).photo) ? ' Smaller touch-ups are priced from photos.' : ''}</p>` : ''}</div>`;
     h += `<div class="tiles">` + ids.map(id => tile(off(id))).join('') + `</div>`;
     if (need.pkg && pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
     h += `<p class="browse"><button class="lnk" data-need="all">See all services ›</button></p>`;
@@ -272,7 +275,7 @@ function renderInner() {
   else if (T.book.every(l => l.outside)) { main = 'Enquiry'; sub = 'outside our project area'; }
   else if (freeVisit()) { main = 'Free'; sub = 'site visit'; }
   else { main = fee(); sub = 'site assessment, credited to your project'; }
-  if (T.book.length && (T.once.total || T.visit.total || T.check.length)) sub += ' · projects priced on site';
+  if (T.book.length && (T.once.total || T.visit.total || T.check.length)) sub += ' · site visit for the rest';
   if (m === 'unknown' && (T.once.total || T.visit.total)) sub += ' · ' + LOCAL_NAME() + ' price';
   bar.innerHTML = `<div class="in"><div class="t"><b>${main}</b><small>${sub}</small></div><a class="btn" href="#book">${onlyBook() ? 'Book' : 'Book it'}</a></div>`;
   bind();
@@ -280,15 +283,23 @@ function renderInner() {
 function areaLine(ar, raw) {
   if (!raw) return `Instant prices for ${esc(LOCAL_NAME())}. Further away, we price from a few photos.`;
   if (!ar) return raw.replace(/\s/g, '').length >= 6 ? 'That postal code doesn’t look right (example: V9P 1A1).' : '';
-  if (LOCAL().includes(raw.toUpperCase().replace(/\s/g, '').slice(0, 3))) return `✓ ${esc(ar.name)}: our crews are in your area every week. Instant prices below, and project site visits are free.`;
-  return ar.served ? `✓ ${esc(ar.name)}: we work in your area. We price maintenance from a few photos of your yard${ON().assessFree ? ', and project site visits are free' : ''}.` : `${ar.name ? esc(ar.name) + ': w' : 'W'}e'll confirm we can get to you and take a quick look before pricing.`;
+  if (LOCAL().includes(raw.toUpperCase().replace(/\s/g, '').slice(0, 3))) return `✓ ${esc(ar.name)}: our crews are in your area every week. Instant prices below, and site visits are free.`;
+  return ar.served ? `✓ ${esc(ar.name)}: we work in your area. We price maintenance from a few photos of your yard${ON().assessFree ? ', and site visits are free' : ''}.` : `${ar.name ? esc(ar.name) + ': w' : 'W'}e'll confirm we can get to you and take a quick look before pricing.`;
 }
+// size: picture cards (what the property looks like, in plain words; the figure in small print), the exact figure one tap away
 function sizeBlock(o, s, optional) {
-  const Z = P.sizes[o.size];
-  return `<span class="l">${esc(Z.label)}${optional ? ' <span class="muted small">(rough is fine, helps us plan)</span>' : ''}</span>
-      <div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}
-        <span class="num"><input inputmode="numeric" data-q="${o.id}" value="${s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span></div>
-      ${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
+  const Z = P.sizes[o.size], look = Array.isArray(Z.look) && Z.look.length === Z.presets.length ? Z.look : null;
+  const head = `<span class="l">${esc(Z.label)}${optional ? ' <span class="muted small">(rough is fine, helps us plan)</span>' : ''}</span>`;
+  const numIn = `<span class="num"><input id="q-${o.id}" inputmode="numeric" data-q="${o.id}" value="${s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span>`;
+  if (!look) return head + `<div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">${esc(n)}<br><small>${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}
+        ${numIn}</div>${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
+  const exact = S.exact[o.id] || s.preset < 0;
+  return head + `<p class="help pick">Tap the picture closest to your property.</p>
+      <div class="szs n${look.length}" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${s.preset === i}">
+        <img src="${esc(look[i].img)}" alt="" width="200" height="150" loading="lazy" decoding="async"><span class="ck" aria-hidden="true">✓</span>
+        <b>${esc(n)}</b><span>${esc(look[i].t)}</span><small>about ${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}</div>
+      ${exact ? `<div class="exact"><label class="small" for="q-${o.id}">${s.preset < 0 ? 'Your size' : 'Or enter the exact size'}</label>${numIn}${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}</div>`
+        : `<button type="button" class="lnk sm" data-exact="${o.id}">Know the exact size? Enter it</button>`}`;
 }
 function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async">` : ''; }
 function included(o, s) { const t = (o.tierScope || {})[s.tier] || o.scope; return t ? `<details><summary>What's included</summary><p>${esc(t)}</p></details>` : ''; }
@@ -328,9 +339,11 @@ function bookCard(l) {
   const o = l.o, s = l.s;
   return `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><b>${esc(o.name)}</b><div class="price bkp">${l.outside ? 'Outside our area<small>we\'ll let you know</small>' : `Priced on site<small>${visitShort()}</small>`}</div><button class="x" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">×</button></div>
       <div class="lead">${esc(o.lead)}${o.note ? ' ' + esc(o.note) : ''}</div>
-      ${l.outside ? `<div class="note">We build projects from ${esc(ON().projectName || 'Nanaimo to Qualicum Beach')}. Send your details anyway and we'll tell you honestly whether we can help or who we'd recommend.</div>` : ''}
+      ${o.includes ? `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>` : ''}
+      ${l.outside ? `<div class="note">We do site visits from ${esc(ON().projectName || 'Nanaimo to Qualicum Beach')}. Send your details anyway and we'll tell you honestly whether we can help or who we'd recommend.</div>` : ''}
       ${o.tiers ? `<span class="l">Which level interests you?</span><div class="tiers" role="group" aria-label="Level">${Object.keys(o.tiers).map(t => `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span></button>`).join('')}</div>` : ''}
       ${sizeBlock(o, s, true)}
+      ${o.twice ? `<div class="q"><span class="l">How many cleanups?</span><div class="opts" role="group" aria-label="How many cleanups"><button data-times="${o.id}" data-v="1" aria-pressed="${(s.times || 1) === 1}">Once</button><button data-times="${o.id}" data-v="2" aria-pressed="${s.times === 2}">Spring and fall (2 visits)</button></div></div>` : ''}
       ${included(o, s)}
     </div>`;
 }
@@ -357,12 +370,13 @@ function summary(T) {
     T.check.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(unitOf(P.sizes[l.o.size], l.q))}${l.per === 'visit' ? ' · regular visits' : ''}</span>`, 'From photos'); });
   }
   if (T.book.length) {
-    h += row('<b>Projects</b> <span class="muted small">(priced on site)</span>', '');
-    T.book.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(unitOf(P.sizes[l.o.size], l.q))}</span>`, l.outside ? 'Outside our area' : 'On site'); });
+    h += row('<b>Priced at a site visit</b>', '');
+    T.book.forEach(l => { h += row(`${esc(l.name)}${l.tierName ? ' — ' + l.tierName : ''}<br><span class="muted small">about ${num(l.q)} ${esc(unitOf(P.sizes[l.o.size], l.q))}${l.o.twice && l.s.times === 2 ? ' · spring and fall' : ''}</span>`, l.outside ? 'Outside our area' : 'On site'); });
     if (T.book.some(l => !l.outside)) h += row('Site visit', freeVisit() ? 'Free' : fee() + '<br><span class="muted small">credited to your project</span>', 't');
   }
   h += '</table>';
-  if (T.book.some(l => !l.outside)) h += `<div class="note"><b>How projects work:</b> we visit, measure and talk through options with you, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}${ON().planFee ? ` Most projects are priced from the visit at no charge. A larger project that needs a full design gets a price range at the visit first; if you then want a detailed plan and proposal, that is ${money0(ON().planFee)}, credited in full when you go ahead.` : ''}</div>`;
+  const proj = T.book.some(l => !l.outside && (P.groupsBook || []).includes(l.o.group));
+  if (T.book.some(l => !l.outside)) h += `<div class="note"><b>How site visits work:</b> we come by, ${proj ? 'measure and talk through options with you' : 'look at the work with you'}, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}${ON().planFee && proj ? ` Most projects are priced from the visit at no charge. A larger project that needs a full design gets a price range at the visit first; if you then want a detailed plan and proposal, that is ${money0(ON().planFee)}, credited in full when you go ahead.` : ''}</div>`;
   if (T.check.length) h += `<div class="note"><b>Priced from photos:</b> ${esc(PHOTOS().text)} Include your reference number. Prefer we come by? Just say so, no charge.</div>`;
   if ((T.visit.lines.length || T.once.lines.length) && mode() === 'unknown') h += `<div class="note">These are ${esc(LOCAL_NAME())} prices. Add your postal code at the top to confirm yours.</div>`;
   if (T.visit.lines.length || T.once.lines.length) h += `<p class="help">Prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. They're based on what you've told us; we confirm the scope at your property, and if anything's different you get the new price before we start. Quote valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
@@ -371,7 +385,7 @@ function summary(T) {
 
 function chosen(L) {
   return L.map(l => '- ' + l.name + (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) + ' = '
-    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
+    + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') + (l.o.twice && l.s.times === 2 ? ' (spring + fall, 2 visits)' : '') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
     + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : ''));
 }
 function quoteText(L, T, c) {
@@ -395,6 +409,7 @@ function quoteText(L, T, c) {
 // per-visit price and budgeted hours per Homeworks item, as the engine computed them
 function sysLines(L) {
   return L.map(l => { const o = l.o, z = { id: o.id, kind: l.book ? (l.outside ? 'outside' : 'siteVisit') : l.check ? 'quickCheck' : 'priced', name: o.name, tier: l.tierName || '', q: l.q, unit: P.sizes[o.size].unit, per: o.per || 'once', t: l.tier };
+    if (l.book && o.twice) z.times = l.s.times === 2 ? 2 : 1;
     if (!l.book) { z.first = !!(l.first && l.firstSell); z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
     return z; });
 }
@@ -537,7 +552,7 @@ function renderSent(T) {
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
   if (S.sent.how === 'form' && T.check.length) $('#app').innerHTML += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
   $('#app').innerHTML += `<div class="card" style="margin-top:14px">${summary(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.back = false; S.visit = null; S.slots = null; stepSent = ''; stepN = 0; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; S.ref = newRef(); S.partials = 0; S.partialKey = ''; render(); scrollTo(0, 0); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
@@ -553,6 +568,7 @@ function bind() {
     if (all) S.sel = S.sel.filter(s => !pk.ids.includes(s.id)); else pk.ids.forEach(id => add(id, false, id === 'cleanup' ? 2 : 0)); render(); });
   document.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.first).first = b.dataset.v === '1'; render(); });
   document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; render(); });
+  document.querySelectorAll('[data-exact]').forEach(b => b.onclick = () => { const id = b.dataset.exact; S.exact[id] = true; render(); const q = document.getElementById('q-' + id); if (q) { q.focus(); q.select(); } });
   document.querySelectorAll('[data-tier]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.tier).tier = b.dataset.t; render(); });
   document.querySelectorAll('[data-q]').forEach(inp => inp.onchange = () => {
     const s = S.sel.find(x => x.id === inp.dataset.q), o = off(s.id);
