@@ -359,8 +359,8 @@ function sizeBlock(o, s, a) {
 }
 // small line icons for the two extra size choices
 const ICON = {
-  tape: '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><circle cx="14" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="14" cy="16" r="4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M14 27h22v-6h-3M26 27v-3M30 27v-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  ruler: '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><rect x="4" y="11" width="32" height="10" rx="2" transform="rotate(-35 20 16)" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12.5 22.5l-2-3M17 19.3l-1.3-2M21.5 16.2l-2-3M26 13l-1.3-2M30.4 9.9l-2-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'
+  tape: '<svg viewBox="0 0 36 36" class="ico" aria-hidden="true" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M5 27h16a3 3 0 0 0 3-3v-7a10 10 0 1 0-20 0v8q0 2 1 2Z" fill="#e5f2df"/><circle cx="14" cy="17" r="5.6" fill="#fff"/><path d="M14 14v3l2 1M24 22h8v5H20M28 22v2M32 20v9"/></svg>',
+  ruler: '<svg viewBox="0 0 36 36" class="ico" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-43 18 18)"><rect x="3" y="12" width="30" height="12" rx="2" fill="#e5f2df"/><path d="M8 12v6m5-6v3m5-3v6m5-6v3m5-3v6"/></g></svg>'
 };
 function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async">` : ''; }
 function included(o, s) { const t = (o.tierScope || {})[s.tier] || o.scope; return t ? `<details><summary>What's included</summary><p>${esc(t)}</p></details>` : ''; }

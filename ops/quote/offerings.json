@@ -719,19 +719,19 @@
    "look": [
     {
      "t": "Front yard only",
-     "img": "img/sizes/yard-1.png"
+     "img": "img/sizes/cleanup-small.webp"
     },
     {
      "t": "Front and back yards",
-     "img": "img/sizes/yard-2.png"
+     "img": "img/sizes/cleanup-medium.webp"
     },
     {
      "t": "Front, back & sides",
-     "img": "img/sizes/yard-3.png"
+     "img": "img/sizes/cleanup-large.webp"
     },
     {
      "t": "Large lot or acreage",
-     "img": "img/sizes/yard-4.png"
+     "img": "img/sizes/cleanup-estate.webp"
     }
    ]
   },

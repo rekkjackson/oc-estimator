@@ -238,3 +238,9 @@ html{scroll-padding-bottom:120px}
 .sz span.szd{padding:3px 12px 0;font-size:14.5px}
 @media(max-width:560px){.sz span.szt{padding:8px 10px 0}.sz span.szd{padding:2px 10px 0;font-size:13.5px}}
 @media(hover:none){.sz2:hover,.sz:hover{border-color:#d6ddd4}.sz[aria-pressed=true]:hover,.sz2[aria-pressed=true]:hover{border-color:var(--fir2)}}
+/* cleanup artwork (OC-Cleanup-Cards): whole picture shown, soft shadow */
+.szs.rnd .sz .szimg{display:grid;place-items:center;padding:6px 2px 5px}
+.szs.rnd .sz .szimg img{width:97%;max-width:245px;aspect-ratio:10/9;object-fit:contain;padding:0;filter:drop-shadow(0 5px 4px rgba(34,44,22,.14))}
+.sz2 .ico{width:36px;height:36px}
+/* the exact-measurement box sits in a light panel under the two option cards */
+.szx + .exact{margin-top:12px;background:#f5f8f3;padding:14px 16px;border-radius:12px}
