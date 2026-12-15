@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.11b';
+const APP_VERSION = '2026.12.15';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -521,7 +521,7 @@ function vJobs() {
   <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
     const t = TOT(j);
     return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
-      <div class="p money">${money0(t.total)}</div><button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
+      <div class="p money">${money0(t.total)}</div>${j.prop.street ? `<a class="btn s o" href="${esc(mapsUrl(j.prop))}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
   <div class="card"><h2>Backup</h2><div class="mut">Estimates live on this tablet only. Save a backup now and then (Drive, email or a computer). Restoring adds any estimates that aren't on the tablet already and keeps the ones that are.</div>
     <div class="bar"><button class="o" data-act="backup">Save backup</button><span class="btn o file">Restore backup<input type="file" accept="application/json,.json" id="restoreIn"></span></div>
@@ -553,9 +553,30 @@ function suggHtml(sg, areaOpts) {
   ${sg.map(x => `<div class="it"><div class="n"><b>${esc(targetName(x.key))}</b><div class="mut">${esc(x.why)}</div></div>${inJob(x.key) ? '<span class="tag">added</span>' : ''}<button class="s" data-act="addSug" data-k="${esc(x.key)}">Add</button></div>`).join('')}`;
 }
 
+// on site: directions, call or text, and quick notes (Dec 2026: there was no way to get directions, and the notes were at the bottom of each area)
+const NOTE_CHIPS = ['Gate or side access', 'Dog in the yard', 'Park on the street', 'Heavy leaves', 'Lots of weeds', 'Overgrown shrubs', 'Moss in the lawn', 'Steep or slippery', 'Big debris pile', 'Hose tap nearby'];
+const VISIT_CHIPS = ['Call before arriving', 'Wants it done soon', 'Wants spring and fall', 'Watching the budget', 'Send photos after', 'Gate code or lock box'];
+const addrLine = p => [p.street, p.city, p.zip].filter(Boolean).join(', ');
+const mapsUrl = p => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(addrLine(p) + ', BC, Canada');
+const phoneDigits = c => String(c.phone || c.cell || '').replace(/[^\d+]/g, '');
+function noteChips(scope) {
+  const list = scope === 'job' ? VISIT_CHIPS : NOTE_CHIPS, cur = String((scope === 'job' ? job.notes : (area() || {}).notes) || '').split('\n').map(x => x.trim());
+  return `<div class="chips">${list.map(t => { const on = cur.includes(t); return `<button class="chip ${on ? 'on' : ''}" data-act="noteChip" data-s="${scope}" data-t="${esc(t)}" aria-pressed="${on}">${on ? '✓' : '+'} ${esc(t)}</button>`; }).join('')}</div>`;
+}
+function visitCard() {
+  const c = job.client, p = job.prop, ph = phoneDigits(c);
+  return `<div class="card visit"><h2>${esc(c.name || 'New client')}</h2>
+    <div class="mut">${p.street ? esc(addrLine(p)) : 'No address yet'}${ph ? ' · ' + esc(c.phone || c.cell) : ''}</div>
+    <div class="bar">${p.street ? `<a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Directions</a>` : '<button class="o" data-act="go" data-v="client">Add the address</button>'}${ph ? `<a class="btn o" href="tel:${esc(ph)}">Call</a><a class="btn o" href="sms:${esc(ph)}">Text</a>` : ''}</div>
+    <label style="margin-top:6px">Visit notes <span class="mut sm">(just for us)</span><textarea data-bind="notes" rows="3" placeholder="Anything about the visit or the client. Tap the microphone on the keyboard to talk instead of typing.">${esc(job.notes || '')}</textarea></label>
+    ${noteChips('job')}
+    <div class="bar"><span class="btn o file">Take photos<input type="file" accept="image/*" capture="environment" multiple id="photoInSite"></span></div>
+    <div class="mut sm">Photos taken here go in "Whole property". Open an area to file them there instead.</div></div>`;
+}
 function vSite() {
   const t = TOT(job);
   return `<h1>Site walk</h1>
+  ${visitCard()}
   <div class="card"><h2>Areas</h2>
   ${job.areas.length ? t.areas.map(({ a, total }) => `<div class="it"><div class="n"><b>${esc(a.name)}</b><div class="mut">${a.items.length} items · ${a.photos.length} photos${factorTags(a.f)}</div></div><div class="p money">${money(total)}</div><button class="s" data-act="openArea" data-id="${a.id}">Open</button></div>`).join('') : '<div class="mut">No areas yet. Add the first area you walk.</div>'}
   <h3>Add area</h3><div class="chips">${AREA_PRESETS.map(n => `<button class="chip" data-act="addArea" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>
@@ -590,6 +611,13 @@ function vArea() {
   const seg = (k, vals) => `<div class="seg">${Object.keys(M.factors[k]).map(v => `<button class="${a.f[k] === v ? 'on' : ''}" data-act="factor" data-k="${k}" data-v="${v}">${esc(v)}${M.factors[k][v] !== 1 ? ` ×${M.factors[k][v]}` : ''}</button>`).join('')}</div>`;
   return `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="site">← All areas</button></div>
   <h1>${esc(a.name)}</h1>
+  <div class="card"><h2>Photos and notes</h2>
+    <div class="photos" id="ph">${a.photos.map(id => `<div><img data-photo="${esc(id)}" alt="Site photo" data-act="markup" data-id="${esc(id)}" style="cursor:pointer"><button class="d" data-act="delPhoto" data-id="${esc(id)}" aria-label="Remove photo">×</button>${(a.hidePhotos || []).includes(id) ? '<span class="tag w" style="position:absolute;left:4px;bottom:4px">hidden</span>' : ''}</div>`).join('')}</div>
+    ${a.photos.length ? '<div class="mut sm">Tap a photo to mark it up or hide it from the client view.</div>' : ''}
+    <div class="bar"><span class="btn file">Take or add photos<input type="file" accept="image/*" capture="environment" multiple id="photoIn"></span></div>
+    <label style="margin-top:12px">Notes <span class="mut sm">(just for us, never shown to the client)</span><textarea data-bind-area="notes" rows="3" placeholder="What you see here. Tap the microphone on the keyboard to talk instead of typing.">${esc(a.notes || '')}</textarea></label>
+    ${noteChips('area')}
+    <div class="mut sm">Photos are saved on this tablet and in the job file.</div></div>
   <div class="card"><h2>Work in this area</h2>
     ${a.items.length ? a.items.map(it => {
       const ts = E.itemTiers(it), ch = E.chosenTier(it);
@@ -600,13 +628,7 @@ function vArea() {
     ${(() => { const ad = []; a.items.forEach(it => addonsFor(a, it).forEach(x => { if (!ad.some(y => y.k === x.k)) ad.push(x); })); return ad.length ? `<h3>Often added</h3><div class="chips">${ad.slice(0, 8).map(x => `<button class="chip" data-act="cvAdd" data-a="${a.id}" data-k="${esc(x.k)}">+ ${esc(x.name)}${x.price ? ' · ' + money0(x.price) : ''}</button>`).join('')}</div>` : ''; })()}</div>
   <div class="card"><h2>Site conditions</h2><div class="mut sm" style="margin-bottom:8px">These scale labour on the tasks they affect.</div>
     <label>Condition</label>${seg('condition')}<label style="margin-top:10px">Ground</label>${seg('ground')}<label style="margin-top:10px">Slope</label>${seg('slope')}<label style="margin-top:10px">Wetness</label>${seg('wetness')}<label style="margin-top:10px">Machine access</label>${seg('access')}</div>
-  <div class="card"><h2>Photos</h2>
-    <div class="photos" id="ph">${a.photos.map(id => `<div><img data-photo="${esc(id)}" alt="Site photo" data-act="markup" data-id="${esc(id)}" style="cursor:pointer"><button class="d" data-act="delPhoto" data-id="${esc(id)}" aria-label="Remove photo">×</button>${(a.hidePhotos || []).includes(id) ? '<span class="tag w" style="position:absolute;left:4px;bottom:4px">hidden</span>' : ''}</div>`).join('')}</div>
-    <div class="mut sm">Tap a photo to mark it up or hide it from the client view.</div>
-    <div class="bar"><span class="btn file">Take or add photos<input type="file" accept="image/*" capture="environment" multiple id="photoIn"></span></div>
-    <div class="mut sm">Saved on this tablet and in the job file. Add them to the property in the Homeworks app.</div></div>
-  <div class="card"><label>What we noticed <span class="mut sm">(shown to the client under "Your property")</span><textarea data-bind-area="seen" placeholder="e.g. Water pools by the back steps after rain; the cedar hedge is shading the lawn.">${esc(a.seen || '')}</textarea></label>
-    <label style="margin-top:10px">Area notes (internal, never shown to the client)<textarea data-bind-area="notes">${esc(a.notes || '')}</textarea></label>
+  <div class="card"><h2>For the client</h2><label>What we noticed <span class="mut sm">(the client sees this under "Your property")</span><textarea data-bind-area="seen" placeholder="e.g. Water pools by the back steps after rain; the cedar hedge is shading the lawn.">${esc(a.seen || '')}</textarea></label>
     <div class="bar"><button class="s o" data-act="renameArea">Rename</button><button class="s d" data-act="delArea">Delete area</button></div></div>`;
 }
 
@@ -2165,6 +2187,9 @@ document.addEventListener('click', async e => {
     case 'renSave': { const n = ($('#renIn').value || '').trim(); if (n) { A.name = n; save(); } $('#sheet').hidden = true; render(); break; }
     case 'delArea': if (A.items.length && !window.confirm(`Delete ${A.name} and its ${A.items.length} items?`)) return; for (const id of A.photos) await DB.del('photos', id).catch(() => { }); job.areas = job.areas.filter(x => x !== A); save(); view = 'site'; render(); break;
     case 'factor': A.f[d.k] = d.v; save(); rerenderKeepScroll(); break;
+    case 'noteChip': { const tg = d.s === 'job' ? job : A; if (!tg) break; const lines = String(tg.notes || '').split('\n'), i = lines.findIndex(x => x.trim() === d.t);
+      if (i >= 0) lines.splice(i, 1); else { while (lines.length && lines[lines.length - 1].trim() === '') lines.pop(); lines.push(d.t); }
+      tg.notes = lines.join('\n'); save(); rerenderKeepScroll(); break; }
     case 'delPhoto': A.photos = A.photos.filter(x => x !== d.id); await DB.del('photos', d.id).catch(() => { }); save(); rerenderKeepScroll(); break;
     case 'addWork': sheet = { type: 'add', q: '' }; renderSheet(); setTimeout(() => $('#addSearch') && $('#addSearch').focus(), 50); break;
     case 'addPlanting': { const ni = addItem(A, 'planting'); itemId = ni.id; view = 'item'; tierTab = 'S'; render(); break; }
@@ -2378,6 +2403,11 @@ document.addEventListener('change', async e => {
       toast(`Loaded ${j.list.length} customers`);
     } catch (err) { toast('That file is not the customer list from the Send page'); }
     rerenderKeepScroll(); return;
+  }
+  if (t.id === 'photoInSite' && t.files && t.files.length) {
+    const W = ensureArea('Whole property'); let n = 0;
+    for (const f of t.files) { try { const dataUrl = await resizeImage(f); const id = uid(); await DB.put('photos', { id, dataUrl, job: job.id, area: W.id }); W.photos.push(id); photoCache[id] = dataUrl; n++; } catch (err) { } }
+    save(); toast(`${n} photo${n === 1 ? '' : 's'} added to Whole property`); rerenderKeepScroll(); return;
   }
   if (t.id === 'photoIn' && t.files && t.files.length) {
     let n = 0;

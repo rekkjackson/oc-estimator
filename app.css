@@ -55,7 +55,7 @@ button:active,.btn:active{transform:translateY(1px)}
 button:hover{background:var(--fir)}
 button.o,.btn.o{background:#fff;color:var(--fir2)}button.o:hover,.btn.o:hover{background:var(--S-l)}
 button.d{background:#fff;color:var(--bad);border-color:#e1b4ae}button.d:hover{background:#fbecea}
-button.s{min-height:40px;padding:7px 13px;font-size:15px}button.w{width:100%}
+button.s,.btn.s{min-height:40px;padding:7px 13px;font-size:15px}button.w{width:100%}
 button:disabled{opacity:.4;cursor:default}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
