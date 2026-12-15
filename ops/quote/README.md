@@ -138,6 +138,15 @@ All in offerings.json (copy the same change into quote/prices.json until the nex
 - The yard questions (slope, access, condition, ground) have small drawings in app.js (`FPIC`); the visit picker is a calendar
   of the visit days; the done screen lists what happens next.
 
+## Job photos (Dec 15, 2026)
+
+The service, problem-card and banner photos are in `quote/img/work/`. Each one was picked from the full-size originals on outsideconcepts.ca, then checked for tilt, cropped to 4:3 around the work and lightly toned (contrast with colour kept, a little colour and sharpening). They are WebP files, 800 px wide or less.
+
+- `imgPos` on each service and problem card is the photo's focus point. The 2:1 banner and the tall problem card use it, so heads and the work stay in frame.
+- Before-and-afters in `quote/img/ba/` are 720x540 pairs cut from our own side-by-side photos, without logos or captions.
+- "Our work" goes only on genuine job photos. The aeration close-up (lawn renovation) and the raised beds have no badge.
+- The older JPEGs in `quote/img/` are still used by the lookbook, so they stay.
+
 ## Automatic text from the Quo number (Phase 2, Dec 15, 2026)
 Right after a request is filed, the filer sends the customer one text from the office line, (778) 909-1136, through the Quo API.
 Customers reply in that Quo thread, photos included, so photos land where the office already works; there is no upload in the

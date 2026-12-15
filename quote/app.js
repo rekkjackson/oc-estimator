@@ -303,7 +303,7 @@ function screenNeed(h) {
   if (S.view === '') {
     // the opening question (the banner shows it on the first visit; the heading stays for screen readers and returning visitors)
     h += `<h2 class="needq">What’s your Outside Concept?</h2><p class="needlead">Tap what you’d love for your yard.</p>`;
-    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
+    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async" style="object-position:${esc(n.imgPos || 'center')}">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
     if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>` + proof();
   }
@@ -425,7 +425,7 @@ const asksTier = o => { const l = lines().find(x => x.id === o.id), a = l && ask
 function baFor(id, need) { return (ON().ba || []).filter(b => need ? (b.needs || []).includes(need) : b.ids.includes(id)).sort((a, b) => need ? 0 : a.ids.indexOf(id) - b.ids.indexOf(id)); }
 function baBlock(list, max, title) {
   list = list.slice(0, max); if (!list.length) return '';
-  const im = (b, w) => `<span><img src="img/ba/${esc(b.id)}-${w}.webp" alt="${w === 'before' ? 'Before' : 'After'}: ${esc(b.t.toLowerCase())}" width="600" height="400" loading="lazy" decoding="async"><i class="${w}">${w === 'before' ? 'Before' : 'After'}</i></span>`;
+  const im = (b, w) => `<span><img src="img/ba/${esc(b.id)}-${w}.webp" alt="${w === 'before' ? 'Before' : 'After'}: ${esc(b.t.toLowerCase())}" width="720" height="540" loading="lazy" decoding="async"><i class="${w}">${w === 'before' ? 'Before' : 'After'}</i></span>`;
   return `<div class="ba"><span class="l">${esc(title || 'Our work')}</span>${list.map(b => `<figure><div class="bai">${im(b, 'before')}${im(b, 'after')}</div><figcaption>${esc(b.t)}</figcaption></figure>`).join('')}</div>`;
 }
 // the season at a glance: one bar per service, March to November
@@ -480,7 +480,7 @@ const FPIC = (() => {
     'ground:rock': `<path d="M4 12h56v24H4z" fill="#f3ece0"/><path d="M4 12h56" stroke-width="3" stroke="#8fbf7f"/><ellipse cx="16" cy="24" rx="6" ry="4" fill="#fff"/><ellipse cx="34" cy="29" rx="7" ry="4.5" fill="#fff"/><ellipse cx="49" cy="20" rx="5" ry="3.5" fill="#fff"/>`
   };
 })();
-function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async">` : ''; }
+function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; const pos = ban === o.img && o.imgPos ? ` style="object-position:${esc(o.imgPos)}"` : ''; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async"${pos}>` : ''; }
 // one line's price as the customer sees it: [big figure, small print]
 function shown(l) {
   const o = l.o;

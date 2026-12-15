@@ -15,8 +15,8 @@
    "lead": "Mow, trim, edge and blow, every week or every two weeks through the growing season.",
    "scope": "Mowing, trimming, lawn edging and blowing off hard surfaces, weekly or every two weeks, from mid-March to the end of October on a season agreement, billed per visit. Weekly: the first cut of the season (or a lawn that has gone more than two weeks) is a recovery cut charged once at 1.5 times a regular visit. Every two weeks: each visit is 1.3 times the weekly price, because the grass is longer every time. Treatments, renovation and heavy debris are separate services.",
    "note": "Priced per visit. Every two weeks costs 1.3× a weekly visit because the grass is longer. Weekly service: the first cut of the season is a one-time recovery cut.",
-   "img": "img/mowing.jpg",
-   "imgPos": "center",
+   "img": "img/work/mow.webp",
+   "imgPos": "45% 8%",
    "firstCut": 1.5,
    "biweekly": 1.3,
    "realPhoto": true,
@@ -50,8 +50,8 @@
    },
    "lead": "Regular weeding and bed care on a schedule we agree with you.",
    "scope": "",
-   "img": "img/front-beds.jpg",
-   "imgPos": "center 60%",
+   "img": "img/work/gardencare.webp",
+   "imgPos": "35% 50%",
    "note": "Priced per visit on a season agreement, mid-March to the end of October. We look at your beds and agree the visits and level with you at a free site visit. If the beds are overgrown now, we start with a Seasonal cleanup.",
    "realPhoto": true,
    "range": true,
@@ -98,8 +98,8 @@
    },
    "lead": "Startup, winterization and optional summer visits in one yearly plan.",
    "scope": "",
-   "img": "img/irrigation-repair.jpg",
-   "imgPos": "center",
+   "img": "img/work/valves.webp",
+   "imgPos": "50% 50%",
    "note": "Priced per year: startup in spring, winterization in fall.",
    "realPhoto": true,
    "incl": {
@@ -135,8 +135,8 @@
    ],
    "lead": "Pull cores from compacted turf so air, water and feed reach the roots.",
    "scope": "Core aeration of the lawn, with sprinkler heads and shallow hazards marked first. We tidy the worked area. Dethatching, seed and topdressing are separate services.",
-   "img": "img/aeration-plug.jpg",
-   "imgPos": "center",
+   "img": "img/work/aerate.webp",
+   "imgPos": "50% 60%",
    "note": "Best in spring or early fall.",
    "incl": [
     "flag|Sprinkler heads marked first",
@@ -157,8 +157,8 @@
    "lead": "Feed an established lawn with the right product for the season.",
    "scope": "Application of the selected fertilizer to the measured lawn area, matched to its condition and the season. The product and application rate are recorded. Lawn renovation, irrigation repairs and other treatments are separate services.",
    "note": "Priced per application, fertilizer included.",
-   "img": "img/ocean-lawn.jpg",
-   "imgPos": "center",
+   "img": "img/work/fert.webp",
+   "imgPos": "50% 50%",
    "realPhoto": true,
    "incl": [
     "feed|Fertilizer matched to your lawn and the season",
@@ -189,8 +189,8 @@
    },
    "lead": "A one-time spring or fall reset of beds, edges and hard surfaces.",
    "scope": "",
-   "img": "img/courtyard-cleanup.jpg",
-   "imgPos": "center 55%",
+   "img": "img/work/blowing.webp",
+   "imgPos": "60% 45%",
    "note": "Every yard is different, so we price cleanups at a quick site visit instead of guessing. Most season-plan customers book spring and fall.",
    "twice": true,
    "realPhoto": true,
@@ -233,8 +233,8 @@
    ],
    "lead": "A one-time visit to clear fallen leaves and light debris.",
    "scope": "A focused collection pass for accessible seasonal leaves and light debris in one agreed area, finished with blowing.",
-   "img": "img/leaf-cleanup.jpg",
-   "imgPos": "center 60%",
+   "img": "img/work/leaves.webp",
+   "imgPos": "50% 50%",
    "note": "Priced at a quick site visit, so the price fits your yard. One visit, finished with blowing.",
    "includes": "Hauling away the green waste is included.",
    "realPhoto": true,
@@ -259,8 +259,8 @@
    ],
    "lead": "A clean, even trim for established hedges, with clippings removed.",
    "scope": "Trimming of the agreed hedge lengths, faces and tops to a consistent profile, with clipping collection and cleanup. Height, access and seasonal suitability are checked before pricing. Major reductions, old-wood cuts and unsafe access require further assessment.",
-   "img": "img/hedge-shaped.jpg",
-   "imgPos": "center 55%",
+   "img": "img/work/hedge.webp",
+   "imgPos": "45% 50%",
    "note": "Hedges up to about 8 ft. Taller or overgrown hedges are confirmed on site.",
    "photo": true,
    "realPhoto": true,
@@ -283,8 +283,8 @@
    ],
    "lead": "Trim and shape shrubs so they stay tidy and suit their space.",
    "scope": "Species-appropriate trimming and shaping of the named shrubs, with clipping collection and work-area cleanup.",
-   "img": "img/shrub-shaping.jpg",
-   "imgPos": "center",
+   "img": "img/work/shrubs.webp",
+   "imgPos": "50% 40%",
    "photo": true,
    "realPhoto": true,
    "range": true,
@@ -305,8 +305,8 @@
    ],
    "lead": "Pruning for small fruit and ornamental trees that we can reach from the ground or a ladder.",
    "scope": "Deadwood and crossing branches removed and the tree shaped for good structure and fruiting, with cleanup. Climbing work, trees near power lines and large or hazardous limbs are not included.",
-   "img": "https://secure.copilotcrm.com/userfiles/301/redactors/oc_ornamental_pruning.jpg",
-   "imgPos": "center",
+   "img": "img/work/treeprune.webp",
+   "imgPos": "55% 60%",
    "book": true,
    "photo": true,
    "firstPreset": true,
@@ -315,7 +315,8 @@
     "saw|Deadwood and crossing branches removed",
     "tree|Shaped for structure and fruit",
     "rake|Cleanup"
-   ]
+   ],
+   "realPhoto": true
   },
   {
    "id": "treeremove",
@@ -329,8 +330,8 @@
    ],
    "lead": "Safe removal of small trees (about 35 ft or under), taken down whole or in sections, with the brush and wood hauled away.",
    "scope": "Felling or sectional take-down of small trees (about 35 ft or under), with the stump cut flush to the ground unless your estimate includes digging it out. Brush and wood are hauled away, or wood rounds are left on site if you prefer. Trees near power lines, leaning over buildings, hazardous or protected trees, and work needing climbing or a bucket truck are referred to a certified arborist. Where a municipal tree permit applies, it is obtained before work begins.",
-   "img": "https://files.copilotcrm.com/301/1796276833_5c01c1c453e70.jpg",
-   "imgPos": "center",
+   "img": "img/work/treeremove.webp",
+   "imgPos": "40% 20%",
    "book": true,
    "photo": true,
    "firstPreset": true,
@@ -339,7 +340,8 @@
     "tree|Trees about 35 ft or under",
     "saw|Stump cut flush to the ground",
     "haul|Brush and wood hauled away"
-   ]
+   ],
+   "realPhoto": true
   },
   {
    "id": "mulch",
@@ -364,8 +366,8 @@
    "lead": "Fresh mulch for established beds.",
    "scope": "",
    "note": "Includes mulch at about 3 in depth.",
-   "img": "img/mulch-beds.jpg",
-   "imgPos": "center",
+   "img": "img/work/mulch.webp",
+   "imgPos": "50% 50%",
    "book": true,
    "realPhoto": true,
    "photo": true,
@@ -395,15 +397,16 @@
    "lead": "Replenish suitable garden areas with the agreed soil blend and depth.",
    "scope": "Placement of the specified soil blend on suitable existing growing areas, raked to the agreed depth and grade. The estimate identifies material quantities, delivery and access. Deep excavation and major ground correction are separately scoped.",
    "note": "Includes garden soil at about 3 in depth.",
-   "img": "img/soil.jpg",
-   "imgPos": "center",
+   "img": "img/work/soil.webp",
+   "imgPos": "50% 50%",
    "book": true,
    "photo": true,
    "range": true,
    "incl": [
     "soil|Garden soil delivered and placed",
     "rake|Raked to depth and grade"
-   ]
+   ],
+   "realPhoto": true
   },
   {
    "id": "edging",
@@ -428,8 +431,8 @@
    },
    "lead": "A crisp line between lawn and beds.",
    "scope": "",
-   "img": "img/gravel-edging.jpg",
-   "imgPos": "center",
+   "img": "img/work/edging.webp",
+   "imgPos": "50% 50%",
    "book": true,
    "realPhoto": true,
    "photo": true,
@@ -462,8 +465,8 @@
    "lead": "Finish selected landscape areas with decorative stone.",
    "scope": "Preparation and installation of the specified decorative stone in the agreed areas, finished clear of plants and drainage outlets. The estimate defines stone type, depth and preparation. Major excavation and drainage work are quoted separately; routine weed management remains necessary.",
    "note": "Includes decorative stone at about 3 in depth.",
-   "img": "img/rock-bed.jpg",
-   "imgPos": "center",
+   "img": "img/work/rock.webp",
+   "imgPos": "50% 50%",
    "book": true,
    "realPhoto": true,
    "photo": true,
@@ -487,8 +490,8 @@
    "lead": "Refresh a suitable existing gravel area with the agreed aggregate.",
    "scope": "Raking or light regrading of a suitable existing gravel surface, with the specified replenishment aggregate and finish. A stable foundation is required. Failed subbase, major drainage work and engineered vehicle-load requirements are separately assessed.",
    "note": "Includes top-up gravel.",
-   "img": "img/gravel-path.jpg",
-   "imgPos": "center",
+   "img": "img/work/gravel.webp",
+   "imgPos": "50% 60%",
    "book": true,
    "photo": true,
    "realPhoto": true,
@@ -508,8 +511,8 @@
    "factors": [],
    "lead": "Refresh suitable paving through the agreed cleaning and joint-maintenance work.",
    "scope": "The agreed cleaning, joint preparation and compatible sand replacement for suitable ground-level paving. Sealing and structural repairs are included only when specifically listed.",
-   "img": "img/herringbone-patio.jpg",
-   "imgPos": "center",
+   "img": "img/work/pavers.webp",
+   "imgPos": "50% 55%",
    "book": true,
    "photo": true,
    "realPhoto": true,
@@ -529,8 +532,8 @@
    "factors": [],
    "lead": "Turn your sprinklers back on, check every zone and set the controller.",
    "scope": "Controlled spring startup of the agreed irrigation system, visible zone-by-zone checks and initial controller programming. Routine adjustments that need no parts are included. Repairs, replacement parts, deeper diagnostics and additional systems are quoted separately.",
-   "img": "img/sprinklers-running.jpg",
-   "imgPos": "center",
+   "img": "img/work/sprinklers.webp",
+   "imgPos": "35% 30%",
    "note": "Parts and repairs are extra.",
    "realPhoto": true,
    "incl": [
@@ -549,8 +552,8 @@
    "factors": [],
    "lead": "Shut down and blow out your sprinklers before the first freeze.",
    "scope": "Controlled isolation and manufacturer-suitable winterization of the specified accessible zones, with controller shutdown and a service record. We review the shutoff, backflow, sensors and compressor requirements. Repairs, extra zones and specialist testing are separate items.",
-   "img": "img/sprinklers-running.jpg",
-   "imgPos": "center",
+   "img": "img/work/sprinklers.webp",
+   "imgPos": "35% 30%",
    "note": "Parts and repairs are extra.",
    "realPhoto": true,
    "incl": [
@@ -569,8 +572,8 @@
    "factors": [],
    "lead": "Adjust coverage and watering times for summer heat.",
    "scope": "A summer review of zone coverage, overspray, visible pressure symptoms and seasonal watering requirements. Routine adjustments and controller programming are included. Replacement parts, trenching and extended diagnostics are quoted separately.",
-   "img": "img/valve-box.jpg",
-   "imgPos": "center",
+   "img": "img/work/valves.webp",
+   "imgPos": "50% 50%",
    "note": "Parts and repairs are extra.",
    "realPhoto": true,
    "incl": [
@@ -617,8 +620,8 @@
    "lead": "Turn a defined area into a prepared garden bed.",
    "scope": "Creation of the defined planting area, including the specified surface removal, ground preparation, soil, edges and finish. Your proposal identifies the bed boundaries and materials. Planting, irrigation and raised-bed construction are included only when specifically listed.",
    "note": "Planting is priced separately.",
-   "img": "img/garden-install.jpg",
-   "imgPos": "center",
+   "img": "img/work/newbed.webp",
+   "imgPos": "50% 55%",
    "book": true,
    "realPhoto": true,
    "startsAt": 1000,
@@ -642,8 +645,8 @@
    ],
    "lead": "Create a new lawn with appropriate preparation and an establishment plan.",
    "scope": "Installation of the selected sod or seed on a suitably prepared site, with grades, topsoil and finished levels checked.",
-   "img": "img/new-sod.jpg",
-   "imgPos": "center",
+   "img": "img/work/newlawn.webp",
+   "imgPos": "50% 50%",
    "book": true,
    "realPhoto": true,
    "startsAt": 3000,
@@ -700,11 +703,11 @@
    "lead": "A new ground-level patio.",
    "scope": "",
    "tierImg": {
-    "S": "img/herringbone-patio.jpg",
-    "P": "img/flagstone-patio.jpg"
+    "S": "img/work/pavers.webp",
+    "P": "img/work/flagstone.webp"
    },
-   "img": "img/herringbone-patio.jpg",
-   "imgPos": "center",
+   "img": "img/work/pavers.webp",
+   "imgPos": "50% 55%",
    "book": true,
    "realPhoto": true,
    "startsAt": 4000,
@@ -739,8 +742,8 @@
    ],
    "lead": "A new garden path or front walk, in gravel, pavers or natural stone.",
    "scope": "",
-   "img": "img/gravel-path.jpg",
-   "imgPos": "center",
+   "img": "img/work/gravel.webp",
+   "imgPos": "50% 60%",
    "lenRatio": 0.5,
    "book": true,
    "tiers": {
@@ -754,9 +757,9 @@
     "P": "Excavation, separation fabric, a compacted gravel base and a levelled bedding layer. Hand-fitted 2 in natural slate or flagstone (for example San Juan Grey slate) with tight, even joints and polymeric joint fill. Steps and lighting are quoted separately."
    },
    "tierImg": {
-    "F": "img/gravel-path.jpg",
-    "S": "img/brick-walkway.jpg",
-    "P": "img/flagstone-patio.jpg"
+    "F": "img/work/gravel.webp",
+    "S": "img/work/walkway.webp",
+    "P": "img/work/flagstone.webp"
    },
    "realPhoto": true,
    "incl": {
@@ -803,10 +806,10 @@
    "lead": "A low garden retaining wall, about 2 ft high.",
    "scope": "",
    "tierImg": {
-    "S": "img/block-wall.jpg"
+    "S": "img/work/wall.webp"
    },
-   "img": "img/block-steps.jpg",
-   "imgPos": "center",
+   "img": "img/work/steps.webp",
+   "imgPos": "50% 50%",
    "book": true,
    "realPhoto": true,
    "startsAt": 3500,
@@ -1707,32 +1710,34 @@
     "id": "season",
     "title": "Yard care, all season",
     "sub": "Mowing, gardens and sprinklers, one crew",
-    "img": "img/tidy-front.jpg",
+    "img": "img/work/season.webp",
     "ids": [
      "mow",
      "gardencare",
      "irrcare"
     ],
-    "pkg": true
+    "pkg": true,
+    "imgPos": "50% 45%"
    },
    {
     "id": "lawn",
     "title": "A greener, thicker lawn",
     "sub": "Aeration, feeding and lawn renovation",
-    "img": "img/striped-lawn.jpg",
+    "img": "img/work/lawn.webp",
     "ids": [
      "aerate",
      "fert",
      "mow",
      "lawnreno",
      "newlawn"
-    ]
+    ],
+    "imgPos": "25% 30%"
    },
    {
     "id": "gardens",
     "title": "Tidy, shapely gardens",
     "sub": "Beds, shrubs, hedges and trees",
-    "img": "img/hedge-shaped.jpg",
+    "img": "img/work/gardens.webp",
     "ids": [
      "cleanup",
      "gardencare",
@@ -1742,36 +1747,39 @@
      "edging",
      "treeprune",
      "treeremove"
-    ]
+    ],
+    "imgPos": "40% 50%"
    },
    {
     "id": "cleanup",
     "title": "A fresh-start cleanup",
     "sub": "Spring or fall tidy, leaves, storm debris",
-    "img": "img/leaf-cleanup.jpg",
+    "img": "img/work/cleanup.webp",
     "ids": [
      "cleanup",
      "leaves"
-    ]
+    ],
+    "imgPos": "55% 55%"
    },
    {
     "id": "irrigation",
     "title": "Sprinklers that just work",
     "sub": "Start-up, tune-up and winterizing",
     "note": "Water running, a leak or a broken sprinkler? Call or text (778) 909-1136. A request here doesn't send a crew.",
-    "img": "img/irrigation-repair.jpg",
+    "img": "img/work/sprinklers.webp",
     "ids": [
      "irrcare",
      "startup",
      "tuneup",
      "winterize"
-    ]
+    ],
+    "imgPos": "35% 30%"
    },
    {
     "id": "project",
     "title": "Something new outside",
     "sub": "Patios, walls, new lawns and garden beds",
-    "img": "img/block-steps.jpg",
+    "img": "img/work/project.webp",
     "ids": [
      "patio",
      "walkway",
@@ -1781,7 +1789,8 @@
      "raised",
      "rock",
      "gravel"
-    ]
+    ],
+    "imgPos": "50% 45%"
    }
   ],
   "ranges": {
@@ -1827,17 +1836,6 @@
     ]
    },
    {
-    "id": "hedge",
-    "t": "Hedge trimmed to an even shape",
-    "ids": [
-     "hedge",
-     "shrubs"
-    ],
-    "needs": [
-     "gardens"
-    ]
-   },
-   {
     "id": "patio-flagstone",
     "t": "New flagstone patio",
     "ids": [
@@ -1855,17 +1853,6 @@
      "walkway"
     ],
     "needs": []
-   },
-   {
-    "id": "side-yard",
-    "t": "Side yard to a paver patio",
-    "ids": [
-     "walkway",
-     "patio"
-    ],
-    "needs": [
-     "project"
-    ]
    },
    {
     "id": "rock",

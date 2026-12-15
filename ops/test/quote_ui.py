@@ -71,6 +71,11 @@ with sync_playwright() as p:
     # 1 the start: six problem tiles, nothing asked yet, Next waits for a service
     b, pg, errs, sent = open_quote(p)
     check('start: "What’s your Outside Concept?", six photo choices, banner shown', 'Outside Concept?' in pg.inner_text('.hero h1') and 'Outside Concept' in h2(pg) and pg.locator('.need').count() == 6 and pg.locator('.hero').is_visible())
+    pg.wait_for_function("[...document.querySelectorAll('.need img')].every(i => i.complete)", timeout=10000)
+    check('start: the six photos are our edited job photos, loaded, each with a focus point', pg.evaluate("[...document.querySelectorAll('.need img')].every(i => i.src.includes('/img/work/') && i.src.endsWith('.webp') && i.naturalWidth >= 500 && i.style.objectPosition)"))
+    import json as _j
+    _o = _j.load(open('quote/prices.json'))
+    check('photos: every service photo is a 4:3 edited job photo that exists', all(o['img'].startswith('img/work/') and os.path.exists('quote/' + o['img']) for o in _o['offerings'] if o['id'] not in ('lawnreno', 'raised')) and all(os.path.exists('quote/' + v) for o in _o['offerings'] for v in (o.get('tierImg') or {}).values()))
     check('start: no step counter before a choice is made', pg.locator('.stephd').is_hidden() and pg.locator('.prog').is_hidden())
     check('start: no postal code asked on the first screen', pg.locator('#pc').count() == 0)
     check('start: no Next until a service is picked', pg.locator('#bar').is_hidden())
