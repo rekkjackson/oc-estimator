@@ -658,7 +658,7 @@ function questionsCard(it) {
   const dig = ar ? (E.priceItem(it, tq, opts(ar), PIDX).parts || []).map(p => p.dig).find(Boolean) : null;
   const digSvc = tierSvcs(it, tq).map(x => E.S[x]).find(x => x && (x.tasks || []).some(t => t === 'PATIO-EXC' || t.startsWith('EXC-')));
   gs.forEach(({ g, qs }) => qs.forEach(q => {
-    const k = g + '.' + q.id, v = qa[k] != null ? qa[k] : q.def;
+    const k = g + '.' + q.id, v = qa[k] != null ? qa[k] : q.sets && ar && ar.f && ar.f[q.sets] ? ar.f[q.sets] : q.def;
     if (q.type === 'num') nums.push(`<label>${esc(q.label)}<input type="number" step="any" min="0" inputmode="decimal" data-qa="${k}" value="${esc(qa[k] ?? '')}" placeholder="${esc(q.m === 'exc' && digSvc ? E.digDepth(digSvc, {}) : (q.defBy && it.kind === 'svc' && q.defBy[it.svc] != null ? q.defBy[it.svc] : q.def))}">${q.help ? `<span class="mut sm">${esc(q.help)}</span>` : ''}</label>`);
     else if (q.type === 'text') rest.push(`<label>${esc(q.label)}<textarea data-qa="${k}">${esc(qa[k] || '')}</textarea></label>`);
     else rest.push(`<label>${esc(q.label)}</label><div class="seg" style="margin-bottom:${q.help ? 4 : 12}px">${q.opts.map(o => `<button class="${String(v) === o[0] ? 'on' : ''}" data-act="qa" data-k="${k}" data-v="${esc(o[0])}">${esc(o[1])}${q.item === 'dig' && o[0] === 'auto' && dig ? ` (${dig.auto === 'machine' ? 'excavator' : 'by hand'})` : ''}</button>`).join('')}</div>${q.help ? `<div class="mut sm" style="margin-bottom:12px">${esc(q.help)}${q.item === 'dig' && dig ? ` This dig: ${num(dig.vol, 1)} yd³.` : ''}</div>` : ''}`);
@@ -2533,6 +2533,8 @@ async function afterData() {
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
   try { jobs = await DB.all('jobs'); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
+  // Dec 2026: a cleanup's "Leaves and debris" answer now replaces the area's Condition instead of adding ×1.5 on top; re-apply saved answers once
+  jobs.forEach(j => (j.areas || []).forEach(a => (a.items || []).forEach(it => { if (it.qa && it.qa['cleanup.debris'] != null && !it.fo) { try { OCQ.apply(it, E); } catch (e) { } } })));
   const cur = ls.get('oce-current', null); job = jobs.find(j => j.id === cur) || null;
   await relinkPlants();
   view = job ? 'site' : 'jobs';

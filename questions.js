@@ -30,7 +30,8 @@
       { id: 'density', label: 'How overgrown', opts: [['light', 'Light: tall weeds and grass', { f: 0.5 }], ['normal', 'Moderate: brush and overgrown shrubs', {}], ['heavy', 'Heavy: dense brush and brambles', { f: 2 }]], def: 'normal' },
     ] },
     cleanup: { svcs: [474907, 474908, 474909, 474910, 474983], qs: [
-      { id: 'debris', label: 'Leaves and debris', opts: [['light', 'Light', { f: 0.8 }], ['normal', 'Normal', {}], ['heavy', 'Heavy', { f: 1.5 }]], def: 'normal' },
+      // sets the Condition factor for this cleanup in place of the area's, so a heavy yard is not counted twice (was ×1.5 on top of Condition ×1.5)
+      { id: 'debris', label: 'Leaves and debris', opts: [['light', 'Light', {}], ['normal', 'Normal', {}], ['heavy', 'Heavy', {}]], def: 'normal', sets: 'condition', help: 'Replaces the area’s Condition for this cleanup. Not answered, the cleanup follows the area’s Condition.' },
       { id: 'cutback', label: 'Cut back perennials', opts: [['no', 'No', {}], ['yes', 'Yes', { f: 1.15 }]], def: 'no' },
     ] },
     lawn: { svcs: [474918, 474919, 474920, 474921, 474916, 474917, 474922, 474923], qs: [
@@ -113,7 +114,7 @@
   Object.entries(G).forEach(([g, v]) => v.svcs.forEach(s => (BY[s] = BY[s] || []).push(g)));
   // apply the item's answers to its services: returns nothing, mutates item.qf / item.tf / cfg / m
   function apply(item, E) {
-    const qa = item.qa || {}; item.qf = {}; item.tf = {};
+    const qa = item.qa || {}; item.qf = {}; item.tf = {}; delete item.fo;
     const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (E.FAM[item.fam].tiers[t] || []) : [item.svc]))];
     sids.forEach(sid => (BY[sid] || []).forEach(g => G[g].qs.forEach(q => {
       const s = E.S[sid]; if (!s) return;
@@ -146,6 +147,8 @@
       }
       if (q.type === 'text') return;
       const opt = (q.opts || []).find(o => o[0] === String(v)); if (!opt) return;
+      // sets: the answer replaces one of the area's site factors for this service (only once answered)
+      if (q.sets) { if (qa[key] != null) { item.fo = item.fo || {}; item.fo[sid] = Object.assign(item.fo[sid] || {}, { [q.sets]: opt[0] }); } return; }
       if (q.item) { if (qa[key] != null && opt[0] !== 'auto') item[q.item] = opt[0]; else delete item[q.item]; }
       if (q.m) item.m[q.m] = +opt[0];
       const fx = opt[2] || {};

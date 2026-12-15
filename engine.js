@@ -169,7 +169,7 @@
       if (!s) { o.flags.push('Service not in data'); return o; }
       const cfg = (item.cfg && item.cfg[sid]) || {};
       const m = item.m || {};
-      const f = opts.f || {};
+      const f = Object.assign({}, opts.f || {}, (item.fo || {})[sid] || {});   // a site question can stand in for an area factor (cleanup: Leaves and debris sets Condition)
       const level = opts.level || 1;
       let mode = item.mode && s.kind === 'assess' ? item.mode : (s.kind === 'assess' ? 'assess' : 'fixed');
       if (item.tm != null ? item.tm : s.tm) mode = 'tm'; // some services default to hourly billing (s.tm)
