@@ -19,7 +19,12 @@
    "imgPos": "center",
    "firstCut": 1.5,
    "biweekly": 1.3,
-   "realPhoto": true
+   "realPhoto": true,
+   "incl": [
+    "mow|Mowing",
+    "edge|Trimming and lawn edges",
+    "blow|Paths and driveway blown clean"
+   ]
   },
   {
    "id": "gardencare",
@@ -50,7 +55,27 @@
    "note": "Priced per visit on a season agreement, mid-March to the end of October. We look at your beds and agree the visits and level with you at a free site visit. If the beds are overgrown now, we start with a Seasonal cleanup.",
    "realPhoto": true,
    "range": true,
-   "book": true
+   "book": true,
+   "incl": {
+    "F": [
+     "weed|Hand weeding",
+     "leaf|Litter picked up",
+     "flower|Deadheading",
+     "blow|Paths blown clean"
+    ],
+    "S": [
+     "weed|Hand weeding and deadheading",
+     "prune|Light shrub shaping",
+     "flower|Perennials cut back",
+     "blow|Paths blown clean"
+    ],
+    "P": [
+     "plus|Everything in Signature",
+     "flower|Detailed grooming of your best plants",
+     "edge|Edge detailing in the main beds",
+     "note|A short plant-health note each visit"
+    ]
+   }
   },
   {
    "id": "irrcare",
@@ -76,7 +101,26 @@
    "img": "img/irrigation-repair.jpg",
    "imgPos": "center",
    "note": "Priced per year: startup in spring, winterization in fall.",
-   "realPhoto": true
+   "realPhoto": true,
+   "incl": {
+    "F": [
+     "water|Spring start-up",
+     "water|Fall winterizing",
+     "check|Routine checks and adjustments"
+    ],
+    "S": [
+     "water|Spring start-up",
+     "clock|One summer tune-up",
+     "water|Fall winterizing",
+     "check|Routine checks and adjustments"
+    ],
+    "P": [
+     "water|Spring start-up",
+     "clock|Two summer tune-ups",
+     "water|Fall winterizing",
+     "check|Routine checks and adjustments"
+    ]
+   }
   },
   {
    "id": "aerate",
@@ -93,7 +137,12 @@
    "scope": "Core aeration of the lawn, with sprinkler heads and shallow hazards marked first. We tidy the worked area. Dethatching, seed and topdressing are separate services.",
    "img": "img/aeration-plug.jpg",
    "imgPos": "center",
-   "note": "Best in spring or early fall."
+   "note": "Best in spring or early fall.",
+   "incl": [
+    "flag|Sprinkler heads marked first",
+    "aerate|Core aeration",
+    "rake|Worked area tidied"
+   ]
   },
   {
    "id": "fert",
@@ -110,7 +159,11 @@
    "note": "Priced per application, fertilizer included.",
    "img": "img/ocean-lawn.jpg",
    "imgPos": "center",
-   "realPhoto": true
+   "realPhoto": true,
+   "incl": [
+    "feed|Fertilizer matched to your lawn and the season",
+    "note|Product and rate recorded"
+   ]
   },
   {
    "id": "cleanup",
@@ -143,7 +196,28 @@
    "realPhoto": true,
    "includes": "Hauling away the green waste is included.",
    "book": true,
-   "range": true
+   "range": true,
+   "incl": {
+    "F": [
+     "leaf|Leaves and debris collected",
+     "weed|Surface weeds pulled",
+     "blow|Walkways and patios blown clean",
+     "haul|Green waste hauled away"
+    ],
+    "S": [
+     "leaf|Leaves and debris collected",
+     "weed|Every bed hand weeded",
+     "prune|Perennials and grasses cut back",
+     "edge|Bed edges recut crisp",
+     "haul|Green waste hauled away"
+    ],
+    "P": [
+     "plus|Everything in Signature",
+     "prune|Shrubs up to 6 ft shaped",
+     "flower|Spent flowers groomed out",
+     "camera|Before and after photos"
+    ]
+   }
   },
   {
    "id": "leaves",
@@ -165,7 +239,12 @@
    "includes": "Hauling away the green waste is included.",
    "realPhoto": true,
    "book": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "leaf|Leaves and light debris collected",
+    "blow|Finished with the blower",
+    "haul|Green waste hauled away"
+   ]
   },
   {
    "id": "hedge",
@@ -185,7 +264,11 @@
    "note": "Hedges up to about 8 ft. Taller or overgrown hedges are confirmed on site.",
    "photo": true,
    "realPhoto": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "prune|Faces and tops trimmed to an even shape",
+    "rake|Clippings collected and cleaned up"
+   ]
   },
   {
    "id": "shrubs",
@@ -204,7 +287,11 @@
    "imgPos": "center",
    "photo": true,
    "realPhoto": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "prune|Each shrub trimmed for its type",
+    "rake|Clippings collected and cleaned up"
+   ]
   },
   {
    "id": "treeprune",
@@ -223,7 +310,12 @@
    "book": true,
    "photo": true,
    "firstPreset": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "saw|Deadwood and crossing branches removed",
+    "tree|Shaped for structure and fruit",
+    "rake|Cleanup"
+   ]
   },
   {
    "id": "treeremove",
@@ -242,7 +334,12 @@
    "book": true,
    "photo": true,
    "firstPreset": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "tree|Trees about 35 ft or under",
+    "saw|Stump cut flush to the ground",
+    "haul|Brush and wood hauled away"
+   ]
   },
   {
    "id": "mulch",
@@ -272,7 +369,18 @@
    "book": true,
    "realPhoto": true,
    "photo": true,
-   "range": true
+   "range": true,
+   "incl": {
+    "F": [
+     "weed|Litter and surface weeds removed",
+     "soil|Mulch topped up around your plants"
+    ],
+    "S": [
+     "weed|Beds fully hand weeded and cut back",
+     "edge|Edges recut crisp",
+     "soil|Mulch to the agreed depth"
+    ]
+   }
   },
   {
    "id": "soil",
@@ -291,7 +399,11 @@
    "imgPos": "center",
    "book": true,
    "photo": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "soil|Garden soil delivered and placed",
+    "rake|Raked to depth and grade"
+   ]
   },
   {
    "id": "edging",
@@ -321,7 +433,21 @@
    "book": true,
    "realPhoto": true,
    "photo": true,
-   "range": true
+   "range": true,
+   "incl": {
+    "F": [
+     "edge|Lawn edge recut",
+     "rake|Debris collected"
+    ],
+    "S": [
+     "edge|Flexible edging installed",
+     "check|Staked to a clean line"
+    ],
+    "P": [
+     "stone|Brick or paver border",
+     "dig|Proper base and edge restraint"
+    ]
+   }
   },
   {
    "id": "rock",
@@ -341,7 +467,12 @@
    "book": true,
    "realPhoto": true,
    "photo": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "dig|Area prepared",
+    "stone|Decorative rock installed",
+    "check|Kept clear of plants and drains"
+   ]
   },
   {
    "id": "gravel",
@@ -361,7 +492,11 @@
    "book": true,
    "photo": true,
    "realPhoto": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "rake|Raked or lightly regraded",
+    "stone|Fresh gravel topped up"
+   ]
   },
   {
    "id": "pavercare",
@@ -378,7 +513,11 @@
    "book": true,
    "photo": true,
    "realPhoto": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "blow|Pavers cleaned",
+    "stone|Joint sand replaced"
+   ]
   },
   {
    "id": "startup",
@@ -393,7 +532,12 @@
    "img": "img/sprinklers-running.jpg",
    "imgPos": "center",
    "note": "Parts and repairs are extra.",
-   "realPhoto": true
+   "realPhoto": true,
+   "incl": [
+    "water|System turned on",
+    "check|Each zone checked",
+    "clock|Controller programmed"
+   ]
   },
   {
    "id": "winterize",
@@ -408,7 +552,12 @@
    "img": "img/sprinklers-running.jpg",
    "imgPos": "center",
    "note": "Parts and repairs are extra.",
-   "realPhoto": true
+   "realPhoto": true,
+   "incl": [
+    "water|Lines winterized",
+    "clock|Controller shut down",
+    "note|Service record"
+   ]
   },
   {
    "id": "tuneup",
@@ -423,7 +572,12 @@
    "img": "img/valve-box.jpg",
    "imgPos": "center",
    "note": "Parts and repairs are extra.",
-   "realPhoto": true
+   "realPhoto": true,
+   "incl": [
+    "water|Coverage and overspray checked",
+    "clock|Controller set for summer",
+    "check|Routine adjustments"
+   ]
   },
   {
    "id": "lawnreno",
@@ -467,7 +621,12 @@
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
-   "startsAt": 1000
+   "startsAt": 1000,
+   "incl": [
+    "dig|Old surface removed, ground prepared",
+    "soil|Soil added",
+    "edge|Edges finished"
+   ]
   },
   {
    "id": "newlawn",
@@ -487,7 +646,12 @@
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
-   "startsAt": 3000
+   "startsAt": 3000,
+   "incl": [
+    "dig|Site prepared, grades checked",
+    "soil|Topsoil levelled",
+    "lawn|Sod or seed installed"
+   ]
   },
   {
    "id": "raised",
@@ -504,7 +668,11 @@
    "img": "img/raised-beds.jpg",
    "imgPos": "center",
    "book": true,
-   "range": true
+   "range": true,
+   "incl": [
+    "bed|4 × 8 ft cedar beds, set level",
+    "soil|Filled with garden soil"
+   ]
   },
   {
    "id": "patio",
@@ -539,7 +707,23 @@
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
-   "startsAt": 4000
+   "startsAt": 4000,
+   "incl": {
+    "F": [
+     "dig|Excavation and base",
+     "stone|Slab patio, placed level"
+    ],
+    "S": [
+     "dig|Excavation and compacted base",
+     "stone|Pavers in your pattern",
+     "edge|Edge restraints and joint finish"
+    ],
+    "P": [
+     "dig|Excavation, fabric and compacted base",
+     "stone|Hand-fitted natural flagstone",
+     "check|Polymeric joint fill"
+    ]
+   }
   },
   {
    "id": "walkway",
@@ -574,7 +758,24 @@
     "S": "img/brick-walkway.jpg",
     "P": "img/flagstone-patio.jpg"
    },
-   "realPhoto": true
+   "realPhoto": true,
+   "incl": {
+    "F": [
+     "dig|Excavation and compacted base",
+     "stone|Gravel surface",
+     "edge|Edging along both sides"
+    ],
+    "S": [
+     "dig|Excavation and compacted base",
+     "stone|Pavers in your colour and pattern",
+     "edge|Edge restraints and joint sand"
+    ],
+    "P": [
+     "dig|Excavation, fabric and compacted base",
+     "stone|Hand-fitted slate or flagstone",
+     "check|Polymeric joint fill"
+    ]
+   }
   },
   {
    "id": "wall",
@@ -608,7 +809,21 @@
    "imgPos": "center",
    "book": true,
    "realPhoto": true,
-   "startsAt": 3500
+   "startsAt": 3500,
+   "incl": {
+    "F": [
+     "stone|Landscape-tie wall, up to 2 ft",
+     "water|Base and drainage"
+    ],
+    "S": [
+     "stone|Segmental block wall",
+     "water|Base, drainage and backfill"
+    ],
+    "P": [
+     "stone|SmoothStone wall with matching cap",
+     "water|Drain stone and a perforated drain"
+    ]
+   }
   }
  ],
  "sizes": {
@@ -695,7 +910,10 @@
    ]
   },
   "yard": {
-   "label": "Area to clean up", "q": "Which areas need cleanup?", "legend": "Cleanup area", "render": true,
+   "label": "Area to clean up",
+   "q": "Which areas need cleanup?",
+   "legend": "Cleanup area",
+   "render": true,
    "unit": "sq ft",
    "presets": [
     [
@@ -1152,6 +1370,145 @@
    "visits": {
     "1w": 32,
     "2w": 16
+   },
+   "timeline": {
+    "note": "Typical timing. We confirm dates with you.",
+    "rows": [
+     {
+      "id": "mow",
+      "t": "Lawn mowing",
+      "d": "weekly or every 2 weeks",
+      "seg": [
+       [
+        3.5,
+        11
+       ]
+      ]
+     },
+     {
+      "id": "gardencare",
+      "t": "Garden care",
+      "d": "on your rotation",
+      "seg": [
+       [
+        3.5,
+        11
+       ]
+      ]
+     },
+     {
+      "id": "cleanup",
+      "t": "Cleanups",
+      "d": "spring and fall",
+      "seg": [
+       [
+        3,
+        4.5
+       ],
+       [
+        10.5,
+        12
+       ]
+      ]
+     },
+     {
+      "id": "irrcare",
+      "t": "Sprinklers",
+      "d": "start-up and winterizing",
+      "seg": [
+       [
+        4,
+        5
+       ],
+       [
+        10,
+        11
+       ]
+      ],
+      "tierSeg": {
+       "S": [
+        [
+         4,
+         5
+        ],
+        [
+         7,
+         8
+        ],
+        [
+         10,
+         11
+        ]
+       ],
+       "P": [
+        [
+         4,
+         5
+        ],
+        [
+         6.5,
+         7.5
+        ],
+        [
+         8,
+         9
+        ],
+        [
+         10,
+         11
+        ]
+       ]
+      }
+     },
+     {
+      "id": "startup",
+      "t": "Sprinkler start-up",
+      "d": "spring",
+      "seg": [
+       [
+        4,
+        5
+       ]
+      ]
+     },
+     {
+      "id": "tuneup",
+      "t": "Sprinkler tune-up",
+      "d": "summer",
+      "seg": [
+       [
+        7,
+        8
+       ]
+      ]
+     },
+     {
+      "id": "winterize",
+      "t": "Winterizing",
+      "d": "fall",
+      "seg": [
+       [
+        10,
+        11
+       ]
+      ]
+     },
+     {
+      "id": "aerate",
+      "t": "Aeration",
+      "d": "spring or fall",
+      "seg": [
+       [
+        3.5,
+        5
+       ],
+       [
+        9,
+        10.5
+       ]
+      ]
+     }
+    ]
    }
   },
   "spring": {
@@ -1165,7 +1522,8 @@
     "gardencare",
     "cleanup"
    ],
-   "text": "Mowing at the price shown, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement.", "textFar": "Mowing priced from a few photos of your lawn, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement."
+   "text": "Mowing at the price shown, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement.",
+   "textFar": "Mowing priced from a few photos of your lawn, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement."
   },
   "assessFreeLocal": true,
   "assessFree": true,
@@ -1206,7 +1564,14 @@
      "id": "pm",
      "name": "late afternoon",
      "hours": "4–6 pm",
-     "months": [4, 5, 6, 7, 8, 9]
+     "months": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ]
     }
    ],
    "perWindow": 1,
@@ -1219,7 +1584,38 @@
   },
   "photos": {
    "phone": "(778) 909-1136",
-   "text": "Text 3–4 photos of the work area to (778) 909-1136, or just reply to our text. We send your price within one business day of getting your photos."
+   "text": "Text 3–4 photos of the work area to (778) 909-1136, or just reply to our text. We send your price within one business day of getting your photos.",
+   "guide": [
+    {
+     "k": "wide",
+     "t": "The whole area",
+     "d": "Step back so it all fits in one photo."
+    },
+    {
+     "k": "angle",
+     "t": "Another angle",
+     "d": "From the other side or a corner."
+    },
+    {
+     "k": "close",
+     "t": "Close-ups",
+     "d": "Anything that needs extra work."
+    },
+    {
+     "k": "access",
+     "t": "The way in",
+     "d": "Gates, steps or a slope."
+    }
+   ],
+   "tips": {
+    "lawn": "Lawns: front and back, from a corner so we see the full length.",
+    "hedge": "Hedges: the whole length and height in one photo, both sides if we trim both.",
+    "shrubs": "Shrubs: one photo that shows all of them.",
+    "trees": "Trees: one photo of each whole tree, and one of its base.",
+    "zones": "Sprinklers: one photo of the controller, with its door open.",
+    "garden": "Gardens: each bed, from a step back.",
+    "yard": "Cleanups: each area you want cleaned, from a step back."
+   }
   },
   "needs": [
    {
@@ -1306,6 +1702,104 @@
   "ranges": {
    "note": "Typical prices for yards like yours. We confirm the exact price at the site visit or from your photos, before any work starts.",
    "startsNote": "From past projects we have quoted. Every project is different, so the visit gives you the real number."
-  }
+  },
+  "ba": [
+   {
+    "id": "cleanup-leaves",
+    "t": "Leaf and debris cleanup",
+    "ids": [
+     "cleanup",
+     "leaves"
+    ],
+    "needs": [
+     "cleanup"
+    ]
+   },
+   {
+    "id": "garden-reset",
+    "t": "Overgrown bed cleared and mulched",
+    "ids": [
+     "cleanup",
+     "mulch",
+     "gardencare"
+    ],
+    "needs": [
+     "gardens",
+     "cleanup"
+    ]
+   },
+   {
+    "id": "bed-refresh",
+    "t": "Front beds cut back and mulched",
+    "ids": [
+     "mulch",
+     "gardencare",
+     "cleanup"
+    ],
+    "needs": [
+     "gardens",
+     "season"
+    ]
+   },
+   {
+    "id": "hedge",
+    "t": "Hedge trimmed to an even shape",
+    "ids": [
+     "hedge",
+     "shrubs"
+    ],
+    "needs": [
+     "gardens"
+    ]
+   },
+   {
+    "id": "patio-flagstone",
+    "t": "New flagstone patio",
+    "ids": [
+     "patio"
+    ],
+    "needs": [
+     "project"
+    ]
+   },
+   {
+    "id": "patio-slabs",
+    "t": "Worn slabs replaced with flagstone",
+    "ids": [
+     "patio",
+     "walkway"
+    ],
+    "needs": []
+   },
+   {
+    "id": "side-yard",
+    "t": "Side yard to a paver patio",
+    "ids": [
+     "walkway",
+     "patio"
+    ],
+    "needs": [
+     "project"
+    ]
+   },
+   {
+    "id": "rock",
+    "t": "Lawn strip to river rock",
+    "ids": [
+     "rock"
+    ],
+    "needs": []
+   },
+   {
+    "id": "gravel",
+    "t": "Dead lawn to a gravel garden",
+    "ids": [
+     "rock"
+    ],
+    "needs": [
+     "project"
+    ]
+   }
+  ]
  }
 }

@@ -123,6 +123,21 @@ device, so a returning visitor skips step 2. `?s=` links open on step 3; follow-
 - Not yet (Phase 3): address suggestions, satellite view. Photos come by text instead of an upload (below). Outside V9P, maintenance
   is still "priced from photos" with no number (a range there needs a decision on travel).
 
+## Pictures that explain (Dec 15, 2026)
+All in offerings.json (copy the same change into quote/prices.json until the next rebuild). Drawn in app.js, no extra requests except the job photos.
+- `offerings[].incl`: "What's included" as icon lines, `"icon|short line"`; a list, or one list per level (F/S/P) for services with levels.
+  Icons: mow edge blow haul weed leaf prune flower water check clock rake dig stone soil tree camera plus note flag feed aerate saw bed lawn.
+  The full scope stays behind "Full details". Keep each line true to the scope text.
+- `online.ba`: our own before-and-after jobs, `{ id, t, ids (services), needs (first-screen groups) }`. Photos are
+  `quote/img/ba/<id>-before.webp` and `-after.webp` (600 x 400). The current nine are cropped from the website gallery's
+  before/after pictures (the labels and CompanyCam line cropped off). Shown on a need's list (two), a service screen (one),
+  and the estimate for projects (no details screen).
+- `online.season.timeline`: the season bars (`seg` in months, 3 = March 1, 11 = November 1; `tierSeg` per level). Shown on the
+  season-plan list and on the estimate when a plan or two seasonal services are chosen. Timing is "typical", confirmed with the customer.
+- `online.photos.guide` and `online.photos.tips` (by size key): what to photograph, on the timing screen and the done screen.
+- The yard questions (slope, access, condition, ground) have small drawings in app.js (`FPIC`); the visit picker is a calendar
+  of the visit days; the done screen lists what happens next.
+
 ## Automatic text from the Quo number (Phase 2, Dec 15, 2026)
 Right after a request is filed, the filer sends the customer one text from the office line, (778) 909-1136, through the Quo API.
 Customers reply in that Quo thread, photos included, so photos land where the office already works; there is no upload in the

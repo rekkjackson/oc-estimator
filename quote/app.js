@@ -113,17 +113,32 @@ function loadSlots() {
   if (!API) { setTimeout(() => done(local()), 0); return; }
   fetch(API + '?slots=1').then(r => r.json()).then(j => done(j && j.ok && Array.isArray(j.slots) ? j.slots : local())).catch(() => done(local()));
 }
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const dUTC = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); return Date.UTC(+m[1], +m[2] - 1, +m[3]); };
+// a month-style calendar of the visit days: tap a day, then one of its time windows
 function visitPicker() {
   const V = ON().visits; if (!V) return '';
   if (!S.slots) { loadSlots(); return `<div class="visit"><span class="l">Pick a time for your site visit</span><p class="help">Loading available times…</p></div>`; }
   if (!S.slots.length) return '';
   const days = []; S.slots.forEach(w => { let d = days.find(x => x.date === w.date); if (!d) days.push(d = { date: w.date, w: [] }); d.w.push(w); });
-  const on = w => !!S.visit && S.visit.date === w.date && S.visit.part === w.part;
+  const free = d => d.w.filter(w => w.left !== 0).length, on = w => !!S.visit && S.visit.date === w.date && S.visit.part === w.part;
+  if (!S.vday || !days.some(d => d.date === S.vday)) S.vday = S.visit && days.some(d => d.date === S.visit.date) ? S.visit.date : (days.find(free) || days[0]).date;
+  const t0 = dUTC(days[0].date), t1 = dUTC(days[days.length - 1].date), wd = t => (new Date(t).getUTCDay() + 6) % 7;   // weeks run Monday to Sunday
+  const months = [...new Set(days.map(d => MONTHS[+d.date.slice(5, 7) - 1]))].join(' – ');
+  let cells = '';
+  for (let t = t0 - wd(t0) * 864e5; t <= t1 + (6 - wd(t1)) * 864e5; t += 864e5) {
+    const ds = new Date(t).toISOString().slice(0, 10), d = days.find(x => x.date === ds), n = new Date(t).getUTCDate(), mo = n === 1 ? `<small>${MONTHS[new Date(t).getUTCMonth()].slice(0, 3)}</small>` : '';
+    if (!d) { cells += `<span class="cd off" aria-hidden="true">${mo}${n}</span>`; continue; }
+    const k = free(d), long = OCQ.visitLabel(P, ds, d.w[0].part).split(', ').slice(0, 2).join(', ');
+    cells += `<button type="button" class="cd" data-vday="${ds}" aria-pressed="${S.vday === ds}"${k ? '' : ' disabled'} aria-label="${esc(long)}${k ? '' : ', full'}${S.visit && S.visit.date === ds ? ', your choice' : ''}">${mo}<b>${n}</b><i>${!k ? 'Full' : S.visit && S.visit.date === ds ? '✓' : ''}</i></button>`;
+  }
+  const d = days.find(x => x.date === S.vday);
   return `<div class="visit" id="visit"><span class="l">Pick a time for your site visit <span class="muted small">(optional)</span></span>
-    <p class="help">We do site visits ${V.days.map(d => DAYNAME[d]).join(' and ')}. Choose a window and we’ll confirm your exact arrival time.</p>
-    <div role="group" aria-label="Site visit time">${days.map(d => `<div class="vday"><b>${esc(OCQ.visitLabel(P, d.date, d.w[0].part).split(', ').slice(0, 2).join(', '))}</b><div class="vw">${d.w.map(w => { const win = V.windows.find(x => x.id === w.part), full = w.left === 0;
-      return `<button type="button" class="vbtn" data-visit="${w.date}|${w.part}" aria-pressed="${on(w)}"${full ? ' disabled' : ''}><span>${esc(cap(win.name))}</span><small>${esc(win.hours)}</small><i>${full ? 'Taken' : w.left == null || (V.perWindow || 1) === 1 ? '' : w.left === 1 ? '1 spot left' : w.left + ' spots left'}</i></button>`; }).join('')}</div></div>`).join('')}
-    <button type="button" class="vbtn none" data-visit="" aria-pressed="${!S.visit}">No preference: contact me to arrange a time</button></div></div>`;
+    <p class="help">We do site visits ${V.days.map(x => DAYNAME[x]).join(' and ')}. Tap a day, then a time window. We’ll confirm your exact arrival time.</p>
+    <div class="cal"><div class="calhd">${esc(months)}</div><div class="calg">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => `<span class="cw" aria-hidden="true">${x}</span>`).join('')}${cells}</div></div>
+    ${d ? `<div class="vday"><b>${esc(OCQ.visitLabel(P, d.date, d.w[0].part).split(', ').slice(0, 2).join(', '))}</b><div class="vw" role="group" aria-label="Time window">${d.w.map(w => { const win = V.windows.find(x => x.id === w.part), full = w.left === 0;
+      return `<button type="button" class="vbtn" data-visit="${w.date}|${w.part}" aria-pressed="${on(w)}"${full ? ' disabled' : ''}><span>${esc(cap(win.name))}</span><small>${esc(win.hours)}</small><i>${full ? 'Taken' : w.left == null || (V.perWindow || 1) === 1 ? '' : w.left === 1 ? '1 spot left' : w.left + ' spots left'}</i></button>`; }).join('')}</div></div>` : ''}
+    <button type="button" class="vbtn none" data-visit="" aria-pressed="${!S.visit}">No preference: contact me to arrange a time</button></div>`;
 }
 const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w': 32, '2w': 16 } };
 
@@ -221,7 +236,7 @@ function back() {
 }
 addEventListener('popstate', e => { const st = e.state && e.state.st; if (!P || S.sent || !STEPS.includes(st)) return; currentFrom = S.step; S.step = st; S.di = +e.state.di || 0; if (S.step !== 'need' && !S.sel.length) S.step = 'need'; render(); scrollTo(0, 0); });
 
-const FOCUS_KEYS = ['need', 'tog', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg', 'exact', 'unsure', 'visit', 'edit'];
+const FOCUS_KEYS = ['need', 'tog', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg', 'exact', 'unsure', 'visit', 'vday', 'edit'];
 function focusSel() {
   const a = document.activeElement; if (!a || !a.dataset || !$('#app').contains(a)) return a && a.id ? '#' + a.id : null;
   const k = FOCUS_KEYS.filter(x => a.dataset[x] != null).map(x => `[data-${x}="${CSS.escape(a.dataset[x])}"]`).join('');
@@ -297,6 +312,8 @@ function screenNeed(h) {
     h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h2>${esc(need.title)}</h2>${need.note ? `<div class="note">${esc(need.note).replace(PHONE, `<a href="tel:${TEL}">${PHONE}</a>`)}</div>` : ''}<p>Tap everything you’d like priced. You can pick more than one.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
     h += `<div class="tiles">` + ids.map(id => tile(off(id))).join('') + `</div>`;
     if (need.pkg && pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pkText(pk))}</span></button>`;
+    if (need.pkg) h += timeline(tlRows([...ids, ...(pk ? pk.ids : [])]), 'Your season at a glance');
+    h += baBlock(baFor(null, need.id), 2, 'Recent work');
     h += `<p class="browse"><button class="lnk" data-need="all">See all services ›</button></p>`;
   } else if (S.view === 'all') {
     if (NEEDS.length) h += `<p class="browse up"><button class="lnk" data-need="">‹ Help me choose</button></p>`;
@@ -362,8 +379,107 @@ const ICON = {
   tape: '<svg viewBox="0 0 36 36" class="ico" aria-hidden="true" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M5 27h16a3 3 0 0 0 3-3v-7a10 10 0 1 0-20 0v8q0 2 1 2Z" fill="#e5f2df"/><circle cx="14" cy="17" r="5.6" fill="#fff"/><path d="M14 14v3l2 1M24 22h8v5H20M28 22v2M32 20v9"/></svg>',
   ruler: '<svg viewBox="0 0 36 36" class="ico" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-43 18 18)"><rect x="3" y="12" width="30" height="12" rx="2" fill="#e5f2df"/><path d="M8 12v6m5-6v3m5-3v6m5-6v3m5-3v6"/></g></svg>'
 };
+// ---- pictures that explain: icons for what's included, our own before-and-after photos, the season at a glance,
+// what to photograph, and what happens after sending. All drawn here (no extra requests) except the job photos.
+const LG = '#e5f2df', svgI = (p, cls, vb) => `<svg viewBox="${vb || '0 0 24 24'}" class="${cls || 'ii'}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const INC = {
+  mow: `<path d="M4 15h11l2-4H6z" fill="${LG}"/><circle cx="7" cy="18" r="2"/><circle cx="15" cy="18" r="2"/><path d="M17 11l4-7"/>`,
+  edge: `<path d="M12 3v8"/><path d="M6 11h12a6 6 0 0 1-12 0z" fill="${LG}"/><path d="M3 21h18"/>`,
+  blow: `<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/>`,
+  haul: `<path d="M2 7h11v9H2z" fill="${LG}"/><path d="M13 10h4l3 3v3h-7z"/><circle cx="6" cy="17.5" r="1.8" fill="#fff"/><circle cx="16" cy="17.5" r="1.8" fill="#fff"/>`,
+  weed: `<path d="M12 21v-9M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 12c0-4 3-6 7-6 0 4-3 6-7 6z" fill="${LG}"/><path d="M8 21h8"/>`,
+  leaf: `<path d="M5 19C5 10 11 5 20 4c-1 9-6 15-15 15z" fill="${LG}"/><path d="M5 19l9-9"/>`,
+  prune: `<circle cx="6" cy="18" r="2.6"/><circle cx="12.5" cy="20" r="2.6"/><path d="M7.8 16 19 4.5M11 17.7l8-8.2"/>`,
+  flower: `<circle cx="12" cy="5.5" r="2.4" fill="${LG}"/><circle cx="15.5" cy="9" r="2.4" fill="${LG}"/><circle cx="12" cy="12.5" r="2.4" fill="${LG}"/><circle cx="8.5" cy="9" r="2.4" fill="${LG}"/><path d="M12 15v6"/>`,
+  water: `<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z" fill="${LG}"/>`,
+  check: `<rect x="5" y="4" width="14" height="17" rx="2" fill="${LG}"/><path d="M9.5 4h5v3h-5zM9 13l2 2 4-4"/>`,
+  clock: `<circle cx="12" cy="12" r="8.5" fill="${LG}"/><path d="M12 7.5V12l3 2"/>`,
+  rake: `<path d="M12 3v12M6 15h12M7 15v4M10 15v4M14 15v4M17 15v4"/>`,
+  dig: `<path d="M20 4l-9 9"/><path d="M11 13l-2-2-5 5 1.5 3.5L9 21l5-5z" fill="${LG}"/><path d="M18 2l4 4"/>`,
+  stone: `<path d="M3 18c0-4 3-7 7-7 2-3 7-3 9 1 2 1 3 3 2 6z" fill="${LG}"/>`,
+  soil: `<path d="M2 19c3-8 6-11 10-11s7 3 10 11z" fill="${LG}"/><path d="M8 15h1.5M12.5 12h1.5M14.5 16h1.5"/>`,
+  tree: `<path d="M12 21v-6"/><path d="M12 3c-4 0-6 3-6 6s2 6 6 6 6-3 6-6-2-6-6-6z" fill="${LG}"/>`,
+  camera: `<rect x="3" y="7" width="18" height="13" rx="2" fill="${LG}"/><path d="M8 7l2-3h4l2 3"/><circle cx="12" cy="13.5" r="3.4" fill="#fff"/>`,
+  plus: `<circle cx="12" cy="12" r="9" fill="${LG}"/><path d="M12 8v8M8 12h8"/>`,
+  note: `<path d="M5 3h10l4 4v14H5z" fill="${LG}"/><path d="M9 11h6M9 15h6"/>`,
+  flag: `<path d="M6 21V4"/><path d="M6 4h11l-2 4 2 4H6" fill="${LG}"/>`,
+  feed: `<path d="M5 8h14l-3 7H8z" fill="${LG}"/><path d="M12 8V4M9 19h.01M12 20h.01M15 19h.01"/>`,
+  aerate: `<path d="M3 10h18"/><path d="M6 13v4M10 13v6M14 13v4M18 13v6"/><path d="M3 6c3-2 6 2 9 0s6-2 9 0"/>`,
+  saw: `<path d="M3 15 15 3l3 3L6 18z" fill="${LG}"/><path d="M6 12l1.2 1.2M9 9l1.2 1.2M12 6l1.2 1.2M17 7l4 4"/>`,
+  bed: `<path d="M3 11h18v8H3z" fill="${LG}"/><path d="M3 15h18M8 11c0-3 2-5 2-5M15 11c0-3 2-5 2-5"/>`,
+  lawn: `<path d="M3 20h18M5 20c0-4 1-7 3-9M9 20c0-5 1-8 0-12M13 20c0-4 2-7 4-8M17 20c0-3 1-5 3-6"/>`
+};
+// a service's own list for the level shown, with the full wording behind "Full details"
+function included(o, s) {
+  const full = (o.tierScope || {})[s.tier] || o.scope, tiered = o.incl && !Array.isArray(o.incl);
+  const I = Array.isArray(o.incl) ? o.incl : tiered ? (o.incl[s.tier] || o.incl.S || Object.values(o.incl)[0]) : null;
+  const more = full ? `<details><summary>${I ? 'Full details' : 'What’s included'}</summary><p>${esc(full)}</p></details>` : '';
+  if (!I) return more;
+  const tn = OCQ.TIER_NAME[o.incl[s.tier] ? s.tier : 'S'] || '';
+  const hd = !tiered ? 'What’s included' : isBook(o) || !asksTier(o) ? 'What’s usually included' : `${tn} includes`;
+  return `<div class="incl"><span class="l">${esc(hd)}</span><ul>${I.map(x => { const [k, t] = String(x).split('|'); return `<li>${svgI(INC[k] || INC.check)}<span>${esc(t)}</span></li>`; }).join('')}</ul>${more}</div>`;
+}
+const asksTier = o => { const l = lines().find(x => x.id === o.id), a = l && asks(l); return !!(a && a.tiers); };
+// our own jobs: the best match for a service (or a need), a before and an after side by side
+function baFor(id, need) { return (ON().ba || []).filter(b => need ? (b.needs || []).includes(need) : b.ids.includes(id)).sort((a, b) => need ? 0 : a.ids.indexOf(id) - b.ids.indexOf(id)); }
+function baBlock(list, max, title) {
+  list = list.slice(0, max); if (!list.length) return '';
+  const im = (b, w) => `<span><img src="img/ba/${esc(b.id)}-${w}.webp" alt="${w === 'before' ? 'Before' : 'After'}: ${esc(b.t.toLowerCase())}" width="600" height="400" loading="lazy" decoding="async"><i class="${w}">${w === 'before' ? 'Before' : 'After'}</i></span>`;
+  return `<div class="ba"><span class="l">${esc(title || 'Our work')}</span>${list.map(b => `<figure><div class="bai">${im(b, 'before')}${im(b, 'after')}</div><figcaption>${esc(b.t)}</figcaption></figure>`).join('')}</div>`;
+}
+// the season at a glance: one bar per service, March to November
+function tlRows(ids) { const TL = SEASON().timeline; if (!TL) return [];
+  return TL.rows.filter(r => ids.includes(r.id)).map(r => { const x = S.sel.find(y => y.id === r.id); return Object.assign({}, r, { seg: (x && r.tierSeg && r.tierSeg[x.tier]) || r.seg }, x && off(x.id).twice && x.times !== 2 ? { d: 'spring or fall' } : {}); }); }
+function timeline(rows, title) {
+  const TL = SEASON().timeline; if (!TL || !rows.length) return '';
+  const pc = m => (Math.max(3, Math.min(12, m)) - 3) / 9 * 100;
+  return `<div class="tl"><span class="l">${esc(title)}</span><div class="tlg" role="img" aria-label="${esc(rows.map(r => r.t + ', ' + r.d).join('; '))}">
+    <div class="tlm" aria-hidden="true"><span></span>${['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'].map(m => `<span>${m}</span>`).join('')}</div>
+    ${rows.map(r => `<div class="tlr" aria-hidden="true"><span class="tln"><b>${esc(r.t)}</b> <small>${esc(r.d)}</small></span><span class="tlb">${r.seg.map(([a, b]) => `<i style="left:${pc(a).toFixed(1)}%;width:${(pc(b) - pc(a)).toFixed(1)}%"></i>`).join('')}</span></div>`).join('')}</div>
+    <p class="help">${esc(TL.note || '')}</p></div>`;
+}
+// what to photograph, with a tip for the kinds of work being priced
+const PGI = {
+  wide: `<rect x="3" y="9" width="42" height="30" rx="4" fill="#fff"/><path d="M8 33h32"/><path d="M13 33v-7l6-5 6 5v7z" fill="${LG}"/><circle cx="33" cy="26" r="4.5" fill="${LG}"/><path d="M33 30.5V33M3 15V11a2 2 0 0 1 2-2h4M39 9h4a2 2 0 0 1 2 2v4"/>`,
+  angle: `<rect x="3" y="14" width="28" height="21" rx="3"/><rect x="16" y="8" width="28" height="21" rx="3" fill="#fff"/><path d="M21 25v-5l4-3 4 3v5z" fill="${LG}"/><path d="M33 25h7M8 42c8 3 24 3 32-1M36 38l4 3-4 3"/>`,
+  close: `<circle cx="20" cy="20" r="13" fill="#fff"/><path d="M29.5 29.5 42 42" stroke-width="3.2"/><path d="M14 26c0-7 4-11 12-12-1 8-5 12-12 12z" fill="${LG}"/><path d="M14 26l7-7"/>`,
+  access: `<path d="M6 43V9M42 43V9M3 43h42"/><path d="M10 15h13v25H10z" fill="${LG}"/><path d="M10 22h13M10 31h13M28 27h10M34 23l4 4-4 4"/>`
+};
+function photoGuide(L) {
+  const G = PHOTOS().guide; if (!G) return '';
+  const tips = [...new Set(L.filter(l => l.check).map(l => (PHOTOS().tips || {})[l.o.size]).filter(Boolean))];
+  return `<div class="pg"><span class="l">What to photograph</span><ol>${G.map(g => `<li>${svgI(PGI[g.k] || '', 'pgi', '0 0 48 48')}<b>${esc(g.t)}</b><small>${esc(g.d)}</small></li>`).join('')}</ol>${tips.map(t => `<p class="help tip">${esc(t)}</p>`).join('')}</div>`;
+}
+// after sending: the steps from here, the first ones already done
+function nextSteps(T) {
+  const visitIn = T.book.some(l => !l.outside), instant = T.once.lines.length || T.visit.lines.length, plan = T.visit.lines.length || T.once.lines.some(l => l.per === 'year');
+  const onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
+  const st = [{ t: 'Request sent', d: 'Reference ' + S.ref, done: true }];
+  st.push(S.sent.texted ? { t: 'We texted you', d: 'From ' + PHONE + '. Save the number: that’s us.', done: true } : { t: onlyOut ? 'We reply' : 'We get in touch', d: onlyOut ? 'Honestly: whether we can help, or who we’d recommend.' : 'Within one business day, by text or email.' });
+  if (T.check.length) st.push({ t: 'Send 3–4 photos', d: S.sent.texted ? 'Just reply to our text.' : 'Text them to ' + PHONE + '.' }, { t: 'Your price', d: 'Within one business day of your photos.' });
+  if (visitIn) st.push({ t: 'Your site visit', d: S.sent.visit ? S.sent.visit + '. We confirm the arrival time.' : 'At a time that suits you.' }, { t: 'Your written price', d: 'Sent after the visit.' });
+  if (!onlyOut) st.push(instant && !T.check.length && !visitIn ? { t: plan ? 'Your first visit' : 'Work day', d: plan ? 'Season visits run ' + SEASON().label + '.' : 'On a date we agree with you.' } : { t: 'Work begins', d: 'Once you’re happy with the price.' });
+  const now = st.findIndex(x => !x.done);
+  return `<div class="card nx"><h2>What happens next</h2><ol class="steps">${st.map((x, i) => `<li class="${x.done ? 'done' : i === now ? 'now' : ''}"><span class="n" aria-hidden="true">${x.done ? '✓' : i + 1}</span><span><b>${esc(x.t)}</b><small>${esc(x.d)}</small>${x.done ? '<span class="sr-only"> (done)</span>' : ''}</span></li>`).join('')}</ol></div>`;
+}
+// small drawings for the yard questions
+const FPIC = (() => {
+  const slope = y => { const yt = y[0] + (y[1] - y[0]) * 40 / 56; return `<path d="M4 ${y[0]}L60 ${y[1]}V38H4z" fill="${LG}"/><path d="M44 ${yt.toFixed(1)}v-5"/><circle cx="44" cy="${(yt - 9).toFixed(1)}" r="4.2" fill="#fff"/>`; };
+  const fence = (a, b) => `<path d="M3 36h58"/><path d="M4 12v24M4 18h${a - 4}M4 28h${a - 4}M${a} 10v26M${b} 10v26M${b} 18H60M${b} 28H60M60 12v24"/>`;
+  const blades = (h, n) => Array.from({ length: n }, (_, i) => { const x = 8 + i * (48 / (n - 1)); return `M${x.toFixed(1)} 34q${i % 2 ? 2 : -2} -${h / 2} ${i % 2 ? 1 : -1} -${h}`; }).join('');
+  return {
+    'slope:flat': slope([30, 30]), 'slope:moderate': slope([34, 22]), 'slope:steep': slope([37, 8]),
+    'access:direct': fence(16, 48) + `<path d="M23 23h18M37 19l4 4-4 4"/>`,
+    'access:restricted': fence(28, 36) + `<path d="M29 23h6"/><path d="M8 36v-4h6v-4h6" stroke-width="1.4"/>`,
+    'condition:light': `<path d="M4 34h56"/><path d="${blades(5, 9)}"/>`,
+    'condition:normal': `<path d="M4 34h56"/><path d="${blades(11, 9)}"/>`,
+    'condition:heavy': `<path d="M4 34h56"/><path d="${blades(26, 11)}"/><path d="M20 30c0-4 2-6 6-6-1 4-3 6-6 6zM44 31c0-4 2-6 6-6-1 4-3 6-6 6z" fill="${LG}"/>`,
+    'ground:normal': `<path d="M4 12h56v24H4z" fill="#f3ece0"/><path d="M4 12h56" stroke-width="3" stroke="${'#8fbf7f'}"/><path d="M14 22h.01M30 28h.01M46 20h.01M22 31h.01M52 30h.01"/>`,
+    'ground:roots': `<path d="M4 12h56v24H4z" fill="#f3ece0"/><path d="M4 12h56" stroke-width="3" stroke="#8fbf7f"/><path d="M12 13c3 6-2 9 4 17M28 13c-2 6 4 9 0 20M46 13c5 5-1 9 6 15M28 22c4 0 6 2 9 1"/>`,
+    'ground:rock': `<path d="M4 12h56v24H4z" fill="#f3ece0"/><path d="M4 12h56" stroke-width="3" stroke="#8fbf7f"/><ellipse cx="16" cy="24" rx="6" ry="4" fill="#fff"/><ellipse cx="34" cy="29" rx="7" ry="4.5" fill="#fff"/><ellipse cx="49" cy="20" rx="5" ry="3.5" fill="#fff"/>`
+  };
+})();
 function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async">` : ''; }
-function included(o, s) { const t = (o.tierScope || {})[s.tier] || o.scope; return t ? `<details><summary>What's included</summary><p>${esc(t)}</p></details>` : ''; }
 // one line's price as the customer sees it: [big figure, small print]
 function shown(l) {
   const o = l.o;
@@ -397,7 +513,8 @@ function screenDetails(h, L) {
   if (id === 'yard') {
     const fq = factorsNeeded();
     const who = L.filter(l => !l.book && !l.check && (l.o.factors || []).length).map(l => l.name);
-    h += `<h2>Slope and access</h2><p class="help">These apply to ${esc(listOf(who))}.</p><div class="card">${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><span class="l">${esc(F.label)}</span><div class="opts" role="group" aria-label="${esc(F.label)}">${F.opts.map(([v, t]) => `<button data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
+    h += `<h2>Slope and access</h2><p class="help">These apply to ${esc(listOf(who))}.</p><div class="card">${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><span class="l">${esc(F.label)}</span><div class="opts fps" role="group" aria-label="${esc(F.label)}">${F.opts.map(([v, t]) => { const [a, b] = String(t).split(' — ');
+      return `<button class="fp" data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${FPIC[k + ':' + v] ? svgI(FPIC[k + ':' + v], 'fpi', '0 0 64 40') : ''}<b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ''}</button>`; }).join('')}</div></div>`; }).join('')}
       <p class="help">These change the time on site, so they change the price.</p></div>`;
     return { h, bar: Object.assign(barSum(L, OCQ.totals(P, L)), { btn: outcomeBtn(L) }) };
   }
@@ -406,7 +523,7 @@ function screenDetails(h, L) {
   h += `<h2>${esc(o.name)}${ds.length > 1 ? ` <span class="muted small">${S.di + 1} of ${ds.length}</span>` : ''}</h2>`;
   h += `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><p class="lead">${esc(o.lead)}</p><div class="price${l.book || l.check ? ' bkp' : ''}">${esc(big)}<small>${esc(small)}</small></div></div>`;
   if (l.book || l.check) h += `<p class="help">${confirmHow(l)}</p>`;
-  if (o.includes) h += `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>`;
+  if (o.includes && !o.incl) h += `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>`;
   if (a.twice) h += `<div class="q"><span class="l">How many cleanups?</span><div class="opts" role="group" aria-label="How many cleanups"><button data-times="${o.id}" data-v="1" aria-pressed="${(s.times || 1) === 1}">Once</button><button data-times="${o.id}" data-v="2" aria-pressed="${s.times === 2}">Spring and fall (2 visits)</button></div></div>`;
   if (a.size) h += sizeBlock(o, s, a);
   if (todo !== 'size') {
@@ -421,8 +538,9 @@ function screenDetails(h, L) {
     <p class="help"><b>Regular visits ${money(l.sell)}.</b> If the grass is long, the first visit is ${money(l.firstSell || l.sell * 1.5)} (1.5×, once), because long grass takes extra passes, more trimming and more cleanup.</p></div>`;
   if (!l.book && !l.check && o.per === 'visit') h += seasonLine(l);
   }
-  h += `<div class="err small" id="dterr" role="alert"></div><p class="rmrow"><button class="lnk sm rm" data-rm="${o.id}">Don’t want ${esc(o.name.toLowerCase())}? Remove it</button></p>`;
-  h += included(o, s) + (l.flags && l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : '') + `</div>`;
+  h += `<div class="err small" id="dterr" role="alert"></div>` + included(o, s) + baBlock(baFor(o.id), 1, 'Our work');
+  h += `<p class="rmrow"><button class="lnk sm rm" data-rm="${o.id}">Don’t want ${esc(o.name.toLowerCase())}? Remove it</button></p>`;
+  h += (l.flags && l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : '') + `</div>`;
   const last = S.di + 1 >= ds.length, sum = !l.book && !l.check && (T.once.total || T.visit.total) ? barSum(L, T) : { main: esc(big), sub: esc(small) };
   return { h, bar: todo ? { main: '', sub: todo === 'size' ? 'Pick the closest size' + (a.unsure ? ' or Not sure' : '') : 'Is the grass long?', btn: last ? outcomeBtn(L) : 'Next', off: true }
     : Object.assign(sum, { btn: last ? outcomeBtn(L) : 'Next' }) };
@@ -466,7 +584,10 @@ function screenPrice(h, L, T) {
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
   if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
   if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
-  h += `</div><p class="browse"><button class="lnk" data-addmore="1">+ Add another service</button></p>`;
+  h += `</div>`;
+  { const rows = tlRows(L.map(l => l.id)); if (rows.length >= 2 || (rows.length && L.some(l => l.o.per === 'visit' || l.o.per === 'year'))) h += timeline(rows, 'When the work happens'); }
+  { const seen = new Set(), ba = L.filter(l => !asks(l) && !l.outside).flatMap(l => baFor(l.id)).filter(b => !seen.has(b.id) && seen.add(b.id)); h += baBlock(ba, 2, 'Our work'); }   // projects have no details screen: show our work here
+  h += `<p class="browse"><button class="lnk" data-addmore="1">+ Add another service</button></p>`;
   // emailing the quote is a small extra, not a second form
   h += `<div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> (usually within an hour or two).</div>`
     : S.emOpen ? `<label class="l" for="em0">Your email</label>
@@ -488,7 +609,7 @@ function screenBook(h, L, T) {
   const cur = W.includes(S.c.wh) ? S.c.wh : '';
   h += `<label class="l" for="wh">${plan ? 'When would you like your season plan to start?' : visitIn ? 'When would you like the work done?' : 'When would you like it done?'}</label>
     <select class="f" id="wh"><option value=""${cur ? '' : ' selected'}>Choose one (optional)</option>${W.map(w => `<option${w === cur ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select>`;
-  if (T.check.length) h += `<div class="note"><b>📷 Photos:</b> ${esc(listOf(T.check.map(l => l.name)))} ${T.check.length > 1 ? 'are' : 'is'} priced from photos. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</div>`;
+  if (T.check.length) h += `<div class="note"><b>📷 Photos:</b> ${esc(listOf(T.check.map(l => l.name)))} ${T.check.length > 1 ? 'are' : 'is'} priced from photos. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}${photoGuide(L)}</div>`;
   if (visitIn) { const proj = T.book.some(l => !l.outside && (P.groupsBook || []).includes(l.o.group));
     h += `<p class="help"><b>How site visits work:</b> we come by, ${proj ? 'measure and talk through options with you' : 'look at the work with you'}, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}${ON().planFee && proj ? ` A larger project that needs a full design gets a price range at the visit first; a detailed plan and proposal is then ${money0(ON().planFee)}, credited in full when you go ahead.` : ''}</p>`; }
   h += `</div>`;
@@ -720,11 +841,12 @@ function renderSent(T, L) {
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
   if (S.sent.how === 'form' && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
-  if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>Photos of the work area from a few angles are best. We text your price within one business day.</div>`;
-  else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
+  if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
+  else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
+  if (S.sent.how === 'form') h += nextSteps(T);
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
-  $('#app').querySelectorAll('[data-edit]').forEach(b => b.remove());
+  $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
   $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
@@ -772,6 +894,7 @@ function bind() {
   document.querySelectorAll('[data-gopc]').forEach(b => b.onclick = () => { currentFrom = S.step; go('where'); });
   document.querySelectorAll('[data-emopen]').forEach(b => b.onclick = () => { S.emOpen = true; render(); const e = $('#em0'); if (e) e.focus(); });
   const pj = $('#proj'); if (pj) pj.addEventListener('toggle', () => { S.projOpen = pj.open; });
+  document.querySelectorAll('[data-vday]').forEach(b => b.onclick = () => { S.vday = b.dataset.vday; render(); });
   document.querySelectorAll('[data-visit]').forEach(b => b.onclick = () => { const [date, part] = b.dataset.visit.split('|'); S.visit = date ? { date, part } : null; render(); });
   // postal code: updated in place while typing (no re-render), the Next button wakes up once it is complete
   const pc = $('#pc');
