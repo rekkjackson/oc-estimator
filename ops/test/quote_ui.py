@@ -25,7 +25,7 @@ def money0(v):
     return '$' + f'{round(v):,}'
 
 
-def open_quote(p, query='', W=390, H=800, keep_pc=None):
+def open_quote(p, query='', W=390, H=800, keep_pc=None, text=None):
     b = p.chromium.launch()
     c = b.new_context(viewport={'width': W, 'height': H}, service_workers='block', has_touch=True, timezone_id='America/Vancouver')
     attach(c)
@@ -36,7 +36,7 @@ def open_quote(p, query='', W=390, H=800, keep_pc=None):
         if req.method == 'POST':
             body = json.loads(req.post_data or '{}')
             sent.append(body)
-            return route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'ref': body.get('ref', '')}))
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps(dict({'ok': True, 'ref': body.get('ref', '')}, **({'text': text} if text and body.get('kind') == 'quote' else {}))))
         return route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': False}))
     c.route('**/api/quote*', api)
     if keep_pc:
@@ -152,7 +152,7 @@ with sync_playwright() as p:
     b.close()
 
     # 2 a website link naming services, postal code remembered on this device: straight to the details
-    b, pg, errs, sent = open_quote(p, '?s=hedge,shrubs&src=web-shrubs', keep_pc='V9P 2M9')
+    b, pg, errs, sent = open_quote(p, '?s=hedge,shrubs&src=web-shrubs', keep_pc='V9P 2M9', text='sent')
     check('link: opens on the first linked service', h2(pg).startswith('Hedge trimming') and '1 of 2' in h2(pg), h2(pg))
     rh = RANGES.get('hedge')
     if rh:
@@ -167,6 +167,15 @@ with sync_playwright() as p:
     check('link: Not sure moves on and reads "size to measure"', 'Your price' in h2(pg) and 'size to measure' in page, page[:400])
     nxt(pg)
     check('link: photos explained at booking, no visit picker', 'priced from photos' in pg.inner_text('#app') and pg.locator('.vbtn').count() == 0, pg.inner_text('#app')[:400])
+    nxt(pg)
+    pg.fill('#nm', 'Test Person')
+    pg.fill('#ph', '250 555 0100')
+    pg.fill('#ad', '1 Test Rd')
+    pg.wait_for_timeout(4200)
+    pg.click('#go')
+    pg.wait_for_selector('#done', timeout=15000)
+    page = pg.inner_text('#app')
+    check('done: says we just texted from the office number, reply there with photos', 'texted you from (778) 909-1136' in page and 'reply to our text with 3–4 photos' in page.lower() and 'Text photos now' not in page, page[:600])
     check('no page errors (link)', not errs, '; '.join(errs))
     b.close()
 

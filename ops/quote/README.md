@@ -119,5 +119,30 @@ device, so a returning visitor skips step 2. `?s=` links open on step 3; follow-
 - The filer files what the customer saw (`range`, `startsAt` on the line) as the price list's own figures and flags a page that
   showed something else. Visit steps carry `flow: 2` and the stages service, postal, details, price, book, form, sent; `funnel.js`
   counts each flow on its own steps.
-- Not yet (Phase 2/3): photo upload in the form, automatic text-back, address suggestions, satellite view. Outside V9P, maintenance
+- Not yet (Phase 3): address suggestions, satellite view. Photos come by text instead of an upload (below). Outside V9P, maintenance
   is still "priced from photos" with no number (a range there needs a decision on travel).
+
+## Automatic text from the Quo number (Phase 2, Dec 15, 2026)
+Right after a request is filed, the filer sends the customer one text from the office line, (778) 909-1136, through the Quo API.
+Customers reply in that Quo thread, photos included, so photos land where the office already works; there is no upload in the
+form and nothing is stored in Cloudflare. Wording, by kind of request (`textBackMessage` in functions/api/quote.js):
+- photo-priced work: "Hi Sam, it's Outside Concepts Landscaping. Thanks for your request (OCQ-…). To price your hedge trimming,
+  reply here with 3–4 photos of the work area. We'll text your price within one business day."
+- site visit with a time picked: "… Thanks for booking a site visit for Wed, Dec 16, morning (10 am to 1 pm). We'll text to
+  confirm your arrival time. Photos of the area help us prepare: just reply here."
+- instant prices: "… Thanks for your quote request (OCQ-…). We'll be in touch within one business day to confirm and book.
+  Questions? Reply here anytime."
+
+Texts go out at any hour. Nothing is sent until the key is added:
+1. Quo (web app) → Settings → API → Generate API key (workspace owner or admin). Copy it.
+2. Cloudflare → Workers & Pages → oc-quote → Settings → Variables and Secrets → Add → type Secret, name `QUO_API_KEY`, paste the
+   key, Save (Production). Then Deployments → latest → Retry deployment so the function picks it up.
+3. Check https://oc-quote.pages.dev/api/quote shows `"textBack": true`, then send a test quote with your own mobile.
+Optional variables: `QUO_FROM` (the sending number, default +17789091136) and `QUO_API_URL` (default
+https://api.openphone.com/v1/messages; Quo also documents api.quo.com, use that if the default ever stops answering).
+
+Rules: one text per request (a resend of the same reference is not texted again), North American numbers only, never when the
+hidden field is filled or the bot check failed, and at most 30 texts an hour from the whole site. A failed text never affects
+the request: it is filed as usual, and the confirmation page then shows the old "text photos to (778) 909-1136" note. When the
+text went out, the page says "We've just texted you from (778) 909-1136" and asks for photos in reply to that text. Quo may bill
+API texts per message (check the plan); replies and photos show in the Quo inbox like any other conversation.

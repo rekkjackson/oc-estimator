@@ -167,8 +167,48 @@ export async function onRequestPost({ request, env }) {
     } else return json({ ok: false, error: 'window closed', slots: await slotList(env, repo).catch(() => null) }, 409);
   }
   const ok = await put(env, repo, `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Instant quote ${rec.ref} — ${rec.contact.name}`, rec, false);
-  if (ok !== true) return json({ ok: false, error: 'store failed ' + ok }, 502);
-  return json({ ok: true, ref: rec.ref });
+  if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
+  // a repeat send of a quote already filed never texts the customer a second time
+  const text = ok === true ? await textBack(env, request, rec, hp) : 'skipped';
+  return json({ ok: true, ref: rec.ref, text });
+}
+
+// ---- text-back: right after a lead is filed, one text from the Quo business number (needs the secret QUO_API_KEY; optional
+// QUO_FROM, default the office line, and QUO_API_URL). The customer replies in that Quo thread, photos included, so the office
+// sees them with the conversation. Never for a lead that may be spam (hidden field filled, bot check failed), only to a
+// North American number, at most 30 texts an hour from the whole site. A failed text never affects the lead.
+// Returns 'sent', 'off' (no key), 'skipped' or 'failed <reason>'.
+export function textBackMessage(rec, P = PRICES) {
+  const first = (String(rec.contact.name || '').trim().split(/\s+/)[0] || '').replace(/[^A-Za-zÀ-ÿ'-]/g, '').slice(0, 20);
+  const name = s => (P.offerings.find(o => o.id === s.id) || {}).name || '';
+  const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const photos = rec.lines.filter(l => l.kind === 'quickCheck').map(l => name(l).toLowerCase()).filter(Boolean);
+  const visit = rec.lines.some(l => l.kind === 'siteVisit'), outside = rec.lines.length && rec.lines.every(l => l.kind === 'outside');
+  const priced = rec.lines.some(l => l.kind === 'priced');
+  const out = [`Hi${first ? ' ' + first : ''}, it's Outside Concepts Landscaping.`];
+  if (rec.visit && rec.visit.label) out.push(`Thanks for booking a site visit for ${rec.visit.label}. We'll text to confirm your arrival time.`);
+  else if (visit) out.push(`Thanks for booking a site visit (${rec.ref}). We'll text you to set a time.`);
+  else out.push(`Thanks for your ${outside ? 'enquiry' : priced && !photos.length ? 'quote request' : 'request'} (${rec.ref}).`);
+  if (photos.length) out.push(`To price your ${list(photos)}, reply here with 3–4 photos of the work area. We'll text your price within one business day.`);
+  else if (visit) out.push('Photos of the area help us prepare: just reply here.');
+  else if (priced) out.push("We'll be in touch within one business day to confirm and book. Questions? Reply here anytime.");
+  else out.push("We'll get back to you within one business day. Questions? Reply here anytime.");
+  return out.join(' ');
+}
+export const mobileE164 = v => { const d = String(v || '').replace(/\D/g, ''); const n = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+  return /^[2-9]\d{2}[2-9]\d{6}$/.test(n) ? '+1' + n : ''; };
+async function textBack(env, request, rec, hp) {
+  if (!env.QUO_API_KEY) return 'off';
+  if (hp || /^(failed|no token)/.test(rec.botCheck)) return 'skipped';
+  const to = mobileE164(rec.contact.phone); if (!to) return 'skipped';
+  if (typeof caches !== 'undefined' && await limited(request, 'text-all', 30, true)) return 'skipped';
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(env.QUO_API_URL || 'https://api.openphone.com/v1/messages', { method: 'POST', signal: ctl.signal,
+      headers: { Authorization: String(env.QUO_API_KEY).trim(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: textBackMessage(rec).slice(0, 1600), from: env.QUO_FROM || '+17789091136', to: [to] }) });
+    return r.ok ? 'sent' : 'failed ' + r.status;
+  } catch (x) { return 'failed ' + (x && x.name === 'AbortError' ? 'timeout' : 'network'); } finally { clearTimeout(tm); }
 }
 
 // Recompute every priced line from the published price list and compare with what the page sent.
@@ -271,7 +311,7 @@ async function put(env, repo, path, message, rec, upsert) {
   if (upsert) { const g = await fetch(url, { headers }); if (g.ok) { const j = await g.json().catch(() => ({})); if (j.sha) body.sha = j.sha; } }
   const r = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
   // a repeat send of the same quote (already filed under this reference) counts as filed
-  if (!upsert && r.status === 422) { const g = await fetch(url, { headers }); if (g.ok) return true; }
+  if (!upsert && r.status === 422) { const g = await fetch(url, { headers }); if (g.ok) return 'dup'; }
   return r.ok ? true : r.status;
 }
 // windows on offer with spots left (no personal data)
@@ -286,7 +326,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-15', priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-15b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

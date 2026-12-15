@@ -17,9 +17,11 @@ const E = OCE.Engine(P);
 
 // ---- fake GitHub contents API
 const store = new Map(), vers = new Map(); let puts = 0, failNext = 0, slotsDown = false, raceOnce = false;
+const texts = []; let textStatus = 202;   // fake Quo messages API
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), key = u.split('/contents/')[1];
   const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  if (u.startsWith('https://api.openphone.com/')) { texts.push({ auth: opt.headers.Authorization, body: JSON.parse(opt.body) }); return res(textStatus, {}); }
   if (!key) return res(404, {});
   if (slotsDown && key === 'leads/slots.json') return res(500, {});
   if ((opt.method || 'GET') === 'GET') return store.has(key) ? res(200, { sha: 'sha' + (vers.get(key) || 0), content: Buffer.from(JSON.stringify(store.get(key))).toString('base64') }) : res(404, {});
@@ -175,5 +177,28 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('if the window cannot be recorded the lead is still filed, marked not held', rf.status === 200 && rf.rec.visit.held === false && /NOT HELD/.test(rf.rec.subject), rf.rec && rf.rec.visit);
   ok('slot file holds references only', Object.values(store.get('leads/slots.json')).flat().every(x => /^OCQ-/.test(x)), store.get('leads/slots.json')); }
 
+// 20 text-back from the Quo number: only with the key, once per lead, never for possible spam, wording by kind of request
+{ const hedge = () => payload([pageLine('hedge', 'X', 25, F0, { kind: 'quickCheck' })], { check: ['hedge'] });
+  const off = await (await post(hedge())).json();
+  ok('no Quo key: no text, lead filed', off.ok && off.text === 'off' && texts.length === 0, off);
+  env.QUO_API_KEY = 'quo-test-key';
+  const p = hedge(), r = await (await post(p)).json(), t = texts[texts.length - 1];
+  ok('photo request: one text to the customer from the office line, asking for photos', r.text === 'sent' && texts.length === 1 && t.auth === 'quo-test-key' && t.body.from === '+17789091136' && t.body.to.join() === '+12505550100'
+    && t.body.content.startsWith("Hi Test, it's Outside Concepts Landscaping. Thanks for your request (" + p.ref + ').') && /To price your hedge trimming, reply here with 3–4 photos of the work area\. We'll text your price within one business day\.$/.test(t.body.content), [r, t]);
+  const again = await (await post(p)).json();
+  ok('the same quote sent twice is texted once', again.ok && again.text === 'skipped' && texts.length === 1, again);
+  const w = OCQ.visitWindows(P)[2], v = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '' }], { book: ['patio'], visit: { date: w.date, part: w.part } });
+  const rv = await (await post(v)).json(), tv = texts[texts.length - 1].body.content;
+  ok('site visit with a time: names the window and asks for photos of the area', rv.text === 'sent' && tv.includes('Thanks for booking a site visit for ' + OCQ.visitLabel(P, w.date, w.part) + ". We'll text to confirm your arrival time.") && tv.endsWith('Photos of the area help us prepare: just reply here.'), tv);
+  const m = payload([pageLine('mow', 'X', 2500, F0, { first: false, freq: '1w' })]); await post(m); const tm = texts[texts.length - 1].body.content;
+  ok('instant quote: confirm and book within one business day', tm === "Hi Test, it's Outside Concepts Landscaping. Thanks for your quote request (" + m.ref + "). We'll be in touch within one business day to confirm and book. Questions? Reply here anytime.", tm);
+  const n0 = texts.length;
+  const spam = hedge(); spam.botcheck = 'filled'; const rs = await (await post(spam)).json();
+  const nophone = hedge(); nophone.contact = Object.assign({}, nophone.contact, { ph: '12345' }); const rn = await (await post(nophone)).json();
+  ok('no text when the hidden field is filled or the number is not North American', rs.text === 'skipped' && rn.text === 'skipped' && texts.length === n0, [rs, rn]);
+  textStatus = 500; const rf = await post(hedge()), jf = await rf.json(); textStatus = 202;
+  ok('a failed text never affects the lead', rf.status === 200 && jf.ok && jf.text === 'failed 500', jf);
+  ok('mobile numbers: 10 or 11 digits, North American only', filer.mobileE164('(250) 555-0100') === '+12505550100' && filer.mobileE164('1-778-909-1136') === '+17789091136' && filer.mobileE164('+44 20 7946 0958') === '' && filer.mobileE164('555-0100') === '');
+  delete env.QUO_API_KEY; }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
