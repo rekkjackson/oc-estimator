@@ -153,7 +153,8 @@ function add(id, times) {
 }
 // Homeworks' newer image host resizes on request: smaller files on phones
 const sized = (u, w) => /^https:\/\/files\.copilotcrm\.com\//.test(u || '') ? u.split('?')[0] + '?width=' + w + '&format=auto' : u;
-const rangeTxt = r => r[0] === r[1] ? 'about ' + money0(r[0]) : money0(r[0]) + ' to ' + money0(r[1]);
+// a range under 10% wide reads as one figure (the higher end)
+const rangeTxt = r => r[1] <= r[0] * 1.1 ? 'about ' + money0(r[1]) : money0(r[0]) + ' to ' + money0(r[1]);
 const FROM = {};
 // the small line under a service tile: what kind of price they will get
 function fromPrice(o) {
