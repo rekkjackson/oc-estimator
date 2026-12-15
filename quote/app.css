@@ -205,3 +205,36 @@ html{scroll-padding-bottom:120px}
 @media(max-width:560px){.vw{gap:6px}.vbtn{padding:8px 8px}.vbtn span{font-size:15px;line-height:1.2}.vbtn small{white-space:normal}}
 /* as many columns as that day has windows (the 4–6 pm window is summer only) */
 .vw{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
+/* size pictures (Dec 15 design): question with legend, cards with a radio mark, then "Not sure?" and "Enter the exact area" */
+.szq{display:flex;align-items:flex-end;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin:14px 0 10px}
+.szq .l{display:block;margin:0;font:700 20px/1.2 var(--head);color:var(--ink)}.szq .pick{margin:4px 0 0}
+.legend{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:14.5px;color:#6b4a12;white-space:nowrap}
+.legend i{width:18px;height:18px;border-radius:5px;background:#f8bf3c;border:1.5px solid #c98a12}
+.szs{gap:10px}
+.sz{border:1.5px solid #d6ddd4;border-radius:14px;background:#fff;transition:border-color .15s,background .15s}
+.sz .szimg{display:block;background:linear-gradient(#f6f8f4,#eef2eb);border-bottom:1px solid #e6ebe3}
+.sz .szimg img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;background:none}
+.szs.rnd .sz .szimg img{aspect-ratio:1.12;object-fit:contain;padding:6px 8px 4px}
+.sz .szt{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 12px 0}
+.sz .szt b{padding:0;font:700 18px/1.15 var(--head)}
+.sz .szd{display:block;padding:3px 12px 0;font-size:14.5px;line-height:1.3;color:var(--ink)}
+.sz small{padding:6px 12px 12px;font-size:13.5px}
+.rd{flex:none;width:24px;height:24px;border-radius:50%;border:1.5px solid #a9b4a7;background:#fff;display:grid;place-items:center}
+[aria-pressed=true] > .rd,[aria-pressed=true] .szt .rd{border-color:var(--fir2);background:var(--fir2)}
+[aria-pressed=true] > .rd::after,[aria-pressed=true] .szt .rd::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
+.sz[aria-pressed=true]{border:2px solid var(--fir2);background:#f1f8ef;box-shadow:none}
+.sz[aria-pressed=true] .szimg{background:linear-gradient(#ebf5e8,#e2efde)}
+.sz[aria-pressed=true] .szt b{color:var(--fir2)}
+.szx{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.szx.one{grid-template-columns:1fr}
+.sz2{display:flex;align-items:center;gap:14px;text-align:left;font:inherit;color:inherit;background:#fff;border:1.5px solid #d6ddd4;border-radius:14px;padding:14px 16px;min-height:72px;cursor:pointer}
+.sz2:hover,.sz:hover{border-color:var(--brand)}
+.sz2 > span{flex:1}.sz2 b{display:block;font:700 17px/1.2 var(--head)}.sz2 small{display:block;color:var(--mut);font-size:14px;margin-top:2px}
+.sz2 .ico{flex:none;width:40px;height:32px;color:var(--fir2)}
+.sz2[aria-pressed=true]{border:2px solid var(--fir2);background:#f1f8ef}
+@media(max-width:560px){.szs{gap:8px}.szx{grid-template-columns:1fr;gap:8px}.sz .szt{padding:8px 10px 0}.sz .szt b{font-size:16px}.sz .szd{padding:2px 10px 0;font-size:13.5px}.sz small{padding:5px 10px 10px;font-size:12.5px}.rd{width:22px;height:22px}.szq .l{font-size:18px}.sz2{min-height:64px;padding:12px 14px}}
+/* the older ".sz span" rule is more specific than the classes above: restate them */
+.sz span.szimg{padding:0}
+.sz span.szt{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 12px 0;font-size:inherit}
+.sz span.szd{padding:3px 12px 0;font-size:14.5px}
+@media(max-width:560px){.sz span.szt{padding:8px 10px 0}.sz span.szd{padding:2px 10px 0;font-size:13.5px}}
+@media(hover:none){.sz2:hover,.sz:hover{border-color:#d6ddd4}.sz[aria-pressed=true]:hover,.sz2[aria-pressed=true]:hover{border-color:var(--fir2)}}

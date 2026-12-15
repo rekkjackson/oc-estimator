@@ -345,14 +345,23 @@ function sizeBlock(o, s, a) {
   const unsure = a.unsure ? `<button class="sz unsure" data-unsure="${o.id}" aria-pressed="${!!s.unsure}"><span class="ck" aria-hidden="true">✓</span><b>Not sure</b><span>We’ll measure at the visit</span></button>` : '';
   if (!look) return head + `<div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${pressed(i)}">${esc(n)}<br><small>${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}
         ${a.unsure ? `<button data-unsure="${o.id}" aria-pressed="${!!s.unsure}">Not sure</button>` : ''}${numIn}</div>${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
-  const exact = !s.unsure && (S.exact[o.id] || (!(s.todo && s.todo.size) && s.preset < 0));
-  return head + `<p class="help pick">Tap the picture closest to your property.${Z.help ? ' ' + esc(Z.help) : ''}</p>
-      <div class="szs n${look.length}${a.unsure ? ' u' : ''}" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${pressed(i)}">
-        <img src="${esc(look[i].img)}" alt="" width="200" height="150" loading="lazy" decoding="async"><span class="ck" aria-hidden="true">✓</span>
-        <b>${esc(n)}</b><span>${esc(look[i].t)}</span><small>about ${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}${unsure}</div>
-      ${exact ? `<div class="exact"><label class="small" for="q-${o.id}">${s.preset < 0 ? 'Your size' : 'Or enter the exact size'}</label>${numIn}${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}</div>`
-        : s.unsure ? '' : `<button type="button" class="lnk sm" data-exact="${o.id}">Know the exact size? Enter it</button>`}`;
+  const ex = !s.unsure && !!S.exact[o.id], exact = !s.unsure && (ex || (!(s.todo && s.todo.size) && s.preset < 0));
+  const on = i => pressed(i) && !ex, rd = '<i class="rd" aria-hidden="true"></i>';
+  const q = Z.q || Z.label, legend = Z.legend ? `<span class="legend"><i aria-hidden="true"></i>${esc(Z.legend)}</span>` : '';
+  const notSure = a.unsure ? `<button class="sz2" data-unsure="${o.id}" aria-pressed="${!!s.unsure}">${ICON.tape}<span><b>Not sure?</b><small>${isBook(o) ? 'We’ll measure at your free visit.' : 'We’ll work it out from your photos.'}</small></span>${rd}</button>` : '';
+  const enter = `<button class="sz2" data-exact="${o.id}" aria-pressed="${ex}">${ICON.ruler}<span><b>Enter the exact ${Z.unit === 'sq ft' ? 'area' : 'size'}</b><small>Use your measurements.</small></span>${rd}</button>`;
+  return `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>
+      <div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
+        <span class="szimg"><img src="${esc(look[i].img)}" alt="" loading="lazy" decoding="async"></span>
+        <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span><small>About ${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}</div>
+      <div class="szx${notSure ? '' : ' one'}">${notSure}${enter}</div>
+      ${exact ? `<div class="exact"><label class="small" for="q-${o.id}">${ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : ''}`;
 }
+// small line icons for the two extra size choices
+const ICON = {
+  tape: '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><circle cx="14" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="14" cy="16" r="4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M14 27h22v-6h-3M26 27v-3M30 27v-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  ruler: '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><rect x="4" y="11" width="32" height="10" rx="2" transform="rotate(-35 20 16)" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12.5 22.5l-2-3M17 19.3l-1.3-2M21.5 16.2l-2-3M26 13l-1.3-2M30.4 9.9l-2-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'
+};
 function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async">` : ''; }
 function included(o, s) { const t = (o.tierScope || {})[s.tier] || o.scope; return t ? `<details><summary>What's included</summary><p>${esc(t)}</p></details>` : ''; }
 // one line's price as the customer sees it: [big figure, small print]
@@ -736,7 +745,7 @@ function bind() {
   // a size picture on a screen that asks nothing else moves straight on
   const onlySize = id => { const l = lines().find(x => x.id === id), a = l && asks(l); return a && !pending(l) && !a.tiers && !a.freq && !a.first && !a.twice; };
   const pickNext = id => { if (S.step === 'details' && onlySize(id)) setTimeout(() => { if (S.step === 'details' && detailSteps()[S.di] === id) next(); }, 350); };
-  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; if (s.todo) s.todo.size = false; render(); pickNext(s.id); });
+  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); pickNext(s.id); });
   document.querySelectorAll('[data-unsure]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unsure), o = off(s.id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);
     s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); pickNext(s.id); });
   document.querySelectorAll('[data-exact]').forEach(b => b.onclick = () => { const id = b.dataset.exact; S.exact[id] = true; render(); const q = document.getElementById('q-' + id); if (q) { q.focus(); q.select(); } });

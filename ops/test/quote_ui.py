@@ -113,6 +113,10 @@ with sync_playwright() as p:
     check('garden care: a size picture on a size-only screen moves straight on', h2(pg).startswith('Seasonal cleanup'), h2(pg))
     check('cleanup: spring and fall already chosen by the package, asked before the size', pg.locator('[data-times=cleanup][data-v="2"]').get_attribute('aria-pressed') == 'true'
           and pg.evaluate("document.querySelector('[data-times=cleanup]').getBoundingClientRect().top < document.querySelector('.szs').getBoundingClientRect().top"))
+    check('cleanup: asks "Which areas need cleanup?" with the cleanup-area pictures', 'Which areas need cleanup?' in pg.inner_text('#c-cleanup') and 'Cleanup area' in pg.inner_text('#c-cleanup')
+          and pg.locator('#c-cleanup .sz').count() == 4 and pg.locator('#c-cleanup .sz2').count() == 2 and 'Front and back yards' in pg.inner_text('#c-cleanup'), pg.inner_text('#c-cleanup')[:300])
+    pg.wait_for_timeout(500)
+    check('cleanup: the pictures load', pg.evaluate("[...document.querySelectorAll('#c-cleanup .sz img')].every(i => i.complete && i.naturalWidth > 200)"))
     pg.click('[data-unsure=cleanup]')
     pg.wait_for_timeout(400)
     rc = RANGES['cleanup'][1]

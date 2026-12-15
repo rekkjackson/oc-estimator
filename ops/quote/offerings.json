@@ -695,7 +695,7 @@
    ]
   },
   "yard": {
-   "label": "Area to clean up",
+   "label": "Area to clean up", "q": "Which areas need cleanup?", "legend": "Cleanup area", "render": true,
    "unit": "sq ft",
    "presets": [
     [
@@ -719,19 +719,19 @@
    "look": [
     {
      "t": "Front yard only",
-     "img": "img/sizes/yard-1.svg"
+     "img": "img/sizes/yard-1.png"
     },
     {
-     "t": "Front and back yard",
-     "img": "img/sizes/yard-2.svg"
+     "t": "Front and back yards",
+     "img": "img/sizes/yard-2.png"
     },
     {
-     "t": "A whole typical lot",
-     "img": "img/sizes/yard-3.svg"
+     "t": "Front, back & sides",
+     "img": "img/sizes/yard-3.png"
     },
     {
      "t": "Large lot or acreage",
-     "img": "img/sizes/yard-4.svg"
+     "img": "img/sizes/yard-4.png"
     }
    ]
   },
