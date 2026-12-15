@@ -200,3 +200,6 @@ html{scroll-padding-bottom:120px}
 .mrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
 .mrow b{font-weight:700}.mrow small{display:block;color:var(--mut);font-size:13.5px}
 .note.undo{display:flex;align-items:center;gap:10px;justify-content:space-between}
+/* three 2-hour visit windows a day */
+.vw{grid-template-columns:repeat(3,1fr)}
+@media(max-width:560px){.vw{gap:6px}.vbtn{padding:8px 8px}.vbtn span{font-size:15px;line-height:1.2}.vbtn small{white-space:normal}}

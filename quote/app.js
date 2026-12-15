@@ -122,7 +122,7 @@ function visitPicker() {
   return `<div class="visit" id="visit"><span class="l">Pick a time for your site visit <span class="muted small">(optional)</span></span>
     <p class="help">We do site visits ${V.days.map(d => DAYNAME[d]).join(' and ')}. Choose a window and we’ll confirm your exact arrival time.</p>
     <div role="group" aria-label="Site visit time">${days.map(d => `<div class="vday"><b>${esc(OCQ.visitLabel(P, d.date, d.w[0].part).split(', ').slice(0, 2).join(', '))}</b><div class="vw">${d.w.map(w => { const win = V.windows.find(x => x.id === w.part), full = w.left === 0;
-      return `<button type="button" class="vbtn" data-visit="${w.date}|${w.part}" aria-pressed="${on(w)}"${full ? ' disabled' : ''}><span>${esc(cap(win.name))}</span><small>${esc(win.hours)}</small><i>${full ? 'Full' : w.left == null ? '' : w.left === 1 ? '1 spot left' : w.left + ' spots left'}</i></button>`; }).join('')}</div></div>`).join('')}
+      return `<button type="button" class="vbtn" data-visit="${w.date}|${w.part}" aria-pressed="${on(w)}"${full ? ' disabled' : ''}><span>${esc(cap(win.name))}</span><small>${esc(win.hours)}</small><i>${full ? 'Taken' : w.left == null || (V.perWindow || 1) === 1 ? '' : w.left === 1 ? '1 spot left' : w.left + ' spots left'}</i></button>`; }).join('')}</div></div>`).join('')}
     <button type="button" class="vbtn none" data-visit="" aria-pressed="${!S.visit}">No preference: contact me to arrange a time</button></div></div>`;
 }
 const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w': 32, '2w': 16 } };
@@ -695,7 +695,7 @@ const mailto = (subject, text) => 'mailto:' + OFFICE + '?subject=' + encodeURICo
 // "Add to my calendar" for a requested visit window (a small .ics file; times are local to the property)
 function icsHref(vw) {
   const V = ON().visits || {}, w = (V.windows || []).find(x => x.id === vw.part); if (!w) return '';
-  const m = /(\d{1,2})(?::(\d\d))?\s*(am|pm)?\s*to\s*(\d{1,2})(?::(\d\d))?\s*(am|pm)/i.exec(w.hours || ''); if (!m) return '';
+  const m = /(\d{1,2})(?::(\d\d))?\s*(am|pm)?\s*(?:to|[–-])\s*(\d{1,2})(?::(\d\d))?\s*(am|pm)/i.exec(w.hours || ''); if (!m) return '';
   const h24 = (h, ap) => (+h % 12) + (/pm/i.test(ap) ? 12 : 0), d = vw.date.replace(/-/g, '');
   const t = (h, mi) => String(h).padStart(2, '0') + (mi || '00') + '00';
   const a = t(h24(m[1], m[3] || m[6]), m[2]), b = t(h24(m[4], m[6]), m[5]);

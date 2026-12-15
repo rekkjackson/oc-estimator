@@ -163,10 +163,12 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('windows on offer are listed with spots left', first.ok && first.slots.length >= 4 && first.slots.every(s => s.left === cap && /^\d{4}-\d{2}-\d{2}$/.test(s.date)) && [3, 6].includes(new Date(w.date + 'T12:00:00Z').getUTCDay()), first.slots && first.slots.slice(0, 3));
   const patio = () => ({ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: 'Signature', q: 300, unit: 'sq ft', per: 'once', t: 'S' });
   const a = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part } }); const ra = await send(a);
-  ok('a quote can hold a window; the record names it', ra.status === 200 && ra.rec.visit.held === true && ra.rec.visit.date === w.date && /\((10 am to 1 pm|1 to 4 pm)\)$/.test(ra.rec.visit.label) && / — visit /.test(ra.rec.subject), ra.rec && ra.rec.visit);
+  ok('a quote can hold a window; the record names it', ra.status === 200 && ra.rec.visit.held === true && ra.rec.visit.date === w.date && /\((10 am–12 pm|1–3 pm|4–6 pm)\)$/.test(ra.rec.visit.label) && / — visit /.test(ra.rec.subject), ra.rec && ra.rec.visit);
   const again = await send(a); ok('sending the same quote again does not take a second spot', again.status === 200 && (await get()).slots[0].left === cap - 1);
-  raceOnce = true; const b2 = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part } }); const rb = await send(b2);
-  ok('two customers at the same moment: the later one loses the last spot and is offered the rest', cap === 2 ? (rb.status === 409 && rb.body.error === 'window full' && rb.body.slots[0].left === 0) : true, rb);
+  // the last spot of a window (with one visit per window, the next window) taken by someone else at the same moment
+  const ri = cap === 1 ? 1 : 0, wr = first.slots[ri];
+  raceOnce = true; const b2 = payload([patio()], { book: ['patio'], visit: { date: wr.date, part: wr.part } }); const rb = await send(b2);
+  ok('two customers at the same moment: the later one loses the last spot and is offered the rest', rb.status === 409 && rb.body.error === 'window full' && rb.body.slots[ri].left === 0, rb);
   const c3 = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part } }); const rc = await post(c3);
   ok('a full window answers 409 and files nothing', rc.status === 409 && ![...store.keys()].some(k => k.endsWith(c3.ref + '.json')) && (await get()).slots[0].left === 0);
   const d4 = payload([patio()], { book: ['patio'], visit: { date: '2020-01-01', part: 'am' } }); const rd = await post(d4);
@@ -187,7 +189,7 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
     && t.body.content.startsWith("Hi Test, it's Outside Concepts Landscaping. Thanks for your request (" + p.ref + ').') && /To price your hedge trimming, reply here with 3–4 photos of the work area\. We'll text your price within one business day\.$/.test(t.body.content), [r, t]);
   const again = await (await post(p)).json();
   ok('the same quote sent twice is texted once', again.ok && again.text === 'skipped' && texts.length === 1, again);
-  const w = OCQ.visitWindows(P)[2], v = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '' }], { book: ['patio'], visit: { date: w.date, part: w.part } });
+  const w = OCQ.visitWindows(P).slice(-1)[0], v = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '' }], { book: ['patio'], visit: { date: w.date, part: w.part } });
   const rv = await (await post(v)).json(), tv = texts[texts.length - 1].body.content;
   ok('site visit with a time: names the window and asks for photos of the area', rv.text === 'sent' && tv.includes('Thanks for booking a site visit for ' + OCQ.visitLabel(P, w.date, w.part) + ". We'll text to confirm your arrival time.") && tv.endsWith('Photos of the area help us prepare: just reply here.'), tv);
   const m = payload([pageLine('mow', 'X', 2500, F0, { first: false, freq: '1w' })]); await post(m); const tm = texts[texts.length - 1].body.content;

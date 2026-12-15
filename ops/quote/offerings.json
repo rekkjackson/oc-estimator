@@ -1195,15 +1195,20 @@
     {
      "id": "am",
      "name": "morning",
-     "hours": "10 am to 1 pm"
+     "hours": "10 am–12 pm"
+    },
+    {
+     "id": "md",
+     "name": "early afternoon",
+     "hours": "1–3 pm"
     },
     {
      "id": "pm",
-     "name": "afternoon",
-     "hours": "1 to 4 pm"
+     "name": "late afternoon",
+     "hours": "4–6 pm"
     }
    ],
-   "perWindow": 2,
+   "perWindow": 1,
    "daysAhead": 21,
    "cutoffHour": 15,
    "tz": "America/Vancouver",

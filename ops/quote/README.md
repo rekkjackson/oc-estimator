@@ -71,7 +71,8 @@ Follow-up and drop-off (Dec 2026):
 - Wording: "billed per visit. Change or cancel any time with 14 days' notice." and "No payment now" under the send button (owner approved).
 
 Site-visit windows (Dec 2026): `online.visits` in offerings.json = estimating days (0 = Sunday … 6 = Saturday; now Wednesday and
-Saturday), the windows in a day (morning 10 to 1, afternoon 1 to 4), `perWindow` spots (2), `daysAhead` (21), `cutoffHour`
+Saturday), the windows in a day (from Dec 15: morning 10 am–12 pm, early afternoon 1–3 pm, late afternoon 4–6 pm, each long
+enough for one visit plus travel), `perWindow` spots (1), `daysAhead` (21), `cutoffHour`
 (3 pm Pacific the day before closes tomorrow's windows) and `closed` dates (add a date here to block a day off). A project quote
 offers the windows with spots left; picking one is optional. The filer holds the spot in `leads/slots.json` in the leads repo
 (references only) and the quote record carries `visit { date, part, label, held }`. A full window answers 409 and the page offers
@@ -128,7 +129,7 @@ Customers reply in that Quo thread, photos included, so photos land where the of
 form and nothing is stored in Cloudflare. Wording, by kind of request (`textBackMessage` in functions/api/quote.js):
 - photo-priced work: "Hi Sam, it's Outside Concepts Landscaping. Thanks for your request (OCQ-…). To price your hedge trimming,
   reply here with 3–4 photos of the work area. We'll text your price within one business day."
-- site visit with a time picked: "… Thanks for booking a site visit for Wed, Dec 16, morning (10 am to 1 pm). We'll text to
+- site visit with a time picked: "… Thanks for booking a site visit for Wed, Dec 16, morning (10 am–12 pm). We'll text to
   confirm your arrival time. Photos of the area help us prepare: just reply here."
 - instant prices: "… Thanks for your quote request (OCQ-…). We'll be in touch within one business day to confirm and book.
   Questions? Reply here anytime."
