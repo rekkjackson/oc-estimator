@@ -189,3 +189,6 @@ body[data-hero="1"] .needs{margin-top:14px}
 .needhd h2{margin:6px 0 4px}
 @media(max-width:560px){.needs{grid-template-columns:1fr 1fr;gap:8px}.need .nt b{font-size:17px}.need .nt{padding:10px 10px 11px}.need .nt small{font-size:12.5px}}
 @media(min-width:561px){.needs{grid-template-columns:repeat(3,1fr);gap:12px}.need{aspect-ratio:4/3.3}}
+/* a field or button that gets focus is never hidden behind the bottom bar */
+html{scroll-padding-bottom:120px}
+.mint{background:#f3f7f1;border-radius:8px;padding:8px 10px}

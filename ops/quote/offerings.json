@@ -1165,7 +1165,7 @@
     "gardencare",
     "cleanup"
    ],
-   "text": "Mowing at the price shown, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement."
+   "text": "Mowing at the price shown, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement.", "textFar": "Mowing priced from a few photos of your lawn, plus garden care visits and a spring and fall cleanup priced at one free site visit. One season agreement."
   },
   "assessFreeLocal": true,
   "assessFree": true,
@@ -1213,7 +1213,7 @@
   },
   "photos": {
    "phone": "(778) 909-1136",
-   "text": "Text 3–4 photos to (778) 909-1136 (or reply to our email) and we send your price within one business day."
+   "text": "Text 3–4 photos of the work area to (778) 909-1136, or just reply to our text. We send your price within one business day of getting your photos."
   },
   "needs": [
    {
@@ -1270,7 +1270,8 @@
    {
     "id": "irrigation",
     "title": "Sprinklers that just work",
-    "sub": "Start-up, tune-up, winterizing, repairs",
+    "sub": "Start-up, tune-up and winterizing",
+    "note": "Water running, a leak or a broken sprinkler? Call or text (778) 909-1136. A request here doesn't send a crew.",
     "img": "img/irrigation-repair.jpg",
     "ids": [
      "irrcare",

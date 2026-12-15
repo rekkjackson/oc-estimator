@@ -18,7 +18,7 @@ const AREAS = { V9P: ['Parksville, Nanoose Bay and Fairwinds', true], V9K: ['Qua
 const PC_RE = /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]) ?(\d[ABCEGHJ-NPRSTV-Z]\d)$/;
 const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const STEPS = ['need', 'where', 'details', 'price', 'book', 'contact'];
-const STEP_NAME = { need: 'Service', where: 'Area', details: 'Details', price: 'Your price', book: 'Book', contact: 'Your details' };
+const STEP_NAME = { need: 'Services', where: 'Location', details: 'Details', price: 'Estimate', book: 'Timing', contact: 'Your details' };
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
@@ -34,7 +34,8 @@ function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessio
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function selOf(x, tierPick) {
   const o = off(x.id), pre = P.sizes[o.size].presets, q = Math.max(1, Math.min(LIMIT[o.m] || 100000, Math.round(+x.q) || pre[0][1]));
-  return { id: o.id, tier: o.tiers ? (o.tiers[x.tier] ? x.tier : tierPick(o)) : 'X', q, preset: pre.findIndex(p => p[1] === q), first: x.first !== false, freq: x.freq === '2w' ? '2w' : '1w', times: x.times === 2 ? 2 : 1, unsure: x.unsure === true };
+  const todo = x.todo && typeof x.todo === 'object' ? { size: x.todo.size === true, first: x.todo.first === true } : {};
+  return { id: o.id, tier: o.tiers ? (o.tiers[x.tier] ? x.tier : tierPick(o)) : 'X', q, preset: pre.findIndex(p => p[1] === q), first: x.first !== false && !todo.first, freq: x.freq === '2w' ? '2w' : '1w', times: x.times === 2 ? 2 : 1, unsure: x.unsure === true, todo };
 }
 function restore() {
   try { const d = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (!d || Date.now() - d.at > 12 * 3600e3) return false;
@@ -149,7 +150,7 @@ fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).
 function add(id, times) {
   if (S.sel.some(s => s.id === id)) { if (times) S.sel.find(s => s.id === id).times = times; return; }
   const o = off(id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);  // most services start on the middle size; tree work starts at one tree
-  S.sel.push({ id, tier: o.tiers ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[di][1], preset: di, first: true, freq: '1w', times: times || 1, unsure: false });
+  S.sel.push({ id, tier: o.tiers ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[di][1], preset: di, first: false, freq: '1w', times: times || 1, unsure: false, todo: { size: true, first: true } });
 }
 // Homeworks' newer image host resizes on request: smaller files on phones
 const sized = (u, w) => /^https:\/\/files\.copilotcrm\.com\//.test(u || '') ? u.split('?')[0] + '?width=' + w + '&format=auto' : u;
@@ -168,7 +169,7 @@ function fromPrice(o) {
     const q = P.sizes[o.size].presets[0][1], t = o.tiers ? (o.tiers.F ? 'F' : Object.keys(o.tiers)[0]) : 'X';
     let v = OCQ.line(E, o, t, q, {}).sell;
     if (o.per !== 'visit' && P.online && P.online.jobMin && P.job_min) v = Math.max(v, P.job_min);
-    FROM[o.id] = 'from ' + money0(v) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '');
+    FROM[o.id] = 'from ' + (Math.round(v) === v ? money0(v) : money(v)) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '');
   }
   return FROM[o.id];
 }
@@ -189,6 +190,8 @@ function asks(l) {
   return { size: true, tiers: !!o.tiers, freq: !!o.biweekly, first: !!o.firstCut && l.freq !== '2w', twice: !!o.twice };
 }
 // the details screens in order: one per service with questions, then the yard questions if a priced service uses them
+// what is still unanswered on a service's details screen ('' when nothing)
+function pending(l) { const a = asks(l), t = l.s.todo || {}; return !a ? '' : a.size && t.size ? 'size' : a.first && t.first ? 'first' : ''; }
 function detailSteps() { const out = lines().filter(asks).map(l => l.id); if (factorsNeeded().length) out.push('yard'); return out; }
 
 // ---- navigation: each screen (and each details screen) is a history entry
@@ -204,7 +207,7 @@ function next() {
   currentFrom = S.step;
   if (S.step === 'need') return go(pcNorm(S.pc) ? 'details' : 'where');
   if (S.step === 'where') { if (!pcNorm(S.pc)) { const e = $('#pcerr'); if (e) e.textContent = 'Please enter your postal code (example: V9P 1A1).'; const i = $('#pc'); if (i) i.focus(); return; } return go('details'); }
-  if (S.step === 'details') { const ds = detailSteps(); return S.di + 1 < ds.length ? go('details', S.di + 1) : go('price'); }
+  if (S.step === 'details') { const ds = detailSteps(), cl = lines().find(x => x.id === ds[S.di]); if (cl && pending(cl)) return; return S.di + 1 < ds.length ? go('details', S.di + 1) : go('price'); }
   if (S.step === 'price') return go('book');
   if (S.step === 'book') return go('contact');
   if (S.step === 'contact') { const f = $('#req'); if (f) f.requestSubmit ? f.requestSubmit() : submit({ preventDefault() {} }); }
@@ -237,7 +240,7 @@ function tile(o) {
 function head() {
   const ds = detailSteps(), vis = STEPS.filter(s => s !== 'details' || ds.length);
   const i = vis.indexOf(S.step), frac = ((i + (S.step === 'details' && ds.length ? (S.di + 1) / ds.length : 1)) / vis.length) * 100;
-  return `<div class="stephd">${S.step !== 'need' ? '<button class="lnk backl" data-back="1">‹ Back</button>' : '<span></span>'}<span class="stepn">Step ${i + 1} of ${vis.length} · ${esc(STEP_NAME[S.step])}</span></div>
+  return `<div class="stephd">${S.step !== 'need' ? '<button class="lnk backl" data-back="1">‹ Back</button>' : '<span></span>'}<span class="stepn">${esc(STEP_NAME[S.step])}</span></div>
     <div class="prog" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(frac)}"><i style="width:${frac.toFixed(1)}%"></i></div>`;
 }
 function renderInner() {
@@ -258,19 +261,22 @@ function renderInner() {
   $('#app').innerHTML = h;
   const b = $('#bar');
   if (!bar) b.hidden = true;
-  else { b.hidden = false; b.innerHTML = `<div class="in"><div class="t">${bar.main ? `<b>${bar.main}</b>` : ''}<small>${bar.sub || ''}</small></div><button class="btn" id="nextb" type="button"${bar.off ? ' aria-disabled="true"' : ''}>${esc(bar.btn || 'Next')}</button></div>`; }
+  else { b.hidden = false; b.innerHTML = `<div class="in"><div class="t" aria-live="polite">${bar.main ? `<b>${bar.main}</b>` : ''}<small>${bar.sub || ''}</small></div><button class="btn" id="nextb" type="button"${bar.off ? ' aria-disabled="true"' : ''}>${esc(bar.btn || 'Next')}</button></div>`; }
   bind();
 }
 // what the bottom bar shows from screen 3 on: the instant total, or the range, or the visit
+const onceKind = T => T.once.lines.every(l => l.per === 'year') ? 'yearly' : T.once.lines.some(l => l.per === 'year') ? 'one-time + yearly plan' : 'one-time';
 function barSum(L, T) {
-  if (T.once.total) return { main: money0(T.once.total), sub: 'one-time, incl. GST' + (T.visit.total ? ' · + ' + money0(T.visit.total) + '/visit' : '') };
-  if (T.visit.total) return { main: money0(T.visit.total), sub: 'per visit, incl. GST' + (L.some(l => l.range || l.book) ? ' · the rest priced at your visit' : '') };
-  const r = L.filter(l => l.range); if (r.length === 1 && L.length === 1) return { main: rangeTxt(r[0].range), sub: 'typical, plus GST' + (r[0].o.per === 'visit' ? ', per visit' : '') };
+  const rest = L.some(l => l.book && !l.outside) ? ' · the rest priced at your visit' : L.some(l => l.check) ? ' · the rest priced from photos' : '';
+  if (T.once.total) return { main: money(T.once.total), sub: onceKind(T) + ', incl. GST' + (T.visit.total ? ' · + ' + money(T.visit.total) + '/visit' : '') + rest };
+  if (T.visit.total) return { main: money(T.visit.total), sub: 'per visit, incl. GST' + rest };
+  const r = L.filter(l => l.range); if (r.length === 1 && L.length === 1) return { main: rangeTxt(r[0].range), sub: (r[0].s.unsure ? 'example size, ' : 'typical, ') + 'plus GST' + (r[0].o.per === 'visit' ? ', per visit' : '') };
   if (L.every(l => l.outside)) return { main: 'Enquiry', sub: 'outside our project area' };
   if (L.some(l => l.book && !l.outside)) return { main: freeVisit() ? 'Free' : fee(), sub: freeVisit() ? 'site visit' : 'site assessment, credited' };
   return { main: 'From photos', sub: 'we send your price within one business day' };
 }
 
+const pkText = pk => mode() === 'far' && pk.textFar ? pk.textFar : pk.text;
 // ---- 1: what do you need? six problem tiles, each opens a short list of services; "browse all" keeps the full menu
 function screenNeed(h) {
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started.</div>`;
@@ -287,9 +293,9 @@ function screenNeed(h) {
   }
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
-    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h2>${esc(need.title)}</h2><p>Tap everything you’d like priced. You can pick more than one.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
+    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h2>${esc(need.title)}</h2>${need.note ? `<div class="note">${esc(need.note).replace(PHONE, `<a href="tel:${TEL}">${PHONE}</a>`)}</div>` : ''}<p>Tap everything you’d like priced. You can pick more than one.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
     h += `<div class="tiles">` + ids.map(id => tile(off(id))).join('') + `</div>`;
-    if (need.pkg && pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
+    if (need.pkg && pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pkText(pk))}</span></button>`;
     h += `<p class="browse"><button class="lnk" data-need="all">See all services ›</button></p>`;
   } else if (S.view === 'all') {
     if (NEEDS.length) h += `<p class="browse up"><button class="lnk" data-need="">‹ Help me choose</button></p>`;
@@ -299,7 +305,7 @@ function screenNeed(h) {
       if (g === 'Season plans') {
         const pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
         h += `<div class="seasonhd"><h3>Season plans</h3><p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p></div><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
-        if (pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pk.text)}</span></button>`;
+        if (pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pkText(pk))}</span></button>`;
       } else h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
     });
     // projects: one row that opens (open when one is already picked, or outside the local area where projects are the main offer)
@@ -333,13 +339,13 @@ function screenWhere(h) {
 function sizeBlock(o, s, a) {
   const Z = P.sizes[o.size], look = Array.isArray(Z.look) && Z.look.length === Z.presets.length ? Z.look : null;
   const head = `<span class="l">${esc(Z.label)}${a.unsure ? ' <span class="muted small">(a rough guess is fine)</span>' : ''}</span>`;
-  const numIn = `<span class="num"><input id="q-${o.id}" inputmode="numeric" data-q="${o.id}" value="${s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span>`;
-  const pressed = i => !s.unsure && s.preset === i;
+  const numIn = `<span class="num"><input id="q-${o.id}" inputmode="numeric" data-q="${o.id}" value="${s.todo && s.todo.size ? '' : s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span>`;
+  const pressed = i => !s.unsure && !(s.todo && s.todo.size) && s.preset === i;
   const unsure = a.unsure ? `<button class="sz unsure" data-unsure="${o.id}" aria-pressed="${!!s.unsure}"><span class="ck" aria-hidden="true">✓</span><b>Not sure</b><span>We’ll measure at the visit</span></button>` : '';
   if (!look) return head + `<div class="presets" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button data-pre="${o.id}" data-i="${i}" aria-pressed="${pressed(i)}">${esc(n)}<br><small>${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}
         ${a.unsure ? `<button data-unsure="${o.id}" aria-pressed="${!!s.unsure}">Not sure</button>` : ''}${numIn}</div>${Z.help ? `<div class="help">${esc(Z.help)}</div>` : ''}`;
-  const exact = !s.unsure && (S.exact[o.id] || s.preset < 0);
-  return head + `<p class="help pick">Tap the picture closest to your property.</p>
+  const exact = !s.unsure && (S.exact[o.id] || (!(s.todo && s.todo.size) && s.preset < 0));
+  return head + `<p class="help pick">Tap the picture closest to your property.${Z.help ? ' ' + esc(Z.help) : ''}</p>
       <div class="szs n${look.length}${a.unsure ? ' u' : ''}" role="group" aria-label="${esc(Z.label)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${pressed(i)}">
         <img src="${esc(look[i].img)}" alt="" width="200" height="150" loading="lazy" decoding="async"><span class="ck" aria-hidden="true">✓</span>
         <b>${esc(n)}</b><span>${esc(look[i].t)}</span><small>about ${num(v)} ${esc(unitOf(Z, v))}</small></button>`).join('')}${unsure}</div>
@@ -353,11 +359,22 @@ function shown(l) {
   const o = l.o;
   if (l.outside) return ['Outside our area', 'we’ll let you know'];
   if (l.book || l.check) {
-    if (l.range) return [rangeTxt(l.range), 'typical, plus GST' + (o.per === 'visit' ? ', per visit' : l.times === 2 || (o.twice && l.s.times === 2) ? ', both visits' : '')];
+    if (l.range) { const both = o.per === 'visit' ? ', per visit' : l.times === 2 || (o.twice && l.s.times === 2) ? ', both visits' : '';
+      return [rangeTxt(l.range), l.s.unsure ? exampleOf(o) + ', plus GST' + both : 'typical, plus GST' + both]; }
     if (o.startsAt) return ['Most start around ' + money0(o.startsAt), 'plus GST · ' + visitShort().toLowerCase()];
     return l.book ? ['Priced on site', visitShort()] : ['Priced from photos', 'no charge'];
   }
   return [money(l.sell), o.per === 'visit' ? 'per visit, plus GST' : o.per === 'year' ? 'per year, plus GST' : l.times === 2 ? '2 visits, plus GST' : 'plus GST'];
+}
+// the size a "Not sure" range is worked out for, said plainly
+function exampleOf(o) { const Z = P.sizes[o.size], pr = Z.presets[Math.min(o.firstPreset ? 0 : 1, Z.presets.length - 1)]; return `example for about ${num(pr[1])} ${unitOf(Z, pr[1])}`; }
+// one-time work under the job minimum: what it actually comes to, on its own and with the rest of the order
+function minNote(l, T) {
+  if (l.book || l.check || l.o.per === 'visit' || !(P.online && P.online.jobMin && P.job_min)) return '';
+  const T1 = OCQ.totals(P, [l]);
+  if (T.once.minTop) return `<p class="help mint"><b>One-time work has a ${money(P.job_min)} minimum.</b> Your one-time work comes to ${money(T.once.sub)}, so the minimum applies: <b>${money(T.once.total)} including GST</b>. Another one-time service would count toward the minimum.</p>`;
+  if (T1.once.minTop) return `<p class="help mint">On its own this would be ${money(T1.once.total)} including GST (our ${money(P.job_min)} minimum). With your other work the minimum doesn't apply.</p>`;
+  return '';
 }
 function confirmHow(l) {
   if (l.outside) return `We do site visits from ${esc(ON().projectName || 'Nanaimo to Qualicum Beach')}. Send your details anyway and we'll tell you honestly whether we can help or who we'd recommend.`;
@@ -369,35 +386,44 @@ function screenDetails(h, L) {
   const ds = detailSteps(), id = ds[S.di];
   if (id === 'yard') {
     const fq = factorsNeeded();
-    h += `<h2>A couple of quick questions about your yard</h2><div class="card">${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><span class="l">${esc(F.label)}</span><div class="opts" role="group" aria-label="${esc(F.label)}">${F.opts.map(([v, t]) => `<button data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
+    const who = L.filter(l => !l.book && !l.check && (l.o.factors || []).length).map(l => l.name);
+    h += `<h2>Slope and access</h2><p class="help">These apply to ${esc(listOf(who))}.</p><div class="card">${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><span class="l">${esc(F.label)}</span><div class="opts" role="group" aria-label="${esc(F.label)}">${F.opts.map(([v, t]) => `<button data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${esc(t)}</button>`).join('')}</div></div>`; }).join('')}
       <p class="help">These change the time on site, so they change the price.</p></div>`;
-    return { h, bar: Object.assign(barSum(L, OCQ.totals(P, L)), { btn: 'See my price' }) };
+    return { h, bar: Object.assign(barSum(L, OCQ.totals(P, L)), { btn: outcomeBtn(L) }) };
   }
-  const l = L.find(x => x.id === id), o = l.o, s = l.s, a = asks(l), [big, small] = shown(l);
+  const l = L.find(x => x.id === id), o = l.o, s = l.s, a = asks(l), todo = pending(l), T = OCQ.totals(P, L);
+  const [big, small] = todo === 'size' ? ['Pick a size', l.book || l.check ? 'to see the typical range' : 'to see your price'] : shown(l);
   h += `<h2>${esc(o.name)}${ds.length > 1 ? ` <span class="muted small">${S.di + 1} of ${ds.length}</span>` : ''}</h2>`;
   h += `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><p class="lead">${esc(o.lead)}</p><div class="price${l.book || l.check ? ' bkp' : ''}">${esc(big)}<small>${esc(small)}</small></div></div>`;
   if (l.book || l.check) h += `<p class="help">${confirmHow(l)}</p>`;
   if (o.includes) h += `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>`;
   if (a.twice) h += `<div class="q"><span class="l">How many cleanups?</span><div class="opts" role="group" aria-label="How many cleanups"><button data-times="${o.id}" data-v="1" aria-pressed="${(s.times || 1) === 1}">Once</button><button data-times="${o.id}" data-v="2" aria-pressed="${s.times === 2}">Spring and fall (2 visits)</button></div></div>`;
   if (a.size) h += sizeBlock(o, s, a);
+  if (todo !== 'size') {
+  if (!l.book && !l.check) h += minNote(l, T);
   if (a.tiers) h += `<span class="l">Choose a level</span><div class="tiers" role="group" aria-label="Level">${(() => { const cur = OCQ.line(E, o, s.tier, s.q, S.f).sell, each = l.times === 2 ? ' each visit' : '';
     return Object.keys(o.tiers).map(t => { const p = OCQ.line(E, o, t, s.q, S.f), d = Math.round((p.sell - cur) * 100) / 100;
       return `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${l.check ? '' : `<em>${money(p.sell)}${each ? `<small>${each}</small>` : ''}</em>${s.tier === t ? '<i class="dl on">Your choice</i>' : d ? `<i class="dl">${d > 0 ? money(d) + ' more' : money(-d) + ' less'}${each}</i>` : ''}`}</button>`; }).join(''); })()}</div>`;
   if (a.freq) h += `<div class="q"><span class="l">How often?</span><div class="opts" role="group" aria-label="How often"><button data-freq="${o.id}" data-v="1w" aria-pressed="${l.freq !== '2w'}">Weekly · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '1w' }).sell)}</button><button data-freq="${o.id}" data-v="2w" aria-pressed="${l.freq === '2w'}">Every 2 weeks · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '2w' }).sell)}</button></div>
     ${l.freq === '2w' ? `<p class="help">Every two weeks the grass is longer at each visit, so each visit is 1.3× the weekly price. No extra first-cut charge.</p>` : ''}</div>`;
   if (a.first) h += `<div class="q first"><span class="l">Is this the first cut of the season, or has it been more than two weeks?</span>
-    <div class="opts" role="group" aria-label="First cut of the season"><button data-first="${o.id}" data-v="1" aria-pressed="${!!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${!l.first}">No, it's been cut recently</button></div>
-    <p class="help"><b>Why the first cut costs more:</b> long grass takes extra passes, more trimming and more cleanup. The first visit is ${money(l.firstSell)} (1.5× a regular visit), once. Every visit after that is ${money(l.sell)}.</p></div>`;
+    <div class="opts" role="group" aria-label="First cut of the season"><button data-first="${o.id}" data-v="1" aria-pressed="${todo !== 'first' && !!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${todo !== 'first' && !l.first}">No, it's been cut recently</button></div>
+    <p class="help"><b>Regular visits ${money(l.sell)}.</b> If the grass is long, the first visit is ${money(l.firstSell || l.sell * 1.5)} (1.5×, once), because long grass takes extra passes, more trimming and more cleanup.</p></div>`;
   if (!l.book && !l.check && o.per === 'visit') h += seasonLine(l);
+  }
+  h += `<div class="err small" id="dterr" role="alert"></div>`;
   h += included(o, s) + (l.flags && l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : '') + `</div>`;
-  const last = S.di + 1 >= ds.length;
-  return { h, bar: { main: esc(big), sub: esc(small), btn: last ? 'See my price' : 'Next' } };
+  const last = S.di + 1 >= ds.length, sum = !l.book && !l.check && (T.once.total || T.visit.total) ? barSum(L, T) : { main: esc(big), sub: esc(small) };
+  return { h, bar: todo ? { main: '', sub: todo === 'size' ? 'Pick the closest size' + (a.unsure ? ' or Not sure' : '') : 'Is the grass long?', btn: last ? outcomeBtn(L) : 'Next', off: true }
+    : Object.assign(sum, { btn: last ? outcomeBtn(L) : 'Next' }) };
 }
+// the next button names what comes next: a price, an estimate, or (photos only) the request
+function outcomeBtn(L) { return L.some(l => !l.book && !l.check) ? 'See my price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'See my estimate' : 'Next'; }
 function seasonEst(l) { const n = SEASON().visits[l.freq === '2w' ? '2w' : '1w']; return { n, total: (l.first && l.firstSell ? l.firstSell + (n - 1) * l.sell : n * l.sell) }; }
 function seasonLine(l) { const e = seasonEst(l); return `<p class="help season">Season estimate: about ${e.n} visits, ${SEASON().label} ≈ <b>${money0(e.total)}</b> plus GST, billed per visit.</p>`; }
 
 // ---- 4: your price, one line per service
-function sizeNote(l) { const z = P.sizes[l.o.size]; return l.s.unsure ? 'size to measure at the visit' : num(l.q) + ' ' + unitOf(z, l.q); }
+function sizeNote(l) { const z = P.sizes[l.o.size]; return l.s.unsure ? 'size to measure' : num(l.q) + ' ' + unitOf(z, l.q); }
 function priceRow(l) {
   const o = l.o, [big, small] = shown(l), ds = detailSteps(), di = ds.indexOf(o.id);
   const bits = [];
@@ -414,18 +440,21 @@ function totalsTable(T) {
     if (T.visit.firstExtra) h += row(`First visit <span class="muted small">(includes the first cut of the season)</span>`, money(T.visit.firstTotal), 's');
   }
   if (T.once.lines.length) {
-    h += row('One-time work', money(T.once.sub), 's');
+    const k = onceKind(T), nm = k === 'yearly' ? 'Yearly plan' : k === 'one-time' ? 'One-time work' : 'One-time work and yearly plan';
+    h += row(nm, money(T.once.sub), 's');
     if (T.once.minTop) h += row(`Minimum charge <span class="muted small">(one-time work under ${money(P.job_min)})</span>`, money(T.once.minTop), 's');
-    h += row('GST (5%)', money(T.once.gst), 's') + row('One-time total', money(T.once.total), 't');
+    h += row('GST (5%)', money(T.once.gst), 's') + row(nm === 'Yearly plan' ? 'Yearly total' : nm === 'One-time work' ? 'One-time total' : 'Total for the year', money(T.once.total), 't');
   }
   return h ? `<table class="sum">${h}</table>` : '';
 }
 function screenPrice(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length;
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started. Tap Change on any line to adjust it.</div>`;
-  h += `<h2>Your price</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}`;
+  h += `<h2>${instant ? 'Your price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'Your estimate' : 'Your request'}</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}`;
+  if (T.once.minTop) h += `<p class="help">One-time work has a ${money(P.job_min)} minimum, so ${money(T.once.minTop)} is added to reach it. Another one-time service would count toward it.</p>`;
+  if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</div>`;
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
-  if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}</p>`;
+  if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
   if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
   h += `</div><p class="browse"><button class="lnk" data-addmore="1">+ Add another service</button></p>`;
   // emailing the quote is a small extra, not a second form
@@ -437,7 +466,7 @@ function screenPrice(h, L, T) {
       <p class="help">We keep your email with these choices to send you your quote, and may follow up once if you don't book. We never share or sell it.</p>`
     : `<button class="lnk sm" data-emopen="1">Not ready? Email me this ${instant ? 'quote' : 'summary'}</button>`}</div>`;
   const sum = barSum(L, T);
-  return { h, bar: Object.assign(sum, { btn: onlyBook() ? 'Book my visit' : 'Book it' }) };
+  return { h, bar: Object.assign(sum, { btn: T.book.some(l => !l.outside) ? 'Choose a visit time' : 'Next: timing' }) };
 }
 
 // ---- 5: book: a visit window, a start time, and what happens with photos
@@ -446,9 +475,9 @@ function screenBook(h, L, T) {
   h += `<h2>${visitIn ? 'When can we come by?' : 'When would you like it done?'}</h2><div class="card">`;
   if (visitIn) h += visitPicker();
   const W = plan ? ['Start of the season (mid-March)', 'As soon as possible', 'Within the next month', 'Just getting prices for now'] : ['As soon as possible', 'Within the next month', 'Next season', 'Just getting prices for now'];
-  const cur = W.includes(S.c.wh) ? S.c.wh : W[0];
+  const cur = W.includes(S.c.wh) ? S.c.wh : '';
   h += `<label class="l" for="wh">${plan ? 'When would you like your season plan to start?' : visitIn ? 'When would you like the work done?' : 'When would you like it done?'}</label>
-    <select class="f" id="wh">${W.map(w => `<option${w === cur ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select>`;
+    <select class="f" id="wh"><option value=""${cur ? '' : ' selected'}>Choose one (optional)</option>${W.map(w => `<option${w === cur ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select>`;
   if (T.check.length) h += `<div class="note"><b>📷 Photos:</b> ${esc(listOf(T.check.map(l => l.name)))} ${T.check.length > 1 ? 'are' : 'is'} priced from photos. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</div>`;
   if (visitIn) { const proj = T.book.some(l => !l.outside && (P.groupsBook || []).includes(l.o.group));
     h += `<p class="help"><b>How site visits work:</b> we come by, ${proj ? 'measure and talk through options with you' : 'look at the work with you'}, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}${ON().planFee && proj ? ` A larger project that needs a full design gets a price range at the visit first; a detailed plan and proposal is then ${money0(ON().planFee)}, credited in full when you go ahead.` : ''}</p>`; }
@@ -459,15 +488,18 @@ function screenBook(h, L, T) {
 // ---- 6: your details, then send
 function screenContact(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length, onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
-  const cta = onlyOut ? 'Send my enquiry' : onlyBook() ? (freeVisit() ? 'Book my free site visit' : `Book my ${fee()} assessment`) : !instant ? 'Send my request' : T.book.some(l => !l.outside) ? 'Send and book the visit' : 'Send my quote request';
+  const visitIn = T.book.some(l => !l.outside);
+  const cta = onlyOut ? 'Send my enquiry' : visitIn ? (freeVisit() ? 'Request my free visit' : 'Request my site visit') : instant && !T.check.length ? 'Send my quote request' : 'Send my request';
+  const vw = visitIn && S.visit ? (OCQ.visitLabel(P, S.visit.date, S.visit.part) || '') : '';
   const ar = areaOf(pcNorm(S.pc));
   h += `<h2>Your details</h2><form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" required>
     <label class="l" for="em">Email <span class="muted small">(optional)</span></label><input class="f" id="em" type="email" autocomplete="email">
     <label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required>
+    ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We text to confirm the arrival time. <button type="button" class="lnk sm inl" data-gobook="1">Change</button></p>` : ''}
     <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1">Change</button></p>
-    <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: gate codes, dogs, questions)</span></label><textarea class="f" id="nt" maxlength="1500"></textarea>
+    <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: access, dogs, questions; please don't send gate codes)</span></label><textarea class="f" id="nt" maxlength="1500"></textarea>
     <label class="l" for="hr">How did you hear about us? <span class="muted small">(optional)</span></label>
     <select class="f" id="hr"><option value="">Choose one</option>${HEARD.map(x => `<option>${esc(x)}</option>`).join('')}</select>
     <label class="chk"><input type="checkbox" id="mk2" ${S.mk ? 'checked' : ''}> <span>Send me seasonal reminders and offers by email. Unsubscribe any time.</span></label>
@@ -486,7 +518,7 @@ function screenContact(h, L, T) {
 function chosen(L) {
   return L.map(l => '- ' + l.name + (l.book ? (asks(l) && asks(l).size && !l.s.unsure ? ': about ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) : '') : (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q)) + ' = '
     + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') + (l.o.twice && l.s.times === 2 ? ' (spring + fall, 2 visits)' : '') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
-    + (l.range ? ' [customer was shown a typical ' + money0(l.range[0]) + '–' + money0(l.range[1]) + (l.o.per === 'visit' ? ' per visit' : '') + ']' : '')
+    + (l.range ? ' [customer was shown a typical ' + money0(l.range[0]) + '–' + money0(l.range[1]) + (l.o.per === 'visit' ? ' per visit' : '') + (l.s.unsure ? ' as an example; SIZE UNKNOWN' : '') + ']' : '')
     + (l.book && !l.outside && l.o.startsAt ? ' [customer was shown "most start around ' + money0(l.o.startsAt) + '"]' : '')
     + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : ''));
 }
@@ -687,7 +719,8 @@ function renderSent(T, L) {
 }
 
 function bind() {
-  const nb = $('#nextb'); if (nb) nb.onclick = () => { if (nb.getAttribute('aria-disabled') === 'true') { if (S.step === 'where') next(); return; } next(); };
+  const nb = $('#nextb'); if (nb) nb.onclick = () => { if (nb.getAttribute('aria-disabled') === 'true') { if (S.step === 'where') next();
+    const e = $('#dterr'); if (S.step === 'details' && e) { const l = lines().find(x => x.id === detailSteps()[S.di]), t = l && pending(l); e.textContent = t === 'size' ? 'Tap the picture closest to your property' + (asks(l).unsure ? ', or Not sure,' : '') + ' to continue.' : 'Please answer: is the grass long?'; } return; } next(); };
   document.querySelectorAll('[data-back]').forEach(b => b.onclick = back);
   document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const id = b.dataset.tog; if (S.sel.some(s => s.id === id)) S.sel = S.sel.filter(s => s.id !== id); else add(id); render(); });
   document.querySelectorAll('[data-need]').forEach(b => b.onclick = () => { S.view = b.dataset.need; render(); scrollTo(0, 0); });
@@ -696,23 +729,24 @@ function bind() {
   document.querySelectorAll('[data-times]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.times).times = +b.dataset.v; render(); });
   document.querySelectorAll('[data-pkg]').forEach(b => b.onclick = () => { const pk = ON().package; const all = pk.ids.every(id => S.sel.some(s => s.id === id));
     if (all) S.sel = S.sel.filter(s => !pk.ids.includes(s.id)); else pk.ids.forEach(id => add(id, off(id) && off(id).twice ? 2 : 0)); render(); });
-  document.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.first).first = b.dataset.v === '1'; render(); });
+  document.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.first); s.first = b.dataset.v === '1'; if (s.todo) s.todo.first = false; render(); });
   // a size picture on a screen that asks nothing else moves straight on
-  const onlySize = id => { const l = lines().find(x => x.id === id), a = l && asks(l); return a && !a.tiers && !a.freq && !a.first && !a.twice; };
+  const onlySize = id => { const l = lines().find(x => x.id === id), a = l && asks(l); return a && !pending(l) && !a.tiers && !a.freq && !a.first && !a.twice; };
   const pickNext = id => { if (S.step === 'details' && onlySize(id)) setTimeout(() => { if (S.step === 'details' && detailSteps()[S.di] === id) next(); }, 350); };
-  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; render(); pickNext(s.id); });
+  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; if (s.todo) s.todo.size = false; render(); pickNext(s.id); });
   document.querySelectorAll('[data-unsure]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unsure), o = off(s.id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);
-    s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; render(); pickNext(s.id); });
+    s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); pickNext(s.id); });
   document.querySelectorAll('[data-exact]').forEach(b => b.onclick = () => { const id = b.dataset.exact; S.exact[id] = true; render(); const q = document.getElementById('q-' + id); if (q) { q.focus(); q.select(); } });
   document.querySelectorAll('[data-tier]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.tier).tier = b.dataset.t; render(); });
   document.querySelectorAll('[data-q]').forEach(inp => inp.onchange = () => {
     const s = S.sel.find(x => x.id === inp.dataset.q), o = off(s.id);
     let v = Math.round(+String(inp.value).replace(/[^\d.]/g, '')) || 0;
-    v = Math.max(1, Math.min(LIMIT[o.m] || 100000, v)); s.q = v; s.unsure = false; s.preset = P.sizes[o.size].presets.findIndex(p => p[1] === v); render();
+    v = Math.max(1, Math.min(LIMIT[o.m] || 100000, v)); s.q = v; s.unsure = false; if (s.todo) s.todo.size = false; s.preset = P.sizes[o.size].presets.findIndex(p => p[1] === v); render();
     const again = document.querySelector(`[data-q="${s.id}"]`); if (again) again.focus();
   });
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { currentFrom = 'price'; go('details', +b.dataset.edit); });
   document.querySelectorAll('[data-addmore]').forEach(b => b.onclick = () => { S.view = 'all'; currentFrom = S.step; go('need'); });
+  document.querySelectorAll('[data-gobook]').forEach(b => b.onclick = () => { currentFrom = S.step; go('book'); });
   document.querySelectorAll('[data-gopc]').forEach(b => b.onclick = () => { currentFrom = S.step; go('where'); });
   document.querySelectorAll('[data-emopen]').forEach(b => b.onclick = () => { S.emOpen = true; render(); const e = $('#em0'); if (e) e.focus(); });
   const pj = $('#proj'); if (pj) pj.addEventListener('toggle', () => { S.projOpen = pj.open; });
