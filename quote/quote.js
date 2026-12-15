@@ -79,7 +79,7 @@
       const t = new Date(base + i * 864e5), date = t.toISOString().slice(0, 10);
       if (!V.days.includes(t.getUTCDay()) || (V.closed || []).includes(date)) continue;
       if (i === 1 && pn.hour >= (V.cutoffHour == null ? 24 : V.cutoffHour)) continue;
-      V.windows.forEach(w => out.push({ date, part: w.id }));
+      V.windows.forEach(w => { if (!Array.isArray(w.months) || w.months.includes(t.getUTCMonth() + 1)) out.push({ date, part: w.id }); });   // months: a window offered only part of the year
     }
     return out;
   }

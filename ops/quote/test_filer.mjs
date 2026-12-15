@@ -179,6 +179,11 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('if the window cannot be recorded the lead is still filed, marked not held', rf.status === 200 && rf.rec.visit.held === false && /NOT HELD/.test(rf.rec.subject), rf.rec && rf.rec.visit);
   ok('slot file holds references only', Object.values(store.get('leads/slots.json')).flat().every(x => /^OCQ-/.test(x)), store.get('leads/slots.json')); }
 
+// 19b the 4–6 pm window is offered April to September only (dark early in winter); the filer refuses it in winter
+{ const dec = OCQ.visitWindows(P, new Date('2026-12-15T18:00:00Z')), may = OCQ.visitWindows(P, new Date('2027-05-04T18:00:00Z'));
+  ok('late-afternoon window only April to September', dec.length > 0 && !dec.some(w => w.part === 'pm') && dec.some(w => w.part === 'md') && may.some(w => w.part === 'pm'), [dec.slice(0, 3), may.slice(0, 3)]);
+  const wd = dec[0], r = await post(payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '' }], { book: ['patio'], visit: { date: wd.date, part: 'pm' } }));
+  ok('a winter 4–6 pm request is refused as not on offer', r.status === 409 && (await r.json()).error === 'window closed'); }
 // 20 text-back from the Quo number: only with the key, once per lead, never for possible spam, wording by kind of request
 { const hedge = () => payload([pageLine('hedge', 'X', 25, F0, { kind: 'quickCheck' })], { check: ['hedge'] });
   const off = await (await post(hedge())).json();

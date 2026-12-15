@@ -71,8 +71,8 @@ Follow-up and drop-off (Dec 2026):
 - Wording: "billed per visit. Change or cancel any time with 14 days' notice." and "No payment now" under the send button (owner approved).
 
 Site-visit windows (Dec 2026): `online.visits` in offerings.json = estimating days (0 = Sunday … 6 = Saturday; now Wednesday and
-Saturday), the windows in a day (from Dec 15: morning 10 am–12 pm, early afternoon 1–3 pm, late afternoon 4–6 pm, each long
-enough for one visit plus travel), `perWindow` spots (1), `daysAhead` (21), `cutoffHour`
+Saturday), the windows in a day (from Dec 15: morning 10 am–12 pm, early afternoon 1–3 pm, late afternoon 4–6 pm April to September only,
+set by the window's `months`; each long enough for one visit plus travel), `perWindow` spots (1), `daysAhead` (21), `cutoffHour`
 (3 pm Pacific the day before closes tomorrow's windows) and `closed` dates (add a date here to block a day off). A project quote
 offers the windows with spots left; picking one is optional. The filer holds the spot in `leads/slots.json` in the leads repo
 (references only) and the quote record carries `visit { date, part, label, held }`. A full window answers 409 and the page offers

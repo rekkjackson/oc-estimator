@@ -1205,7 +1205,8 @@
     {
      "id": "pm",
      "name": "late afternoon",
-     "hours": "4–6 pm"
+     "hours": "4–6 pm",
+     "months": [4, 5, 6, 7, 8, 9]
     }
    ],
    "perWindow": 1,
