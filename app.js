@@ -168,7 +168,23 @@ function autoPot(variety, tier) {
 }
 
 // ---------- titles, tiers ----------
+// Custom work by the hour (Dec 2026): stumps to cut up, soaked wood, anything the price list has no service for.
+// Not in the master: added here on the Homeworks "Project (Custom)" item, priced as person-hours at the Standard rate
+// (or time and materials). The crew names the line.
+const CUSTOM_ID = 179206;
+function withCustom(m) {
+  if (m && Array.isArray(m.services) && !m.services.some(x => x.id === CUSTOM_ID))
+    m.services.push({ id: CUSTOM_ID, name: 'Custom work (by the hour)', kind: 'hours', unit: 'hour', min: 0, base: 0, tasks: [], on: [], slots: [], local_card: true, scope: [] });
+  return m;
+}
+// plain words people search with on site, for services whose names do not use them
+const ADD_WORDS = { 474981: 'brush fence fenceline ditch tall grass field clearing clear overgrown bush', 474982: 'blackberry blackberries bramble ivy broom invasive knotweed',
+  474983: 'limbs branches fallen deadfall storm wood pile', 474984: 'haul pile dump green waste brush pile', 478121: 'tree arbutus fell cut down',
+  474947: 'shrub bush remove dig out', [CUSTOM_ID]: 'custom hourly hours labour labor stump stumps chop split wood odd job other' };
+const CLEARING = [[CUSTOM_ID, 'Anything else, by your hour guess: stumps to cut up, soaked wood, odd jobs'], [474981, 'Brush, tall grass, fencelines and ditches, by area'],
+  [474982, 'Blackberry, ivy, broom'], [474983, 'Fallen limbs and storm debris'], [478121, 'Trees to take down (check if an arbutus needs a permit)'], [474947, 'Shrubs to dig out'], [474984, 'Piles to load and haul away']];
 function itemTitle(it) {
+  if (it.label && it.kind === 'svc') return it.label;
   if (it.kind === 'family') return E.FAM[it.fam].name;
   if (it.kind === 'planting') return it.name || (it.hedge ? 'Hedge planting' : 'Planting');
   return (E.S[it.svc] || {}).name || 'Service';
@@ -627,6 +643,7 @@ function vArea() {
     <div class="bar"><button data-act="addWork">Add work</button><button class="o" data-act="addPlanting">Add planting</button></div>
     ${(() => { const ad = []; a.items.forEach(it => addonsFor(a, it).forEach(x => { if (!ad.some(y => y.k === x.k)) ad.push(x); })); return ad.length ? `<h3>Often added</h3><div class="chips">${ad.slice(0, 8).map(x => `<button class="chip" data-act="cvAdd" data-a="${a.id}" data-k="${esc(x.k)}">+ ${esc(x.name)}${x.price ? ' · ' + money0(x.price) : ''}</button>`).join('')}</div>` : ''; })()}</div>
   <div class="card"><h2>Site conditions</h2><div class="mut sm" style="margin-bottom:8px">These scale labour on the tasks they affect.</div>
+    <label>Green waste to haul from this area (yd³)<input type="number" step="any" min="0" inputmode="decimal" data-bind-area="green" value="${esc(a.green ?? '')}" placeholder="0"><span class="mut sm">Piles, limbs and brush you can see. A pickup box is about 2 yd³; a load to the dump is 8. Adds to the dump fee and dump runs.</span></label>
     <label>Condition</label>${seg('condition')}<label style="margin-top:10px">Ground</label>${seg('ground')}<label style="margin-top:10px">Slope</label>${seg('slope')}<label style="margin-top:10px">Wetness</label>${seg('wetness')}<label style="margin-top:10px">Machine access</label>${seg('access')}</div>
   <div class="card"><h2>For the client</h2><label>What we noticed <span class="mut sm">(the client sees this under "Your property")</span><textarea data-bind-area="seen" placeholder="e.g. Water pools by the back steps after rain; the cedar hedge is shading the lawn.">${esc(a.seen || '')}</textarea></label>
     <div class="bar"><button class="s o" data-act="renameArea">Rename</button><button class="s d" data-act="delArea">Delete area</button></div></div>`;
@@ -649,6 +666,7 @@ function vItem() {
   const sAssess = tierSvcs(it, tierTab).map(s => E.S[s]).find(s => s && s.kind === 'assess');
   return `${backBar(a)}
   <h1>${esc(itemTitle(it))}</h1>
+  ${it.svc === CUSTOM_ID ? `<div class="card"><label>What is the work? <span class="mut sm">(the line name on the estimate)</span><input data-bind-item="label" value="${esc(it.label || '')}" placeholder="e.g. Cut up and haul soaked stumps"></label><div class="mut sm">Enter person-hours below: 2 people for 3 hours is 6. Tick Time and materials to bill actual hours instead of a fixed price.</div></div>` : ''}
   <div class="pricebar sticky"><div><div class="mut">${ts.length > 1 ? TN[tierTab] + ' · ' : ''}${esc(tierWhat(it, tierTab) || '')}</div><b class="money">${money(r.sell)}</b> <span class="mut">before GST</span></div><div class="mut">${r.recurring ? 'per visit · ' : ''}${num(r.ph, 2)} person-hours · labour ${money(r.lab)} · materials ${money(r.mat)}</div></div>
   ${ts.length > 1 ? `<div class="tabs">${ts.map(t => `<button class="${t} ${t === tierTab ? 'on' : ''}" data-act="tier" data-t="${t}">${TN[t]}${it.pick === t ? ' ✓' : ''}</button>`).join('')}</div>
    <div class="bar" style="margin:-4px 0 12px">${it.pick === tierTab ? `<span class="ok" style="margin:0">Client's pick</span>` : `<button class="s o" data-act="pickTier" data-t="${tierTab}">Set ${TN[tierTab]} as the pick</button>`}</div>` : ''}
@@ -1296,10 +1314,12 @@ function addSheet() {
   const famSvc = new Set(M.families.flatMap(f => Object.values(f.tiers).flat()));
   // Shrub and perennial planting is not offered by count: without a pot size it cannot be priced. It goes through
   // Planting (the plant picker), which also takes a plant that is not on the stock list.
-  const svcs = M.services.filter(s => s.id !== 474944 && (!q || s.name.toLowerCase().includes(q) || String(s.id).includes(q)) && (q || !famSvc.has(s.id)));
+  const words = q.split(/\s+/).filter(Boolean), hit = s => s.name.toLowerCase().includes(q) || String(s.id).includes(q) || (ADD_WORDS[s.id] || '').split(' ').some(w => words.some(x => w.startsWith(x)));
+  const svcs = M.services.filter(s => s.id !== 474944 && (!q || hit(s)) && (q || !famSvc.has(s.id)));
+  const clr = q ? [] : CLEARING.filter(([id]) => E.S[id]);
   return `<div class="in"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Add work to ${esc(area().name)}</h2><button class="s o" data-act="closeSheet">Close</button></div>
   <label style="margin-top:10px">Search<input id="addSearch" value="${esc(sheet.q || '')}" placeholder="patio, mulch, hedge, irrigation…"></label>
-  <div id="addList">${fam.length ? `<h3>With Foundation / Signature / Premier options</h3>${fam.map(f => `<div class="it"><div class="n"><b>${esc(f.name)}</b><div class="mut sm">${Object.keys(f.tiers).map(t => TN[t]).join(' · ')}</div></div><button class="s" data-act="addKey" data-k="f:${f.id}">Add</button></div>`).join('')}` : ''}
+  <div id="addList">${clr.length ? `<h3>Clearing, rural and odd jobs</h3>${clr.map(([id, w]) => `<div class="it"><div class="n"><b>${esc(E.S[id].name)}</b><div class="mut sm">${esc(w)}</div></div><button class="s" data-act="addKey" data-k="${id}">Add</button></div>`).join('')}` : ''}${fam.length ? `<h3>With Foundation / Signature / Premier options</h3>${fam.map(f => `<div class="it"><div class="n"><b>${esc(f.name)}</b><div class="mut sm">${Object.keys(f.tiers).map(t => TN[t]).join(' · ')}</div></div><button class="s" data-act="addKey" data-k="f:${f.id}">Add</button></div>`).join('')}` : ''}
   ${!q || 'planting plants shrubs perennials'.includes(q) ? `<div class="it"><div class="n"><b>Planting</b><div class="mut sm">Questions, plan builder and Green Thumb plant picker. Priced by pot size, three levels</div></div><button class="s" data-act="addKey" data-k="planting">Add</button></div>` : ''}
   ${!q || 'hedge privacy screen cedar laurel yew boxwood'.includes(q) ? `<div class="it"><div class="n"><b>Hedge</b><div class="mut sm">By length: height wanted, the hedge plant, time to privacy. Three levels</div></div><button class="s" data-act="addKey" data-k="hedge">Add</button></div>` : ''}
   <h3>Single services</h3>${svcs.map(s => `<div class="it"><div class="n"><b>${esc(s.name)}</b><div class="mut sm">${s.kind === 'assess' ? 'Assessment, ' + assessPrice(s) : s.kind === 'unit' ? 'Priced by ' + esc(s.unit) : 'Built from tasks'} · ${s.id}</div></div><button class="s" data-act="addKey" data-k="${s.id}">Add</button></div>`).join('')}</div></div>`;
@@ -1677,7 +1697,7 @@ function buildPayload() {
         } else {
           const p = r.parts[0], s = E.S[p.sid], est = estHtml(estRows(a, it, t, [p], r));
           // a service redefined in the app (Premier patio and wall) keeps its own name and text instead of the old Homeworks card's
-          lines.push({ itemId: p.sid, name: s.local_card ? s.name : it.kind === 'family' ? `${title} | ${tierLabel}` : s.name, card: !s.local_card, local: !!s.local_card, description: cardHtml(s) + est, est, price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
+          lines.push({ itemId: p.sid, name: it.label ? it.label : s.local_card ? s.name : it.kind === 'family' ? `${title} | ${tierLabel}` : s.name, card: !s.local_card, local: !!s.local_card, description: cardHtml(s) + est, est, price: +p.sell.toFixed(2), quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
         }
         if (t !== ch && t !== 'X') { offs.push(`${tierLabel} ${money(r.sell)} · ${num(r.ph, 1)} h`); return; }
         const b = { t: `${title}${tierLabel ? ' | ' + tierLabel : ''}`, sub: `selected · ${money(r.sell)} · ${num(r.ph, 2)} h${r.recurring ? ' · per visit' + (r.visits > 1 ? ', ' + r.visits + ' visits' : '') : ''}`, li: [] };
@@ -1917,6 +1937,8 @@ function logistics(j, force) {
   const NURSERY_PICKUP_H = 1.5; // person-hours to collect a plant order too small for nursery delivery (set by Dave, 2026-12-09)
   const BULK_PICKUP_H = 1; // person-hours for the crew to collect soil, mulch or gravel when the load is too small for a yard truck (charged by default on Dave's word, 2026-12-10; the one hour is Claude's figure)
   const zone = zoneFor(j), vol = { org: 0, agg: 0 }; let hard = false, plants = 0, soilOut = 0, debris = 0, green = 0, machH = 0, ownRent = false;
+  // green waste the crew saw in each area (piles, limbs, brush), entered on the area page
+  const greenSeen = j.areas.reduce((n, a) => n + (+a.green > 0 ? +a.green : 0), 0); green += greenSeen;
   j.areas.forEach(a => {
     const o = { level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: j === job ? calMap() : null };
     a.items.forEach(it => {
@@ -1951,7 +1973,7 @@ function logistics(j, force) {
   // a small pile (a quarter to half a yard) often leaves with another load: shown, charged only when ticked
   else if (soilOut >= 0.25) out.push({ key: 'soil', id: 'DSP-002', label: 'Dump fee: soil, fill and sod', q: 0.5, unit: 'yd³', why: `${num(soilOut, 2)} yd³ dug out, a small load: tick if it is hauled to the dump`, manual: true });
   if (debris >= 0.25) out.push({ key: 'conc', id: 'DSP-003', label: 'Dump fee: concrete and paver debris', q: Math.ceil(debris * 2) / 2, unit: 'yd³', why: 'lifted paving' });
-  out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? 'shrub and tree removal' : 'enter loads if hauling', manual: !green });
+  out.push({ key: 'green', id: 'DSP-001', label: 'Dump fee: green waste', q: Math.ceil(green * 2) / 2, unit: 'yd³', why: green ? (greenSeen ? `${num(greenSeen, 1)} yd³ entered on the areas` + (green > greenSeen ? ', plus shrub and tree removal' : '') : 'shrub and tree removal') : 'enter loads if hauling, or on each area', manual: !green });
   // digging by machine: one mini excavator for the job, a day per 6 hours of digging
   const exr = E.REN['REN-003'];
   if (machH > 0 && !ownRent && exr) {
@@ -2502,11 +2524,11 @@ async function loadData(fresh, passIn) {
   if (!pass) { const k = await DB.get('kv', 'pass').catch(() => null); pass = k && k.v; }
   if (!fresh && !passIn) {
     const m = await DB.get('kv', 'master').catch(() => null), p = await DB.get('kv', 'plants').catch(() => null);
-    if (m && p) { M = m.v; PL = p.v; E = OCE.Engine(M); buildPlants(); return true; }
+    if (m && p) { M = withCustom(m.v); PL = p.v; E = OCE.Engine(M); buildPlants(); return true; }
   }
   if (!pass) return false;
   const [m, p] = await Promise.all([decryptFile('data/master.enc', pass, fresh), decryptFile('data/plants.enc', pass, fresh)]);
-  M = m; PL = p; E = OCE.Engine(M); buildPlants();
+  M = withCustom(m); PL = p; E = OCE.Engine(M); buildPlants();
   await DB.put('kv', { id: 'pass', v: pass }); await DB.put('kv', { id: 'master', v: m }); await DB.put('kv', { id: 'plants', v: p });
   cacheTemplateImages();
   return true;
@@ -2538,7 +2560,7 @@ async function backgroundRefresh() {
     DATA_ISSUE = null; dataIssueBar(); ls.set('oce-datasync', Date.now());
     const changed = JSON.stringify(m) !== JSON.stringify(M) || JSON.stringify(p) !== JSON.stringify(PL); // any change in the stock list counts, not only its date or length
     if (!changed) { if (view === 'jobs' && !sheet) rerenderKeepScroll(); return; }
-    M = m; PL = p; E = OCE.Engine(M); buildPlants();
+    M = withCustom(m); PL = p; E = OCE.Engine(M); buildPlants();
     await DB.put('kv', { id: 'master', v: m }); await DB.put('kv', { id: 'plants', v: p });
     await relinkPlants(); // saved plants follow their pot into the new stock list
     cacheTemplateImages();

@@ -2,6 +2,8 @@
    f  = labour factor on the whole service, tf = factor on matching tasks (prefixes), item = a setting on the item itself (dig method),
    on/off = tasks switched, m = measurement, depth = material slot depth, slotOn = material slot switched. */
 (function (root) {
+  // how far the crew carries debris to the truck or trailer (Dec 2026: farm and acreage cleanups; beds already ask the wheelbarrow distance)
+  const CARRY = { id: 'carry', label: 'Carry to the truck or trailer', opts: [['short', 'Under 50 ft', {}], ['long', '50–150 ft', { f: 1.15 }], ['vlong', 'Over 150 ft, or over rough ground', { f: 1.3 }]], def: 'short' };
   const G = {
     beds: { svcs: [474938, 474939, 474940, 474943, 474941], qs: [
       { id: 'target', label: 'Finished mulch depth (in)', type: 'num', def: 3 },
@@ -28,11 +30,13 @@
     ] },
     overgrowth: { svcs: [474981], qs: [
       { id: 'density', label: 'How overgrown', opts: [['light', 'Light: tall weeds and grass', { f: 0.5 }], ['normal', 'Moderate: brush and overgrown shrubs', {}], ['heavy', 'Heavy: dense brush and brambles', { f: 2 }]], def: 'normal' },
+      CARRY,
     ] },
     cleanup: { svcs: [474907, 474908, 474909, 474910, 474983], qs: [
       // sets the Condition factor for this cleanup in place of the area's, so a heavy yard is not counted twice (was ×1.5 on top of Condition ×1.5)
       { id: 'debris', label: 'Leaves and debris', opts: [['light', 'Light', {}], ['normal', 'Normal', {}], ['heavy', 'Heavy', {}]], def: 'normal', sets: 'condition', help: 'Replaces the area’s Condition for this cleanup. Not answered, the cleanup follows the area’s Condition.' },
       { id: 'cutback', label: 'Cut back perennials', opts: [['no', 'No', {}], ['yes', 'Yes', { f: 1.15 }]], def: 'no' },
+      CARRY,
     ] },
     lawn: { svcs: [474918, 474919, 474920, 474921, 474916, 474917, 474922, 474923], qs: [
       { id: 'cond', label: 'Lawn condition', opts: [['fair', 'Fair', {}], ['thin', 'Thin or patchy', { f: 1.1 }], ['poor', 'Very poor', { f: 1.25 }]], def: 'fair' },
@@ -101,9 +105,11 @@
     removal: { svcs: [474947], qs: [
       { id: 'size', label: 'Shrub size', opts: [['small', 'Mostly small', { f: 0.8 }], ['med', 'Medium', {}], ['large', 'Large', { f: 1.5 }]], def: 'med' },
       { id: 'roots', label: 'Roots', opts: [['cut', 'Cut at ground level', {}], ['dig', 'Dig out root balls', { f: 1.4 }]], def: 'dig' },
+      CARRY,
     ] },
     invasive: { svcs: [474982], qs: [
       { id: 'density', label: 'Density', opts: [['light', 'Scattered', { f: 0.8 }], ['normal', 'Patches', {}], ['heavy', 'Solid cover', { f: 1.5 }]], def: 'normal' },
+      CARRY,
     ] },
     drainage: { svcs: [474812, 474813, 474793, 474786, 474768, 474825], qs: [
       { id: 'note', label: 'What did you see on site?', type: 'text', def: '' },
