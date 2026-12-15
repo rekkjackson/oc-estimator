@@ -231,6 +231,9 @@
         if (cf > 1.1) o.flags.push(`Real jobs run ${Math.round((cf - 1) * 100)}% over budgeted hours; consider raising this price`);
         if (mode === 'tm') o.lab = q > 0 ? Math.max(s.min || 0, o.ph * TMR) : 0;
         if (q > 0 && s.min > 0 && s.base > 0 && s.base_ph > 0 && mx.sell * fx < s.min) o.ph = Math.max(o.ph, s.min * s.base_ph / s.base); // the minimum charge budgets the minimum time
+        // extra hours on an area-priced service (stumps to cut up, brush in the way): on top of the area price, at the labour rate
+        // (Dec 2026: the field was shown on these services but only counted on hour-built ones)
+        if (+m.extraHours > 0) { const x = +m.extraHours; o.ph += x; o.lab += x * (mode === 'tm' ? TMR : M.rates.Standard); o.extraHours = x; }
       } else {
         // hour-built: hours, custom builds and T&M
         const list = s.tasks || [];
