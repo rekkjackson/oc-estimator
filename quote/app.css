@@ -316,3 +316,15 @@ button.cd:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
 .szguide{display:flex;align-items:center;gap:12px;margin:4px 0 8px;background:#f5f8f3;border-radius:12px;padding:8px 12px}
 .szguide img{width:120px;height:auto;flex:none}
 .szguide figcaption{font-size:15px;line-height:1.3}
+/* three picture choices on a phone: one per row, picture left and large (three across left each picture about 100 px wide) */
+@media(max-width:560px){
+.szs.rnd.n3{grid-template-columns:1fr;gap:8px}
+.szs.rnd.n3 .sz{display:grid;grid-template-columns:48% 1fr;grid-template-rows:1fr auto auto auto 1fr;text-align:left}
+.szs.rnd.n3 .sz .szimg{grid-column:1;grid-row:1/6;border-bottom:0;border-right:1px solid #e6ebe3;padding:4px 2px}
+.szs.rnd.n3 .sz .szimg img{width:100%;max-width:none}
+.szs.rnd.n3 .sz span.szt{grid-column:2;grid-row:2;padding:6px 12px 0}
+.szs.rnd.n3 .sz span.szt b{font-size:17px;padding:0}
+.szs.rnd.n3 .sz span.szd{grid-column:2;grid-row:3;padding:3px 12px 0;font-size:14.5px}
+.szs.rnd.n3 .sz small{grid-column:2;grid-row:4;padding:4px 12px 6px;margin:0;font-size:13px}
+}
+.szs.n3 .sz span.szt b,.szs .sz span.szt b{padding:0}
