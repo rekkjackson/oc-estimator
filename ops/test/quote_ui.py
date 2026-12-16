@@ -144,7 +144,7 @@ with sync_playwright() as p:
     rc = RANGES['cleanup'][1]
     check('cleanup: Not sure shows an example, said as one', 'example for about 2,500 sq ft' in pg.inner_text('#c-cleanup .price'), pg.inner_text('#c-cleanup .price'))
     check('cleanup: both visits in the range', f'{money0(rc[0] * 2)} to {money0(rc[1] * 2)}' in pg.inner_text('#c-cleanup .price') and 'both visits' in pg.inner_text('#c-cleanup .price'), pg.inner_text('#c-cleanup .price'))
-    check('cleanup: a level preference is offered, none picked for them, no price on it', pg.locator('#c-cleanup .tier.pref').count() == 3 and pg.locator('#c-cleanup .tier[aria-pressed=true]').count() == 0 and '$' not in pg.inner_text('#c-cleanup .tiers'))
+    check('cleanup: a level preference is offered, none picked for them, each with its own figure', pg.locator('#c-cleanup .tier.pref').count() == 3 and pg.locator('#c-cleanup .tier[aria-pressed=true]').count() == 0 and pg.locator('#c-cleanup .tier.pref em').count() == 3)
     check('cleanup: the garden answer given on garden care is kept', pg.locator('[data-ask=gardenstate][data-v=kept]').get_attribute('aria-pressed') == 'true')
     pg.click('[data-pref=cleanup][data-t=P]')
     pg.wait_for_timeout(200)
@@ -549,6 +549,23 @@ with sync_playwright() as p:
     b, pg, errs, sent = open_quote(p, '?s=fert')
     check('hero: see prices as you go (no one-minute promise)', 'about a minute' not in pg.content().lower())
     check('postal code: says what is sent and when', 'only sent when you press Send' in pg.inner_text('#app'), pg.inner_text('#app')[:300])
+    b.close()
+
+    # a level they lean toward moves the figure: Foundation = low end, Signature = high end, Premier = from the high end
+    b, pg, errs, sent = open_quote(p, '?s=gardencare', keep_pc='V9P 2M9')
+    pg.click('[data-pre=gardencare][data-i="1"]')
+    ans(pg, ('gardenstate', 'kept'))
+    rg = RANGES['gardencare'][1]
+    check('level: no pick shows the typical range, each card shows its own figure', f'{money0(rg[0])} to {money0(rg[1])}' in pg.inner_text('#c-gardencare .price')
+          and f'About {money0(rg[0])}' in pg.inner_text('[data-pref=gardencare][data-t=F]') and f'From {money0(rg[1])}' in pg.inner_text('[data-pref=gardencare][data-t=P]'), pg.inner_text('#c-gardencare .tiers'))
+    for t, want in (('F', f'about {money0(rg[0])}'), ('S', f'about {money0(rg[1])}'), ('P', f'from {money0(rg[1])}')):
+        pg.click(f'[data-pref=gardencare][data-t={t}]')
+        pg.wait_for_timeout(200)
+        check(f'level {t}: the price and the bar follow it', want in pg.inner_text('#c-gardencare .price') and pg.inner_text('#bar').startswith(want), [pg.inner_text('#c-gardencare .price'), pg.inner_text('#bar')])
+    pg.click('[data-pref=gardencare][data-t=P]')
+    pg.wait_for_timeout(200)
+    check('level: tapping the chosen level again goes back to the range', f'{money0(rg[0])} to {money0(rg[1])}' in pg.inner_text('#c-gardencare .price'), pg.inner_text('#c-gardencare .price'))
+    check('no page errors (level figures)', not errs, '; '.join(errs))
     b.close()
 
 print(f'quote page: {CHECKS[0]} checks, {len(FAILS)} failed')

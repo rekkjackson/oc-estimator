@@ -335,7 +335,7 @@ function barSum(L, T) {
   const forWhat = rest && T.visit.lines.length ? ' for ' + listOf(T.visit.lines.map(l => l.name.toLowerCase())) : '';
   if (T.once.total) return { main: money(T.once.total), sub: onceKind(T) + ', incl. GST' + (T.visit.total ? ' · + ' + money(T.visit.total) + '/visit' + forWhat : '') + rest };
   if (T.visit.total) return { main: money(T.visit.total), sub: 'per visit' + forWhat + ', incl. GST' + rest };
-  const r = L.filter(l => l.range); if (r.length === 1 && L.length === 1) return { main: rangeTxt(r[0].range), sub: (r[0].s.unsure ? 'example size, ' : 'typical, ') + 'plus GST' + (r[0].o.per === 'visit' ? ', per visit' : '') };
+  const r = L.filter(l => l.range); if (r.length === 1 && L.length === 1) return { main: levelFig(r[0], r[0].s.pref) || rangeTxt(r[0].range), sub: (r[0].s.unsure ? 'example size, ' : 'typical, ') + 'plus GST' + (r[0].o.per === 'visit' ? ', per visit' : '') };
   if (L.every(l => l.outside)) return { main: 'Enquiry', sub: 'outside our project area' };
   if (L.some(l => l.book && !l.outside)) return { main: freeVisit() ? 'Free' : fee(), sub: freeVisit() ? 'site visit' : 'site assessment, credited' };
   return { main: 'From photos', sub: 'we send your price within one business day' };
@@ -539,12 +539,21 @@ const FPIC = (() => {
 })();
 function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; const pos = ban === o.img && o.imgPos ? ` style="object-position:${esc(o.imgPos)}"` : ''; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async"${pos}>` : ''; }
 // one line's price as the customer sees it: [big figure, small print]
+// the typical range is Foundation (low end) to Signature (high end) for a normal yard (ops/quote/ranges.js), so a level
+// they lean toward picks its end: Foundation "about" the low, Signature "about" the high, Premier "from" the high
+// (Premier is not in the public price list). '' when no level is picked or the service has no levels.
+function levelFig(l, t) {
+  if (!l.range || !t || !l.o.pref || !l.o.tiers || !l.o.tiers[t]) return '';
+  const ks = Object.keys(l.o.tiers), i = ks.indexOf(t);
+  return i === 0 ? 'about ' + money0(l.range[0]) : i === 1 ? 'about ' + money0(l.range[1]) : 'from ' + money0(l.range[1]);
+}
 function shown(l) {
   const o = l.o;
   if (l.outside) return ['Outside our area', 'we’ll let you know'];
   if (l.book || l.check) {
     if (l.range) { const both = o.per === 'visit' ? ', per visit' : l.times === 2 || (o.twice && l.s.times === 2) ? ', both visits' : '';
-      return [rangeTxt(l.range), (l.s.unsure ? exampleOf(o) + ', plus GST' : l.fx && l.fx.heavy ? 'typical, plus GST; yours is likely higher' : 'typical, plus GST') + both]; }
+      const lv = levelFig(l, l.s.pref), tn = lv ? OCQ.TIER_NAME[l.s.pref] + ', ' : '';
+      return [lv || rangeTxt(l.range), tn + (l.s.unsure ? exampleOf(o) + ', plus GST' : l.fx && l.fx.heavy ? 'typical, plus GST; yours is likely higher' : lv && l.s.pref === 'P' ? 'confirmed at the visit, plus GST' : 'typical, plus GST') + both]; }
     if (o.startsAt) return ['Most start around ' + money0(o.startsAt), 'plus GST · ' + visitShort().toLowerCase()];
     return l.book ? ['Priced on site', visitShort()] : ['Priced from photos', 'no charge'];
   }
@@ -617,8 +626,9 @@ function askBlock(l, a) {
       ${notes.map(n => `<p class="help tip">${esc(n)}</p>`).join('')}</div>`; }).join('');
 }
 function prefBlock(o, s) {
-  return `<span class="l">Which level are you leaning toward? <span class="muted small">(optional: we confirm it with you${isBook(o) ? ' at the visit' : ''})</span></span><div class="tiers" role="group" aria-label="Level you are leaning toward">${Object.keys(o.tiers).map(t =>
-    `<button class="tier pref" data-pref="${o.id}" data-t="${t}" aria-pressed="${s.pref === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${s.pref === t ? '<i class="dl on">Your preference</i>' : ''}</button>`).join('')}</div>`;
+  const l = lines().find(x => x.id === o.id), fig = t => l && !(s.todo && s.todo.size) ? levelFig(l, t) : '';
+  return `<span class="l">Which level are you leaning toward? <span class="muted small">(optional: we confirm it with you${isBook(o) ? ' at the visit' : ''})</span></span>${l && l.range ? '<p class="help">The typical range runs from Foundation to Signature. Pick a level to see its figure.</p>' : ''}<div class="tiers" role="group" aria-label="Level you are leaning toward">${Object.keys(o.tiers).map(t =>
+    `<button class="tier pref" data-pref="${o.id}" data-t="${t}" aria-pressed="${s.pref === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${fig(t) ? `<em>${esc(cap(fig(t)))}</em>` : ''}${s.pref === t ? '<i class="dl on">Your preference</i>' : ''}</button>`).join('')}</div>`;
 }
 // the next button names what comes next: a price, an estimate, or (photos only) the request
 function outcomeBtn(L) { return L.some(l => !l.book && !l.check) ? 'See my price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'See my estimate' : 'Next'; }
@@ -759,7 +769,7 @@ function ansText(l) {
 function chosen(L) {
   return L.map(l => '- ' + l.name + (l.book ? (asks(l) && asks(l).size && !l.s.unsure ? ': about ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) : '') : (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q)) + ' = '
     + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') + (l.o.twice && l.s.times === 2 ? ' (spring + fall, 2 visits)' : '') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
-    + (l.range ? ' [customer was shown a typical ' + money0(l.range[0]) + '–' + money0(l.range[1]) + (l.o.per === 'visit' ? ' per visit' : '') + (l.s.unsure ? ' as an example; SIZE UNKNOWN' : '') + ']' : '')
+    + (l.range ? ' [customer was shown ' + (levelFig(l, l.s.pref) ? '"' + levelFig(l, l.s.pref) + '" for ' + OCQ.TIER_NAME[l.s.pref] + ', from the typical ' : 'a typical ') + money0(l.range[0]) + '–' + money0(l.range[1]) + (l.o.per === 'visit' ? ' per visit' : '') + (l.s.unsure ? ' as an example; SIZE UNKNOWN' : '') + ']' : '')
     + (l.book && !l.outside && l.o.startsAt ? ' [customer was shown "most start around ' + money0(l.o.startsAt) + '"]' : '')
     + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : '') + ansText(l));
 }

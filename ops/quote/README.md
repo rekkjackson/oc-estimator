@@ -216,6 +216,9 @@ the logic shared by the page and the filer is in quote/quote.js (`covered`, `ask
 - Follow-up links carry the answers too (`&a=id.value~id.value_value`), and a reopened quote with a question still
   unanswered opens on that service, never on a price.
 - Irrigation plan wording uses the customer's zone count. Zones have "Not sure": priced for 6 and counted at the first visit.
+- Level preference (cleanup, garden care, mulch, edging): each card shows its own figure. Foundation = the low end of the
+  typical range, Signature = the high end, Premier = "from" the high end. The price row and the bar follow the level picked;
+  with none picked they show the whole range. Still confirmed at the visit, and the office text says what was shown.
 
 Owner decisions (Dec 16, 2026):
 - Every two weeks stays 1.3x weekly.
