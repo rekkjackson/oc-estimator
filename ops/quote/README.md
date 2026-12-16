@@ -213,6 +213,8 @@ the logic shared by the page and the filer is in quote/quote.js (`covered`, `ask
   `contact.budget` and `contact.planning` (listed answers only).
 - No automatic advance after a size picture; the customer reads the price and taps Next. Hero: "Free estimate · see prices as
   you go". Postal-code line now says contact details are only sent on Send (or when they ask for the quote by email).
+- Follow-up links carry the answers too (`&a=id.value~id.value_value`), and a reopened quote with a question still
+  unanswered opens on that service, never on a price.
 - Irrigation plan wording uses the customer's zone count. Zones have "Not sure": priced for 6 and counted at the first visit.
 
 Owner decisions (Dec 16, 2026):

@@ -239,5 +239,9 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('ranges: seven trees scale the three-tree figure, rounded out to $10', r7[0] === Math.floor(r3[0] * 7 / 3 / 10) * 10 && r7[1] === Math.ceil(r3[1] * 7 / 3 / 10) * 10 && r7[1] > r3[1], [r3, r7]);
   const c = P.offerings.find(x => x.id === 'cleanup');
   ok('ranges: area work is not scaled (unchanged behaviour)', JSON.stringify(OCQ.rangeFor(P, c, 20000)) === JSON.stringify(P.ranges.cleanup[3]), OCQ.rangeFor(P, c, 20000)); }
+{ const l = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w', kind: 'quickCheck' }); l.ans = { lawnlook: 'open', reach: 'tight' };
+  const g = pageLine('aerate', 'X', 5000, F0, { kind: 'quickCheck' }); g.ans = { reach: 'tight', lawngoal: ['moss', 'hard'], junk: 'x' };
+  const r = await send(payload([l, g], { check: ['mow', 'aerate'] }));
+  ok('resume link carries the checked answers (several values joined by _)', /&a=lawnlook\.open~reach\.tight~lawngoal\.moss_hard&src=followup$/.test(r.rec.resume) && !/junk/.test(r.rec.resume), r.rec.resume); }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

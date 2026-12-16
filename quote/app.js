@@ -53,15 +53,19 @@ function restore() {
 }
 // a follow-up email links back to the same quote: ?r=<service.level.size.frequency.visits.firstcut>~…&f=<site answers>
 // (choices only, nothing personal). Applied once, then removed from the address so a reload keeps later edits.
-function fromLink(r, f) {
+function fromLink(r, f, a) {
   const sel = [];
   String(r).split('~').slice(0, 20).forEach(tok => { const [id, t, q, fr, tm, fi] = tok.split('.'), o = off(id); if (!o || sel.some(x => x.id === id)) return;
     sel.push(selOf({ id, tier: t, q, freq: fr, times: tm === '2' ? 2 : 1, first: fi !== '0' }, o2 => o2.tiers.S ? 'S' : Object.keys(o2.tiers)[0])); });
   if (!sel.length) return false;
   S.sel = sel; const fv = String(f || '').split('.');
   ['condition', 'slope', 'access', 'ground'].forEach((k, i) => { if (P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], fv[i])) S.f[k] = fv[i]; });
+  // answers to the services' questions: id.value~id.value_value (only real choices are kept)
+  const raw = {}; String(a || '').split('~').slice(0, 40).forEach(t => { const [k, v] = t.split('.'); if (k && v) raw[k] = v.includes('_') ? v.split('_') : v;
+    const Q = (ON().asks || {})[k]; if (Q && Q.multi && !Array.isArray(raw[k])) raw[k] = [raw[k]]; });
+  S.ans = cleanAns(raw);
   S.back = true;
-  try { const u = new URL(location.href); u.searchParams.delete('r'); u.searchParams.delete('f'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ }
+  try { const u = new URL(location.href); u.searchParams.delete('r'); u.searchParams.delete('f'); u.searchParams.delete('a'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ }
   return true;
 }
 function cleanAns(raw) { const out = {}; P.offerings.forEach(o => Object.assign(out, OCQ.answers(P, o, raw))); return out; }
@@ -152,7 +156,7 @@ fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
   let start = null;
-  if (params.get('r') && fromLink(params.get('r'), params.get('f'))) start = 'price';   // quote reopened from a follow-up link
+  if (params.get('r') && fromLink(params.get('r'), params.get('f'), params.get('a'))) start = 'price';   // quote reopened from a follow-up link
   else if (linked.length) { linked.forEach(id => add(id)); S.view = 'linked'; start = 'details';
     // applied once: a reload then picks up the choices made since (the source tag stays on the address)
     try { const u = new URL(location.href); u.searchParams.delete('s'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ } }
@@ -160,6 +164,8 @@ fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).
   const pc = pcNorm(params.get('pc')); if (pc) S.pc = pc;
   if (!S.pc) { try { const kpc = pcNorm(localStorage.getItem(KEEP_PC)); if (kpc) { S.pc = kpc; S.returning = true; } } catch (x) { /* nothing kept */ } }
   if (start) { S.step = pcNorm(S.pc) ? start : 'where'; S.di = 0; }
+  if (['price', 'book', 'contact'].includes(S.step) && S.sel.length) { const ds = detailSteps(), k = ds.findIndex(id => { const l = lines().find(x => x.id === id); return l && pending(l); });
+    if (k >= 0) { S.step = 'details'; S.di = k; } }
   if (!S.sel.length) S.step = 'need';
   history.replaceState({ st: S.step, di: S.di }, '');
   render();

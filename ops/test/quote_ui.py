@@ -309,10 +309,19 @@ with sync_playwright() as p:
     b.close()
 
     # 6 a follow-up link reopens the same quote on the price screen
-    b, pg, errs, sent = open_quote(p, '?r=mow.X.5000.2w.1.0~cleanup.F.2500.1w.2.1&src=followup', keep_pc='V9P 2M9')
+    b, pg, errs, sent = open_quote(p, '?r=mow.X.5000.2w.1.0~cleanup.F.2500.1w.2.1&a=lawnlook.open~reach.yes~gardenstate.kept&src=followup', keep_pc='V9P 2M9')
     page = pg.inner_text('#app')
     check('follow-up link: price screen, welcome back, both services', 'Your price' in h2(pg) and 'Welcome back' in page and pg.locator('.pline').count() == 2, page[:300])
     check('no page errors (follow-up)', not errs, '; '.join(errs))
+    b.close()
+    # the answers travel with the link: tight access keeps mowing on a photo quote
+    b, pg, errs, sent = open_quote(p, '?r=mow.X.5000.1w.1.0&a=lawnlook.open~reach.tight~lawngoal.moss_hard&src=followup', keep_pc='V9P 2M9')
+    check('follow-up link: answers kept, tight access still priced from photos', 'Priced from photos' in pg.inner_text('#p-mow') and '$' not in pg.inner_text('#p-mow'), pg.inner_text('#app')[:300])
+    b.close()
+    # an older link without answers never shows a price before the questions
+    b, pg, errs, sent = open_quote(p, '?r=mow.X.5000.1w.1.0~hedge.X.60.1w.1.1&src=followup', keep_pc='V9P 2M9')
+    check('follow-up link without answers: opens on the first unanswered service, not the price', h2(pg).startswith('Lawn mowing') and pg.locator('[data-ask=reach][aria-pressed=true]').count() == 0, h2(pg))
+    check('no page errors (follow-up answers)', not errs, '; '.join(errs))
     b.close()
 
     # 7 one-time work under the job minimum: one figure everywhere, in cents, with the minimum explained

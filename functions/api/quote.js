@@ -64,8 +64,11 @@ export function resumeLink(q, rec, P = PRICES) {
     parts.push([o.id, t, Math.round(q), l.freq === '2w' ? '2w' : '1w', l.times === 2 ? 2 : 1, r.first === false ? 0 : 1].join('.')); });
   if (!parts.length) return '';
   const f = ['condition', 'slope', 'access', 'ground'].map(k => q.f && typeof q.f[k] === 'string' && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k]) ? q.f[k] : '').join('.');
-  const link = '/quote/?r=' + parts.join('~') + (/[a-z]/.test(f) ? '&f=' + f : '') + '&src=followup';
-  return /^\/quote\/\?r=[A-Za-z0-9.~_-]+(&f=[a-z.]+)?&src=followup$/.test(link) && link.length < 900 ? link : '';
+  // the answers to the services' own questions (already checked in normalizeLines): id.value, several values joined by _
+  const ans = {}; rec.lines.forEach(l => Object.assign(ans, l.ans || {}));
+  const a = Object.entries(ans).map(([k, v]) => k + '.' + (Array.isArray(v) ? v.join('_') : v)).filter(x => /^[a-z0-9]+\.[a-z0-9_]+$/.test(x)).join('~');
+  const link = '/quote/?r=' + parts.join('~') + (/[a-z]/.test(f) ? '&f=' + f : '') + (a ? '&a=' + a : '') + '&src=followup';
+  return /^\/quote\/\?r=[A-Za-z0-9.~_-]+(&f=[a-z.]+)?(&a=[a-z0-9._~]+)?&src=followup$/.test(link) && link.length < 900 ? link : '';
 }
 
 async function limited(request, bucket = 'quote', max = 8, all = false) {
