@@ -213,6 +213,9 @@ const opts = a => ({ level: job.settings.level, hourly: job.settings.hourly, f: 
 // for the detailed plan and proposal; it is credited in full on the project estimate. job.plan: 'charge' puts the fee
 // on an estimate (it can stand alone, with no other item), 'credit' takes it off the project estimate.
 const PLAN_FEE = 300;
+// Winter rate (Dec 2026, for slow-season work such as farm cleanups): job.winter takes WINTER_PCT off the work, disposal
+// and travel, in exchange for flexible scheduling November to March, on dry days that suit the crew.
+const WINTER_PCT = 0.10;
 const planAmt = j => (j && j.plan === 'charge') ? PLAN_FEE : (j && j.plan === 'credit') ? -PLAN_FEE : 0;
 const TOT = (j, force) => {
   const t = E.jobTotals(j, PIDX, force, j === job ? calMap() : (CAL && j.settings.useCal !== false ? Object.fromEntries(Object.entries(CAL.factors).map(([k, v]) => [k, v.f])) : null), mpFor(j));
@@ -220,6 +223,8 @@ const TOT = (j, force) => {
     const lg = logistics(j, force); t.logi = lg; t.logiSum = lg.reduce((x, y) => x + y.sell, 0);
     if (t.logiSum) { t.sub += t.logiSum; t.cost += lg.reduce((x, y) => x + y.cost, 0); t.top = (j.settings.minOn !== false && t.sub > 0 && t.sub < M.job_min) ? M.job_min - t.sub : 0; t.pre = t.sub + t.top; t.gst = t.pre * M.gst; t.total = t.pre + t.gst; }
   }
+  t.winter = j.winter ? -Math.round(Math.max(0, t.sub) * WINTER_PCT * 100) / 100 : 0;
+  if (t.winter) { t.sub += t.winter; t.top = (j.settings.minOn !== false && t.sub > 0 && t.sub < M.job_min) ? M.job_min - t.sub : 0; t.pre = t.sub + t.top; t.gst = t.pre * M.gst; t.total = t.pre + t.gst; }
   const pf = planAmt(j); t.plan = pf < 0 ? -Math.min(-pf, Math.max(0, t.sub)) : pf; // a credit never takes an estimate below zero
   if (t.plan) { t.sub += t.plan; t.top = (j.settings.minOn !== false && t.sub > 0 && t.sub < M.job_min) ? M.job_min - t.sub : 0; t.pre = t.sub + t.top; t.gst = t.pre * M.gst; t.total = t.pre + t.gst; }
   t.list = t.pre;
@@ -611,6 +616,7 @@ function factorTags(f) { const out = []; for (const k in f) if (M.factors[k][f[k
 function totalsCard(t) {
   return `<div class="card"><h2>Estimate total (current picks)</h2>
   ${(t.issues || []).some(x => BLOCK.test(x.msg)) ? `<div class="flag">Missing before this can be sent. Tap to fix.</div>${issuesHtml(t)}` : ''}
+  ${t.winter ? `<div class="kv"><span>Winter rate (${Math.round(WINTER_PCT * 100)}% off)</span><span class="money">${money(t.winter)}</span></div>` : ''}
   ${t.plan ? `<div class="kv"><span>${t.plan > 0 ? 'Design and detailed proposal' : 'Plan fee credit'}</span><span class="money">${money(t.plan)}</span></div>` : ''}
   <div class="kv"><span>Subtotal</span><span class="money">${money(t.sub)}</span></div>
   ${t.top ? `<div class="kv"><span>Job minimum top-up</span><span class="money">${money(t.top)}</span></div>` : ''}
@@ -1526,7 +1532,7 @@ function vPresent() {
   ${anyTier ? `<h2 class="cv-area" style="font-size:28px">Your investment</h2><div class="tiers" style="margin:0 0 10px">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our recommended finish', P: 'Premium materials and finishes' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
    <div class="mut">Totals include GST${tC.logiSum ? `, material delivery${(tC.logi || []).some(x => x.key === 'exc' && x.on) ? ', equipment rental' : ''}, disposal and travel` : ''}. Choose one level for everything, or mix and match above.</div>` : ''}
   ${!anyTier && tC.logiSum ? `<div class="mut" style="margin-top:6px">Includes GST, material delivery${(tC.logi || []).some(x => x.key === 'exc' && x.on) ? ', equipment rental' : ''}, disposal and travel to your property.</div>` : ''}
-  <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}.${tC.plan > 0 ? ` Includes the ${money0(tC.plan)} design and proposal fee, credited in full when you go ahead.` : tC.plan < 0 ? ` Your ${money0(-tC.plan)} design and proposal fee is credited in this price.` : ''}${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div>
+  <div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}.${tC.plan > 0 ? ` Includes the ${money0(tC.plan)} design and proposal fee, credited in full when you go ahead.` : tC.plan < 0 ? ` Your ${money0(-tC.plan)} design and proposal fee is credited in this price.` : ''}${tC.winter ? ` Includes our ${Math.round(WINTER_PCT * 100)}% winter rate for flexible scheduling.` : ''}${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div>
 
   ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Priced at a site visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
   <div class="cv-foot"><img src="icons/logo-full.png" alt="Outside Concepts Landscaping"><div class="sm mut">Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca${(CO().phone || '').trim() ? ' · ' + esc(CO().phone.trim()) : ''}</div>${CO().review ? `<a class="sm" href="${esc(CO().review)}" target="_blank" rel="noopener">Read our Google reviews</a>` : ''}</div></div>`;
@@ -1730,6 +1736,7 @@ function buildPayload() {
   }
   if (tot.plan > 0) lines.push({ itemId: null, name: 'Design and detailed proposal', description: '<p>A measured plan and a detailed written proposal for your project, prepared after your free site visit. Credited in full to the project when you go ahead.</p>', price: +tot.plan.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   if (tot.plan < 0) lines.push({ itemId: null, name: 'Plan fee credit', description: '<p>The design and proposal fee you paid, credited in full to this project.</p>', price: +tot.plan.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
+  if (tot.winter < 0) lines.push({ itemId: null, name: `Winter rate: ${Math.round(WINTER_PCT * 100)}% off`, description: '<p>For flexible winter scheduling: we book the work between November and March on dry days that suit our crew, and confirm each day with you ahead of time.</p>', price: +tot.winter.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   if (tot.top > 0) lines.push({ itemId: null, name: 'Job minimum', description: '<p>Minimum charge for a visit.</p>', price: +tot.top.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   const cf = confidence(job);
   const sum = [`Selected total ${money(tot.pre)} + GST ${money(tot.gst)} = ${money(tot.total)}`, `${num(tot.ph, 1)} person-hours · ${num(tot.crewDays, 1)} crew days (crew of ${job.settings.crew})`,
@@ -1748,6 +1755,8 @@ function buildPayload() {
   if (anyTm) terms.push('Time and materials lines are estimates, not fixed prices. We will confirm with you before going over the estimate. A 50% deposit is required before time and materials work starts.');
   if (tot.plan > 0) terms.push(`The ${money0(PLAN_FEE)} design and proposal fee is credited in full to the project when you go ahead.`);
   if (tot.plan < 0) terms.push(`The ${money0(-tot.plan)} design and proposal fee already paid is credited on this estimate.`);
+  if (tot.winter) terms.push(`The ${Math.round(WINTER_PCT * 100)}% winter rate applies to work scheduled between November and March on days that suit our crew. We confirm each day with you ahead of time.`);
+  if (tot.winter) sum.push(`Winter rate: ${money(tot.winter)} (${Math.round(WINTER_PCT * 100)}% off; book Nov to Mar on slow, dry days)`);
   if (tot.plan) sum.push(tot.plan > 0 ? `Plan fee charged: ${money(tot.plan)} (credit it on the project estimate)` : `Plan fee credited: ${money(-tot.plan)}`);
   const obs = observations(), crew = crewSheet(job);
   return {
@@ -1772,6 +1781,8 @@ function vSend() {
   ${totalsCard(t)}</div>
   <div class="card"><h2>Plan fee</h2><div class="seg">${[['', 'None'], ['charge', `Charge ${money0(PLAN_FEE)}`], ['credit', `Credit ${money0(PLAN_FEE)} paid`]].map(([v, l]) => `<button class="${(job.plan || '') === v ? 'on' : ''}" data-act="plan" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="mut sm" style="margin-top:6px">For a new customer whose project is likely over $10,000 or needs a drawn plan or phases. The visit stays free: give a price range first. <b>Charge</b> it on its own estimate for the plan and proposal. <b>Credit</b> it on the project estimate once it is paid.</div></div>
+  <div class="card"><h2>Winter rate</h2><div class="seg">${[['', 'Off'], ['on', `${Math.round(WINTER_PCT * 100)}% off`]].map(([v, l]) => `<button class="${(job.winter ? 'on' : '') === v ? 'on' : ''}" data-act="winter" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="mut sm" style="margin-top:6px">For slow-season work: ${Math.round(WINTER_PCT * 100)}% off the work, disposal and travel, in exchange for flexible scheduling between November and March, on dry days that suit the crew. Shows on the client's estimate as its own line, with the terms.</div></div>
   <div class="card"><h2>Send to Homeworks</h2>
     <label>Estimate title<input data-title value="${esc(job.title || autoTitle(job))}" placeholder="Landscape estimate"></label>
     <div class="mut sm" id="titleNote">${job.title ? `Your own title. <button class="lnk" data-act="titleAuto">Use the suggested title</button> (${esc(autoTitle(job) || 'none yet')})` : 'Filled in from the work on this estimate and kept up to date. Type to change it.'}</div>
@@ -2392,6 +2403,7 @@ document.addEventListener('click', async e => {
     // settings
     case 'set': { const s = job ? job.settings : ls.get('oce-defaults', { level: 1, crew: 2, minOn: true, hourly: 'flat' }); let v = d.v; if (d.k === 'level' || d.k === 'crew' || d.k === 'zone') v = +v; if (d.k === 'minOn' || d.k === 'useCal') v = v === 'true'; s[d.k] = v; if (job) save(); else ls.set('oce-defaults', s); rerenderKeepScroll(); break; }
     case 'plan': job.plan = d.v || ''; save(); rerenderKeepScroll(); break;
+    case 'winter': job.winter = d.v === 'on'; save(); rerenderKeepScroll(); break;
     case 'saveDefaults': ls.set('oce-defaults', Object.assign({}, job ? job.settings : {})); toast('Saved as defaults'); break;
     case 'refreshData': { const k = await DB.get('kv', 'pass').catch(() => null); if (!k || !k.v) { lockScreen('Enter the company passcode to update price data.'); return; }
       try { await loadData(true); ls.set('oce-datasync', Date.now()); DATA_ISSUE = null; dataIssueBar(); toast('Price data checked: built ' + (M.built_at || M.built)); } catch (err) { if (err.code === 'pass') { lockScreen('The saved passcode did not open the latest price data. Enter the passcode.'); return; } toast('No connection. Using the saved copy.'); } render(); break; }
