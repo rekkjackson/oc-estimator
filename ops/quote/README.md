@@ -20,7 +20,7 @@ sell projects Nanaimo to Qualicum Beach through site visits.
 - Instant prices only in V9P (Parksville, Nanoose Bay, Fairwinds): maintenance at list price (labour; fertilizing includes the product) + 5% GST, no
   travel/fuel/delivery/dump. One-time work: $149.99 job minimum (= estimator total for a Parksville job; parity.js).
 - Season plans first (mowing, garden care, irrigation plan): season agreement mid-March to end of October, billed per
-  visit, no minimum. Mowing weekly (first cut 1.5x once) or every 2 weeks at 1.5x every visit. Per-visit prices only (company policy: no season totals). "Full season package" adds mowing + garden care at the same prices, plus a spring and fall cleanup priced at a site visit.
+  visit, no minimum. Mowing weekly (first cut 1.5x once) or every 2 weeks at 1.3x every visit (owner confirmed Dec 16, 2026). Per-visit prices only (company policy: no season totals). "Full season package" adds mowing + garden care at the same prices, plus a spring and fall cleanup priced at a site visit.
 - Outside V9P: maintenance shows no price — "quick check first" (photos or a stop-by, no charge).
 - Projects and installs: never priced online. Site visit FREE in V9P, $45 credited elsewhere in V9K/V9R/V9S/V9T/V9V
   (Qualicum Beach to Nanaimo). Other postal codes: "outside our area" enquiry, lead still captured.
@@ -215,6 +215,12 @@ the logic shared by the page and the filer is in quote/quote.js (`covered`, `ask
   you go". Postal-code line now says contact details are only sent on Send (or when they ask for the quote by email).
 - Irrigation plan wording uses the customer's zone count. Zones have "Not sure": priced for 6 and counted at the first visit.
 
-Open decisions for the owner (not changed here): every two weeks is 1.3× weekly in offerings.json but "1.5x every visit"
-above; aeration and cleanup minimums vs the $149.99 one-time minimum; whether tight access and lawn complexity should carry
-a price factor in the master rather than a photo check; direct photo upload (texts to the Quo line remain the route).
+Owner decisions (Dec 16, 2026):
+- Every two weeks stays 1.3x weekly.
+- Minimums: the website keeps the estimator's one $149.99 job minimum on one-time work, so online prices always match the
+  estimator (parity.js). A service minimum (e.g. aeration) belongs in the estimating master, then `refresh.sh`; the website
+  follows automatically.
+- Tight access and busy lawns should carry a price factor: to do in the master (add the mowing, aeration and fertilizing
+  task codes to the access factor's tasks, and a lawn-complexity factor if wanted), then `refresh.sh`. Until then the
+  page sends those answers to a photo quote, so they are never under-priced.
+- Photos keep coming by text to the Quo line; no upload on the page.
