@@ -56,3 +56,6 @@ jobs:
         with:
           name: golden
           path: ops/test/golden.enc
+      - name: Print the new reference prices (encrypted, same form as the committed file)
+        if: steps.pass.outputs.ok == '1' && inputs.accept
+        run: echo "GOLDEN_ENC $(cat ops/test/golden.enc)"
