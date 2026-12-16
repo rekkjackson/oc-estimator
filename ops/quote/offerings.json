@@ -24,6 +24,10 @@
     "mow|Mowing",
     "edge|Trimming and lawn edges",
     "blow|Paths and driveway blown clean"
+   ],
+   "ask": [
+    "lawnlook",
+    "reach"
    ]
   },
   {
@@ -75,7 +79,12 @@
      "edge|Edge detailing in the main beds",
      "note|A short plant-health note each visit"
     ]
-   }
+   },
+   "ask": [
+    "gardenstate",
+    "gardenfreq"
+   ],
+   "pref": true
   },
   {
    "id": "irrcare",
@@ -92,9 +101,9 @@
     "P": "Ongoing seasonal attention through startup, two optimization visits and winterization."
    },
    "tierScope": {
-    "F": "One annual plan for one controller and up to six zones: spring startup and fall winterization, for two scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately.",
-    "S": "One annual plan for one controller and up to six zones: spring startup, one summer optimization visit and fall winterization, for three scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately.",
-    "P": "One annual plan for one controller and up to six zones: spring startup, two seasonal optimization visits and fall winterization, for four scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics, extra zones and other systems are quoted separately."
+    "F": "One annual plan for one controller and {zones}: spring startup and fall winterization, for two scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics and other systems are quoted separately.",
+    "S": "One annual plan for one controller and {zones}: spring startup, one summer optimization visit and fall winterization, for three scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics and other systems are quoted separately.",
+    "P": "One annual plan for one controller and {zones}: spring startup, two seasonal optimization visits and fall winterization, for four scheduled visits. Routine checks and adjustments that need no parts are included. Repairs, replacement parts, extended diagnostics and other systems are quoted separately."
    },
    "lead": "Startup, winterization and optional summer visits in one yearly plan.",
    "scope": "",
@@ -120,7 +129,8 @@
      "water|Fall winterizing",
      "check|Routine checks and adjustments"
     ]
-   }
+   },
+   "unsureZones": true
   },
   {
    "id": "aerate",
@@ -142,7 +152,13 @@
     "flag|Sprinkler heads marked first",
     "aerate|Core aeration",
     "rake|Worked area tidied"
-   ]
+   ],
+   "ask": [
+    "reach",
+    "lawngoal"
+   ],
+   "sizeQ": "How much lawn needs aerating?",
+   "sizeLegend": "Lawn to aerate"
   },
   {
    "id": "fert",
@@ -163,7 +179,12 @@
    "incl": [
     "feed|Fertilizer matched to your lawn and the season",
     "note|Product and rate recorded"
-   ]
+   ],
+   "ask": [
+    "lawngoal"
+   ],
+   "sizeQ": "How much lawn do we feed?",
+   "sizeLegend": "Lawn to feed"
   },
   {
    "id": "cleanup",
@@ -217,7 +238,12 @@
      "flower|Spent flowers groomed out",
      "camera|Before and after photos"
     ]
-   }
+   },
+   "ask": [
+    "gardenstate",
+    "debris"
+   ],
+   "pref": true
   },
   {
    "id": "leaves",
@@ -244,6 +270,9 @@
     "leaf|Leaves and light debris collected",
     "blow|Finished with the blower",
     "haul|Green waste hauled away"
+   ],
+   "ask": [
+    "debris"
    ]
   },
   {
@@ -268,12 +297,18 @@
    "incl": [
     "prune|Faces and tops trimmed to an even shape",
     "rake|Clippings collected and cleaned up"
+   ],
+   "ask": [
+    "hedgeheight",
+    "hedgesides",
+    "hedgetop",
+    "hedgework"
    ]
   },
   {
    "id": "shrubs",
    "group": "Garden care & cleanups",
-   "name": "Shrub trimming",
+   "name": "Shrub pruning & shaping",
    "svc": 474911,
    "size": "shrubs",
    "m": "count",
@@ -281,7 +316,7 @@
     "condition",
     "access"
    ],
-   "lead": "Trim and shape shrubs so they stay tidy and suit their space.",
+   "lead": "Prune and shape shrubs for their type, so they stay healthy and suit their space.",
    "scope": "Species-appropriate trimming and shaping of the named shrubs, with clipping collection and work-area cleanup.",
    "img": "img/work/shrubs.webp",
    "imgPos": "50% 40%",
@@ -291,6 +326,10 @@
    "incl": [
     "prune|Each shrub trimmed for its type",
     "rake|Clippings collected and cleaned up"
+   ],
+   "ask": [
+    "shrubsize",
+    "shrubwork"
    ]
   },
   {
@@ -316,7 +355,11 @@
     "tree|Shaped for structure and fruit",
     "rake|Cleanup"
    ],
-   "realPhoto": true
+   "realPhoto": true,
+   "ask": [
+    "treetype",
+    "treeheight"
+   ]
   },
   {
    "id": "treeremove",
@@ -382,7 +425,12 @@
      "edge|Edges recut crisp",
      "soil|Mulch to the agreed depth"
     ]
-   }
+   },
+   "ask": [
+    "mulchnow",
+    "mulchlook"
+   ],
+   "pref": true
   },
   {
    "id": "soil",
@@ -406,7 +454,10 @@
     "soil|Garden soil delivered and placed",
     "rake|Raked to depth and grade"
    ],
-   "realPhoto": true
+   "realPhoto": true,
+   "ask": [
+    "soilgoal"
+   ]
   },
   {
    "id": "edging",
@@ -429,7 +480,7 @@
     "S": "Installation of the specified flexible edging to the agreed line, with suitable stakes and a neat finish. Major roots, significant grade retention and additional excavation are separately assessed.",
     "P": "Installation of the selected brick or paver border, with an appropriate base, restraint and safe transitions. Your proposal defines the alignment, material and finish. Structural retaining walls are a separate service."
    },
-   "lead": "A crisp line between lawn and beds.",
+   "lead": "A crisp line between lawn and beds: a recut natural edge, flexible edging or a brick border.",
    "scope": "",
    "img": "img/work/edging.webp",
    "imgPos": "50% 50%",
@@ -450,7 +501,8 @@
      "stone|Brick or paver border",
      "dig|Proper base and edge restraint"
     ]
-   }
+   },
+   "pref": true
   },
   {
    "id": "rock",
@@ -540,7 +592,8 @@
     "water|System turned on",
     "check|Each zone checked",
     "clock|Controller programmed"
-   ]
+   ],
+   "unsureZones": true
   },
   {
    "id": "winterize",
@@ -560,7 +613,8 @@
     "water|Lines winterized",
     "clock|Controller shut down",
     "note|Service record"
-   ]
+   ],
+   "unsureZones": true
   },
   {
    "id": "tuneup",
@@ -580,7 +634,8 @@
     "water|Coverage and overspray checked",
     "clock|Controller set for summer",
     "check|Routine adjustments"
-   ]
+   ],
+   "unsureZones": true
   },
   {
    "id": "lawnreno",
@@ -603,7 +658,9 @@
    "img": "img/aeration-plug.jpg",
    "imgPos": "center",
    "book": true,
-   "startsAt": 800
+   "startsAt": 800,
+   "sizeQ": "How much lawn needs work?",
+   "sizeLegend": "Lawn to renovate"
   },
   {
    "id": "newbed",
@@ -1051,7 +1108,7 @@
      120
     ]
    ],
-   "help": "Total length of hedge faces to trim. Height over 8 ft needs a site visit.",
+   "help": "Measure along one side of the hedge. We ask about height and sides next.",
    "look": [
     {
      "t": "One short run, like along a driveway",
@@ -1066,7 +1123,7 @@
      "img": "img/sizes/hedge-long.webp"
     }
    ],
-   "q": "How much hedge needs trimming?",
+   "q": "How long is the hedge?",
    "legend": "Hedge to trim",
    "render": true
   },
@@ -1361,7 +1418,8 @@
     {
      "t": "Three or more trees",
      "img": "img/sizes/trees-3plus.webp",
-     "q": false
+     "q": false,
+     "more": true
     }
    ]
   }
@@ -1872,6 +1930,610 @@
      "project"
     ]
    }
-  ]
+  ],
+  "asks": {
+   "lawnlook": {
+    "q": "What does your lawn look like?",
+    "req": true,
+    "opts": [
+     [
+      "open",
+      "Open and easy to mow"
+     ],
+     [
+      "some",
+      "A few trees, curves and garden beds"
+     ],
+     [
+      "busy",
+      "Lots of obstacles, separate sections or detailed trimming",
+      {
+       "check": true,
+       "note": "Lawns with a lot of trimming are priced from a couple of photos, so the price fits the time it really takes."
+      }
+     ]
+    ]
+   },
+   "reach": {
+    "q": "Can our equipment get to the lawn?",
+    "help": "Our mowers and aerators need a gate about 3 ft wide.",
+    "req": true,
+    "opts": [
+     [
+      "yes",
+      "Yes: open, or a gate 3 ft or wider"
+     ],
+     [
+      "tight",
+      "Narrow gate, stairs or a long carry",
+      {
+       "check": true,
+       "note": "Tight access adds time on every visit and some machines won’t fit. We confirm from a photo of the gate or stairs, then send your price."
+      }
+     ]
+    ]
+   },
+   "lawngoal": {
+    "q": "What would you like to improve about your lawn?",
+    "help": "Pick any that fit. It helps us bring the right product and advice.",
+    "multi": true,
+    "opts": [
+     [
+      "thin",
+      "Thin or patchy grass",
+      {
+       "note": "Thin lawns usually respond best to aeration with overseeding. A very thin lawn may need a renovation."
+      }
+     ],
+     [
+      "moss",
+      "Moss",
+      {
+       "note": "Moss usually points to shade, compaction or acidic soil. We check which, and may suggest a moss treatment and lime as well."
+      }
+     ],
+     [
+      "colour",
+      "Poor colour",
+      {
+       "note": "Most colour problems are fixed with feeding matched to the lawn and the season."
+      }
+     ],
+     [
+      "hard",
+      "Hard, compacted soil",
+      {
+       "note": "Core aeration is the right first step for compacted soil."
+      }
+     ],
+     [
+      "weeds",
+      "Weeds",
+      {
+       "note": "Feeding thickens the grass so it crowds out weeds over time. Heavy weeds need their own plan, which we talk through with you."
+      }
+     ],
+     [
+      "wet",
+      "Puddles or poor drainage",
+      {
+       "note": "Aeration helps surface compaction, but real drainage problems need a look on site."
+      }
+     ],
+     [
+      "health",
+      "General lawn health"
+     ],
+     [
+      "unsure",
+      "I’m not sure",
+      {
+       "note": "No problem: we look at the lawn when we’re there and tell you what it needs."
+      }
+     ]
+    ]
+   },
+   "gardenstate": {
+    "q": "How would you describe your gardens today?",
+    "req": true,
+    "opts": [
+     [
+      "kept",
+      "Well maintained"
+     ],
+     [
+      "slipping",
+      "Starting to get away from me"
+     ],
+     [
+      "overgrown",
+      "Quite overgrown",
+      {
+       "heavy": true,
+       "note": "Overgrown beds usually price above the typical range, and we may suggest a one-time cleanup before regular care. We confirm at the visit."
+      }
+     ],
+     [
+      "neglected",
+      "Not looked after in a long time",
+      {
+       "heavy": true,
+       "note": "Overgrown beds usually price above the typical range, and we may suggest a one-time cleanup before regular care. We confirm at the visit."
+      }
+     ]
+    ]
+   },
+   "gardenfreq": {
+    "q": "How often would you like garden visits?",
+    "opts": [
+     [
+      "1w",
+      "Weekly"
+     ],
+     [
+      "2w",
+      "Every 2 weeks"
+     ],
+     [
+      "4w",
+      "Monthly"
+     ],
+     [
+      "rec",
+      "Recommend a schedule"
+     ]
+    ]
+   },
+   "debris": {
+    "q": "How much leaf and debris is there?",
+    "opts": [
+     [
+      "light",
+      "A light scattering"
+     ],
+     [
+      "some",
+      "A few wheelbarrow loads"
+     ],
+     [
+      "lots",
+      "A lot: big trees or a heavy storm",
+      {
+       "heavy": true,
+       "note": "Heavy leaf fall can take several loads, so it can price above the typical range. We confirm at the visit."
+      }
+     ]
+    ]
+   },
+   "hedgeheight": {
+    "q": "How tall is the hedge?",
+    "req": true,
+    "opts": [
+     [
+      "u4",
+      "Under 4 ft"
+     ],
+     [
+      "4to6",
+      "4 to 6 ft"
+     ],
+     [
+      "6to8",
+      "6 to 8 ft"
+     ],
+     [
+      "o8",
+      "Over 8 ft",
+      {
+       "visit": true,
+       "note": "Hedges over 8 ft need ladders or a lift, so we price it at a free site visit."
+      }
+     ]
+    ]
+   },
+   "hedgesides": {
+    "q": "Which sides do we trim?",
+    "req": true,
+    "opts": [
+     [
+      "one",
+      "One side"
+     ],
+     [
+      "both",
+      "Both sides",
+      {
+       "mult": 2
+      }
+     ]
+    ]
+   },
+   "hedgetop": {
+    "q": "The top as well?",
+    "opts": [
+     [
+      "yes",
+      "Yes, trim the top"
+     ],
+     [
+      "no",
+      "No, just the sides"
+     ]
+    ]
+   },
+   "hedgework": {
+    "q": "What kind of trim?",
+    "req": true,
+    "opts": [
+     [
+      "maint",
+      "A regular trim to keep its shape"
+     ],
+     [
+      "reduce",
+      "Cut it back hard: shorter or narrower",
+      {
+       "visit": true,
+       "note": "Many hedges, cedar and arborvitae especially, don’t regrow from bare wood. A hard cut needs a look first, so we price it at a free site visit."
+      }
+     ]
+    ]
+   },
+   "shrubsize": {
+    "q": "How big are most of the shrubs?",
+    "req": true,
+    "opts": [
+     [
+      "knee",
+      "Below knee height"
+     ],
+     [
+      "waist",
+      "Knee to waist"
+     ],
+     [
+      "head",
+      "Waist to head height"
+     ],
+     [
+      "tall",
+      "Taller than a person",
+      {
+       "heavy": true,
+       "note": "Larger shrubs usually price toward the top of the range or above."
+      }
+     ],
+     [
+      "mixed",
+      "A mix of sizes"
+     ]
+    ]
+   },
+   "shrubwork": {
+    "q": "What would you like done?",
+    "req": true,
+    "opts": [
+     [
+      "shape",
+      "Routine shaping"
+     ],
+     [
+      "select",
+      "Selective pruning: thinning and dead wood"
+     ],
+     [
+      "reduce",
+      "Make them much smaller",
+      {
+       "visit": true,
+       "note": "Some shrubs regrow well from a hard cut and some don’t, so we look first: we price it at a free site visit."
+      }
+     ]
+    ]
+   },
+   "treetype": {
+    "q": "What kind of trees?",
+    "opts": [
+     [
+      "fruit",
+      "Fruit trees"
+     ],
+     [
+      "orn",
+      "Ornamental trees"
+     ],
+     [
+      "both",
+      "Both"
+     ],
+     [
+      "unsure",
+      "Not sure"
+     ]
+    ]
+   },
+   "treeheight": {
+    "q": "How tall are they?",
+    "opts": [
+     [
+      "ground",
+      "Reachable from the ground (under about 10 ft)"
+     ],
+     [
+      "ladder",
+      "Ladder height (about 10 to 18 ft)"
+     ],
+     [
+      "tall",
+      "Taller than that",
+      {
+       "heavy": true,
+       "note": "Taller trees can need climbing gear. We confirm from your photos."
+      }
+     ]
+    ]
+   },
+   "mulchnow": {
+    "q": "What’s on your garden beds now?",
+    "req": true,
+    "opts": [
+     [
+      "refresh",
+      "Old mulch that needs refreshing",
+      {
+       "depth": [
+        1,
+        2
+       ]
+      }
+     ],
+     [
+      "bare",
+      "Mostly bare soil",
+      {
+       "depth": [
+        2,
+        3
+       ]
+      }
+     ],
+     [
+      "weedy",
+      "Weeds and old mulch",
+      {
+       "depth": [
+        2,
+        3
+       ],
+       "note": "We clear the weeds first. Heavy weeds are priced from your photos."
+      }
+     ],
+     [
+      "fabric",
+      "Landscape fabric or rock",
+      {
+       "visit": true,
+       "note": "Mulch over fabric or rock needs a look first: often the fabric or rock should come out. We price it at a free site visit."
+      }
+     ],
+     [
+      "unsure",
+      "Not sure",
+      {
+       "depth": [
+        2,
+        3
+       ]
+      }
+     ]
+    ]
+   },
+   "mulchlook": {
+    "q": "Any preference for the mulch?",
+    "help": "Pick any. We bring samples or photos before ordering.",
+    "multi": true,
+    "opts": [
+     [
+      "dark",
+      "Dark brown or black"
+     ],
+     [
+      "natural",
+      "Natural brown"
+     ],
+     [
+      "fine",
+      "Fine texture"
+     ],
+     [
+      "medium",
+      "Medium bark"
+     ],
+     [
+      "rec",
+      "Recommend the best option"
+     ]
+    ]
+   },
+   "soilgoal": {
+    "q": "What should the soil do?",
+    "req": true,
+    "opts": [
+     [
+      "topup",
+      "Top up tired beds"
+     ],
+     [
+      "compost",
+      "Add compost to improve the soil"
+     ],
+     [
+      "fill",
+      "Fill new or raised beds"
+     ],
+     [
+      "level",
+      "Level low spots or raise the grade",
+      {
+       "visit": true,
+       "note": "Grade changes affect drainage and nearby plants, so we price it at a free site visit."
+      }
+     ]
+    ]
+   }
+  },
+  "covers": {
+   "irrcare": {
+    "F": [
+     "startup",
+     "winterize"
+    ],
+    "S": [
+     "startup",
+     "tuneup",
+     "winterize"
+    ],
+    "P": [
+     "startup",
+     "tuneup",
+     "winterize"
+    ]
+   }
+  },
+  "overlap": [
+   {
+    "a": "cleanup",
+    "b": "leaves",
+    "t": "A seasonal cleanup already collects leaves and debris. Keep the leaf cleanup only if you want a separate visit after the leaves are down."
+   },
+   {
+    "a": "cleanup",
+    "b": "edging",
+    "t": "Signature and Premier cleanups recut natural bed edges. Keep Garden edging if you want installed edging or a brick border."
+   },
+   {
+    "a": "gardencare",
+    "b": "shrubs",
+    "t": "Signature and Premier garden care include light shaping of accessible shrubs on your rotation. Keep shrub pruning for bigger or once-a-year work."
+   },
+   {
+    "a": "cleanup",
+    "b": "mulch",
+    "t": "The Signature bed refresh weeds and edges the beds before mulching, which overlaps a cleanup of the same beds. We plan them as one visit and don’t charge twice."
+   },
+   {
+    "a": "lawnreno",
+    "b": "aerate",
+    "t": "A lawn renovation includes aeration, so you won’t need both on the same lawn at the same time."
+   }
+  ],
+  "recommend": {
+   "mow": [
+    {
+     "id": "aerate",
+     "t": "Aerating once a year keeps a regularly mowed lawn from compacting. Best in spring or early fall."
+    }
+   ],
+   "aerate": [
+    {
+     "id": "fert",
+     "t": "Feeding right after aeration gets the fertilizer down to the roots."
+    }
+   ],
+   "fert": [
+    {
+     "id": "aerate",
+     "t": "Aerating before feeding helps the fertilizer reach the roots."
+    }
+   ],
+   "cleanup": [
+    {
+     "id": "mulch",
+     "t": "Fresh mulch after a cleanup finishes the beds and holds back weeds."
+    }
+   ],
+   "mulch": [
+    {
+     "id": "edging",
+     "t": "A crisp edge keeps fresh mulch in the beds and out of the lawn."
+    }
+   ],
+   "hedge": [
+    {
+     "id": "shrubs",
+     "t": "While we’re trimming the hedge, we can shape your shrubs on the same visit."
+    }
+   ],
+   "shrubs": [
+    {
+     "id": "hedge",
+     "t": "Have a hedge too? We can trim it on the same visit."
+    }
+   ],
+   "startup": [
+    {
+     "id": "irrcare",
+     "t": "A yearly plan books start-up and winterizing together, at the same price as the visits on their own."
+    }
+   ],
+   "winterize": [
+    {
+     "id": "irrcare",
+     "t": "A yearly plan books start-up and winterizing together, at the same price as the visits on their own."
+    }
+   ],
+   "tuneup": [
+    {
+     "id": "irrcare",
+     "t": "The Signature yearly plan includes start-up, this tune-up and winterizing, at the same price as the three visits."
+    }
+   ],
+   "gardencare": [
+    {
+     "id": "cleanup",
+     "t": "If the beds are overgrown now, a one-time cleanup first lets regular visits keep them tidy."
+    }
+   ],
+   "patio": [
+    {
+     "id": "walkway",
+     "t": "A path to the new patio, built in the same project, saves a second setup."
+    }
+   ],
+   "newbed": [
+    {
+     "id": "mulch",
+     "t": "Mulch on the new bed holds moisture while the plants settle in."
+    }
+   ],
+   "newlawn": [
+    {
+     "id": "mow",
+     "t": "New sod needs its first cuts at the right height. We can add it to our mowing route."
+    }
+   ]
+  },
+  "projectQs": {
+   "budget": {
+    "q": "What investment are you considering?",
+    "opts": [
+     "Under $2,500",
+     "$2,500 to $5,000",
+     "$5,000 to $10,000",
+     "$10,000 to $20,000",
+     "$20,000 or more",
+     "I’d like guidance"
+    ]
+   },
+   "stage": {
+    "q": "Where are you in your planning?",
+    "opts": [
+     "Ready to go ahead",
+     "Comparing estimates",
+     "Planning for a future season",
+     "Exploring ideas"
+    ]
+   }
+  }
  }
 }

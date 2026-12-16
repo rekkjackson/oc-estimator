@@ -171,3 +171,50 @@ hidden field is filled or the bot check failed, and at most 30 texts an hour fro
 the request: it is filed as usual, and the confirmation page then shows the old "text photos to (778) 909-1136" note. When the
 text went out, the page says "We've just texted you from (778) 909-1136" and asks for photos in reply to that text. Quo may bill
 API texts per message (check the plan); replies and photos show in the Quo inbox like any other conversation.
+
+## Estimating questions, plan overlaps and suggestions (audit round, Dec 16, 2026)
+From the professional audit of the live form. All in offerings.json (mirrored into quote/prices.json, as the build does);
+the logic shared by the page and the filer is in quote/quote.js (`covered`, `asksOf`, `answers`, `effect`, `unanswered`).
+- **No paying twice.** `online.covers`: a yearly irrigation plan includes its visits by level (Foundation: start-up and
+  winterizing; Signature and Premier: plus the tune-up). Picking the plan takes those visits off with a note, their tiles
+  read "Included in your plan", and the filer flags (and does not total) a plan sent with its own visits. A Foundation
+  plan plus a tune-up is still allowed. The plan costs exactly the sum of its visits, so choosing single visits is never
+  cheaper; the page suggests the plan instead (same price, one booking).
+- **Partial overlaps** (`online.overlap`): cleanup + leaf cleanup, cleanup + edging, garden care + shrubs, cleanup + mulch,
+  lawn renovation + aeration show a "Good to know" note on the estimate with a one-tap Remove. The customer decides.
+- **Service questions** (`online.asks`, listed per service in `"ask"`; answers are shared, so a question answered once is
+  answered everywhere). `req: true` must be answered before Next. Effects on an answer: `check` = priced from photos,
+  `visit` = priced at a site visit (no range shown), `mult` = size multiplier for the typical range, `heavy` = "yours is
+  likely higher" beside the range, `depth` = inches of new material, `note` = advice shown under the question.
+  - Mowing: what the lawn looks like (lots of obstacles → photos) and whether equipment fits (tight → photos).
+  - Aeration: equipment fits (tight → photos), what to improve (thin, moss, colour, compaction, weeds, drainage; advice each).
+  - Fertilizing: what to improve. Garden care: how the gardens are now (overgrown → likely higher, cleanup first), how often.
+  - Cleanup: gardens now, how much leaf and debris. Leaf cleanup: how much debris.
+  - Hedge: height (over 8 ft → visit), sides (both → twice the length for the range), top, kind of trim (hard cut → visit).
+    The size is now the length along one side.
+  - Shrubs (renamed "Shrub pruning & shaping"): size (taller than a person → likely higher), work (big reduction → visit).
+  - Tree pruning: fruit or ornamental, height. Mulch: what's on the beds (fabric or rock → visit) sets the depth and shows
+    the cubic yards (sq ft × in ÷ 324); colour and texture preference. Soil: what it's for (grade change → visit).
+  - The filer keeps only real choices of that service's questions, works out the effect itself, flags an instant price whose
+    answers need photos or a visit, and files no range for a visit the answers required.
+- **Slope and access** (the yard screen) now asks only what changes a price here. The estimator's access factor does not
+  apply to mowing, aeration or fertilizing tasks (master `factor_tasks`), so "tight access" changed nothing on those; it is
+  replaced by the equipment question above. If tight access should cost more on maintenance, add those tasks to the
+  access factor in the master and rebuild.
+- **Ranges for big counts:** counted and linear work past the largest picture (7 trees, a 200 ft hedge both sides) scales the
+  largest picture's range by size, rounded out to $10. "3 or more" trees opens the count box. Area work is unchanged.
+- **Same size reused:** a service measured like one already sized (aeration after mowing, winterizing after start-up, mulch
+  after garden care) uses that size with a "Different area" link.
+- **Level preference** (`"pref": true`: cleanup, garden care, mulch, edging): optional Foundation/Signature/Premier cards with
+  no price on site-visit and photo work, filed as `pref` ("leaning toward"). Edging's lead now names all three finishes.
+- **Estimate screen:** mixed orders are grouped (price now / confirmed at your site visit / priced from your photos); the bar
+  says which service the per-visit figure is for. "While we're there" (`online.recommend`): at most two related services, one tap.
+- **Projects:** optional budget and planning-stage questions on the timing screen (`online.projectQs`), filed as
+  `contact.budget` and `contact.planning` (listed answers only).
+- No automatic advance after a size picture; the customer reads the price and taps Next. Hero: "Free estimate · see prices as
+  you go". Postal-code line now says contact details are only sent on Send (or when they ask for the quote by email).
+- Irrigation plan wording uses the customer's zone count. Zones have "Not sure": priced for 6 and counted at the first visit.
+
+Open decisions for the owner (not changed here): every two weeks is 1.3× weekly in offerings.json but "1.5x every visit"
+above; aeration and cleanup minimums vs the $149.99 one-time minimum; whether tight access and lawn complexity should carry
+a price factor in the master rather than a photo check; direct photo upload (texts to the Quo line remain the route).

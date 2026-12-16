@@ -207,5 +207,37 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('a failed text never affects the lead', rf.status === 200 && jf.ok && jf.text === 'failed 500', jf);
   ok('mobile numbers: 10 or 11 digits, North American only', filer.mobileE164('(250) 555-0100') === '+12505550100' && filer.mobileE164('1-778-909-1136') === '+17789091136' && filer.mobileE164('+44 20 7946 0958') === '' && filer.mobileE164('555-0100') === '');
   delete env.QUO_API_KEY; }
+
+// 20 audit round (Dec 2026): answers, a plan's own visits, the level they lean toward, project questions
+{ const plan = pageLine('irrcare', 'S', 6, F0), st = pageLine('startup', 'X', 6, F0), wz = pageLine('winterize', 'X', 6, F0);
+  const r = await send(payload([plan, st, wz]));
+  ok('a plan plus its own visits: flagged, the visits not charged twice', /^MISMATCH/.test(r.rec.priceCheck) && /included in the irrcare plan/.test(r.rec.priceCheck) && r.rec.lines[1].price === null && r.rec.lines[1].includedIn === 'irrcare' && r.rec.totals.oneTime === 430.5, [r.rec.priceCheck, r.rec.totals]);
+  const f = await send(payload([pageLine('irrcare', 'F', 6, F0), pageLine('tuneup', 'X', 6, F0)]));
+  ok('a Foundation plan with a summer tune-up is fine (not included in Foundation)', f.rec.priceCheck === 'ok' && f.rec.totals.oneTime === Math.round((250 + 160) * 105) / 100, [f.rec.priceCheck, f.rec.totals]); }
+{ const l = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w' }); l.ans = { lawnlook: 'open', reach: 'yes', bogus: 'x', hedgeheight: 'o8' };
+  const r = await send(payload([l]));
+  ok('answers: only this service\'s questions and real choices are kept', r.rec.priceCheck === 'ok' && JSON.stringify(r.rec.lines[0].ans) === JSON.stringify({ lawnlook: 'open', reach: 'yes' }), r.rec.lines[0]);
+  const t = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w' }); t.ans = { lawnlook: 'open', reach: 'tight' };
+  const rt = await send(payload([t]));
+  ok('answers: an instant price for a lawn that needs photos is flagged', /answers need photos/.test(rt.rec.priceCheck) && rt.rec.lines[0].answersNeed === 'photos', rt.rec.priceCheck);
+  const c = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w', kind: 'quickCheck' }); c.ans = { lawnlook: 'busy', reach: 'yes' };
+  const rc = await send(payload([c], { check: ['mow'] }));
+  ok('answers: sent for photos, it verifies with no customer total', rc.rec.priceCheck === 'ok' && rc.rec.totals.perVisit === null, rc.rec.priceCheck); }
+{ const rh = P.ranges.hedge, both = Object.assign(pageLine('hedge', 'X', 60, F0, { kind: 'quickCheck' }), { range: OCQ.rangeFor(P, P.offerings.find(o => o.id === 'hedge'), 120), ans: { hedgeheight: '4to6', hedgesides: 'both', hedgework: 'maint' } });
+  const r = await send(payload([both], { check: ['hedge'] }));
+  ok('hedge both sides: the range for twice the length is the price list\'s own', r.rec.priceCheck === 'ok' && JSON.stringify(r.rec.lines[0].range) === JSON.stringify(rh[2]), [r.rec.priceCheck, r.rec.lines[0].range]);
+  const tall = { id: 'hedge', kind: 'siteVisit', name: 'x', tier: '', q: 60, unit: 'ft', per: 'once', t: '', ans: { hedgeheight: 'o8', hedgesides: 'one', hedgework: 'maint' }, pref: 'Premier' };
+  const rt = await send(payload([tall], { book: ['hedge'] }));
+  ok('hedge over 8 ft: a site visit with no range filed', rt.rec.priceCheck === 'ok' && !('range' in rt.rec.lines[0]) && rt.rec.lines[0].answersNeed === 'site visit' && !('pref' in rt.rec.lines[0]), rt.rec.lines[0]);
+  const cl = { id: 'cleanup', kind: 'siteVisit', name: 'x', tier: '', q: null, unit: '', per: 'once', t: '', times: 2, range: OCQ.rangeFor(P, P.offerings.find(o => o.id === 'cleanup'), null, 2), pref: 'Premier' };
+  const rp = await send(payload([cl], { book: ['cleanup'] }));
+  ok('level preference: kept when the service has that level', rp.rec.lines[0].pref === 'Premier' && rp.rec.priceCheck === 'ok', rp.rec.lines[0]); }
+{ const p = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '' }], { book: ['patio'] });
+  p.contact = Object.assign({}, p.contact, { bud: '$5,000 to $10,000', pst: 'free text here' }); const r = await send(p);
+  ok('project questions: only the listed answers are filed', r.rec.contact.budget === '$5,000 to $10,000' && r.rec.contact.planning === '', r.rec.contact); }
+{ const o = P.offerings.find(x => x.id === 'treeprune'), r3 = OCQ.rangeFor(P, o, 3), r7 = OCQ.rangeFor(P, o, 7);
+  ok('ranges: seven trees scale the three-tree figure, rounded out to $10', r7[0] === Math.floor(r3[0] * 7 / 3 / 10) * 10 && r7[1] === Math.ceil(r3[1] * 7 / 3 / 10) * 10 && r7[1] > r3[1], [r3, r7]);
+  const c = P.offerings.find(x => x.id === 'cleanup');
+  ok('ranges: area work is not scaled (unchanged behaviour)', JSON.stringify(OCQ.rangeFor(P, c, 20000)) === JSON.stringify(P.ranges.cleanup[3]), OCQ.rangeFor(P, c, 20000)); }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

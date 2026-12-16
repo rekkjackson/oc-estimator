@@ -328,3 +328,17 @@ button.cd:focus-visible{outline:3px solid var(--fir2);outline-offset:2px}
 .szs.rnd.n3 .sz small{grid-column:2;grid-row:4;padding:4px 12px 6px;margin:0;font-size:13px}
 }
 .szs.n3 .sz span.szt b,.szs .sz span.szt b{padding:0}
+/* audit round (Dec 2026): service questions, level preference, plan overlaps, shared sizes, grouped estimate, suggestions */
+.q.ask{margin-top:14px}.q.ask .help{margin-top:2px}
+.help.tip{background:#f3f7f1;border-radius:8px;padding:8px 10px;margin-top:8px}
+.help.mat{background:#f3f7f1;border-radius:8px;padding:8px 10px}
+.tile.inc{opacity:.7;cursor:default}.tile.inc .fr{color:var(--fir2);font-weight:600}
+.note.cov{background:var(--moss);border-left-color:var(--fir2)}
+.note.shared{background:var(--moss);border-left-color:var(--fir2);margin-top:10px}
+.note.ovl .lnk{display:inline;min-height:0;padding:0 0 0 4px}
+.tier.pref span{font-size:14px}
+h3.grp{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:16px 0 0}
+h3.grp:first-child{margin-top:0}
+.recs{margin:16px 0}.rec{display:flex;gap:12px;align-items:center;justify-content:space-between;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}
+.rec b{display:block}.rec small{display:block;color:var(--mut);font-size:14px;margin-top:2px}.rec .fr{display:block;font-size:13px;color:var(--fir2);font-weight:600;margin-top:4px}
+.btn.sm{min-height:44px;padding:0 16px;font-size:16px;flex:none}

@@ -99,9 +99,45 @@
     let i = q == null ? Math.min(o.firstPreset ? 0 : 1, pre.length - 1) : pre.findIndex(p => p[1] === q);
     if (i < 0) i = pre.reduce((b, p, j) => Math.abs(Math.log(p[1] / q)) < Math.abs(Math.log(pre[b][1] / q)) ? j : b, 0);
     const r = R[i]; if (!Array.isArray(r)) return null;
-    const k = times === 2 ? 2 : 1; return [r[0] * k, r[1] * k];
+    const k = times === 2 ? 2 : 1;
+    // counted or linear work past the largest picture (7 trees, a 200 ft hedge trimmed on both sides): the largest
+    // picture's range scaled by the size, rounded out to $10, so a big job never shows a small job's figure
+    const last = pre[pre.length - 1][1], sc = q != null && (o.m === 'count' || o.m === 'len') && q > last * 1.2 ? q / last : 1;
+    if (sc > 1) return [Math.floor(r[0] * sc / 10) * 10 * k, Math.ceil(r[1] * sc / 10) * 10 * k];
+    return [r[0] * k, r[1] * k];
   }
 
-  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor };
+  // ---- service overlaps: a yearly irrigation plan already includes its visits (online.covers = { plan id: { tier: [ids] } }).
+  // Returns { covered id: plan id } for the services chosen alongside a plan that includes them.
+  function covered(P, sel) {
+    const C = (P.online || {}).covers || {}, out = {};
+    (sel || []).forEach(s => { const c = C[s.id]; if (!c) return; ((Array.isArray(c) ? c : c[s.tier || 'X'] || c[Object.keys(c)[0]]) || []).forEach(id => { if (id !== s.id && (sel || []).some(x => x.id === id)) out[id] = s.id; }); });
+    return out;
+  }
+
+  // ---- the extra questions on a service (offering "ask": ids of online.asks). Answers are fixed choices only.
+  // answers(P, o, raw) keeps the answers to this service's questions that are real choices: { id: value } or { id: [values] } (multi).
+  function asksOf(P, o) { const A = (P.online || {}).asks || {}; return (o.ask || []).filter(id => A[id]).map(id => Object.assign({ id }, A[id])); }
+  function answers(P, o, raw) {
+    const out = {}; if (!raw || typeof raw !== 'object') return out;
+    asksOf(P, o).forEach(a => { const ok = v => typeof v === 'string' && a.opts.some(x => x[0] === v), v = raw[a.id];
+      if (a.multi) { const vs = (Array.isArray(v) ? v : []).filter(ok); if (vs.length) out[a.id] = [...new Set(vs)].slice(0, a.opts.length); }
+      else if (ok(v)) out[a.id] = v; });
+    return out;
+  }
+  // what the answers do: visit = priced at a site visit (taller hedges, reductions, grade changes), check = priced from
+  // photos (tight access for the aerator, a lawn full of obstacles), mult = size multiplier for the typical range (both sides
+  // of a hedge), heavy = an overgrown garden (prices above the typical range), depth = inches of new material.
+  function effect(P, o, ans) {
+    const e = { visit: false, check: false, mult: 1, heavy: false, depth: null, notes: [] };
+    asksOf(P, o).forEach(a => { const v = (ans || {})[a.id]; (Array.isArray(v) ? v : v ? [v] : []).forEach(val => { const opt = a.opts.find(x => x[0] === val), fx = (opt && opt[2]) || {};
+      if (fx.visit) e.visit = true; if (fx.check) e.check = true; if (fx.heavy) e.heavy = true; if (fx.mult) e.mult *= fx.mult; if (fx.depth) e.depth = fx.depth;
+      if (fx.note && !e.notes.includes(fx.note)) e.notes.push(fx.note); }); });
+    return e;
+  }
+  // the yes/no of each required question
+  const unanswered = (P, o, ans) => asksOf(P, o).filter(a => a.req && !(ans || {})[a.id]).map(a => a.id);
+
+  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, answers, effect, unanswered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);

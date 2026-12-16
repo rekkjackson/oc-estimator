@@ -33,6 +33,10 @@ const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['p
   // the typical range (or "most start around") the customer was shown; checked against the price list in verifyPrices
   if ((o.kind === 'siteVisit' || o.kind === 'quickCheck') && Array.isArray(l.range) && l.range.length === 2) { const a = num(l.range[0], 1e6), b = num(l.range[1], 1e6); if (a != null && b != null && b >= a) o.range = [a, b]; }
   if (o.kind === 'siteVisit' && l.startsAt != null) o.startsAt = num(l.startsAt, 1e6);
+  // answers to the service's own questions and the level they lean toward: checked against the price list in normalizeLines
+  if (l.ans && typeof l.ans === 'object' && !Array.isArray(l.ans)) o._ans = l.ans;
+  if (typeof l.pref === 'string') o.pref = clean(l.pref, 20);
+  if (o.kind === 'priced' && l.zonesUnsure === true) o.zonesUnsure = true;
   return o; };
 
 // service names, units and billing period are taken from the price list by id: nothing the visitor typed can end up in a
@@ -43,6 +47,11 @@ function normalizeLines(lines, P = PRICES) {
     l.name = o.name; l.unit = l.q == null ? '' : (P.sizes[o.size] || {}).unit || ''; l.per = o.per || 'once';   // site visits: no size given
     l.tier = o.tiers && TIER_CODE[l.tier] && o.tiers[TIER_CODE[l.tier]] ? l.tier : '';
     if (o.includes && l.kind === 'priced') l.includes = o.includes;
+    // only real choices of this service's questions are kept; what they mean (photos, a visit) is worked out here, not taken from the page
+    const a = OCQ.answers(P, o, l._ans); delete l._ans; if (Object.keys(a).length) l.ans = a; else delete l.ans;
+    const fx = OCQ.effect(P, o, l.ans); if (fx.visit && !(o.book && !o.photo)) l.answersNeed = 'site visit'; else if (fx.check) l.answersNeed = 'photos';
+    if (!(l.pref && o.tiers && TIER_CODE[l.pref] && o.tiers[TIER_CODE[l.pref]])) delete l.pref;
+    if (l.zonesUnsure && !o.unsureZones) delete l.zonesUnsure;
     return l; });
 }
 // link back to the same quote: service ids, level, size, frequency, visits, first cut, and the site answers. No personal data.
@@ -132,12 +141,13 @@ export async function onRequestPost({ request, env }) {
       botCheck = v.success ? 'passed' : 'failed ' + ((v['error-codes'] || []).join(',') || '');
     }
   }
-  const c = q.contact || {};
+  const c = q.contact || {}, PQ = (PRICES.online || {}).projectQs || {}, pick = (Q, v) => Q && Q.opts.includes(clean(v, 60)) ? clean(v, 60) : '';
   const rec = {
     kind: 'quote', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck,
     receivedAt: new Date().toISOString(),
     subject: clean(q.subject, 200),
-    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), heard: HEARD.includes(clean(c.hr, 40)) ? clean(c.hr, 40) : '', notes: clean(c.nt, 2000) },
+    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), heard: HEARD.includes(clean(c.hr, 40)) ? clean(c.hr, 40) : '', notes: clean(c.nt, 2000),
+      budget: pick(PQ.budget, c.bud), planning: pick(PQ.stage, c.pst) },
     marketing: q.marketing === true,
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
     lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine)) : [],
@@ -230,7 +240,8 @@ export function verifyPrices(q, rec, P = PRICES) {
   // ranges and project figures shown to the customer come from the price list: the server's figures are filed
   rec.lines.forEach((out, i) => {
     const o = P.offerings.find(x => x.id === out.id); if (!o || (out.kind !== 'siteVisit' && out.kind !== 'quickCheck')) return;
-    const want = OCQ.rangeFor(P, o, out.q == null ? null : Math.round(out.q), o.twice ? out.times : 1);
+    // answers can double a length (both sides of a hedge) or move the work to a site visit, where no range is shown
+    const fx = OCQ.effect(P, o, out.ans), want = fx.visit && !(o.book && !o.photo) ? null : OCQ.rangeFor(P, o, out.q == null ? null : Math.round(out.q * fx.mult), o.twice ? out.times : 1);
     if (out.range || want) {
       if (!want) { issues.push(o.id + ': page showed a range the price list does not have'); delete out.range; }
       else { if (out.range && (out.range[0] !== want[0] || out.range[1] !== want[1])) issues.push(o.id + ': page showed $' + out.range.join('–$') + ', price list $' + want.join('–$')); out.range = want; }
@@ -243,6 +254,8 @@ export function verifyPrices(q, rec, P = PRICES) {
   for (const k of Object.keys(P.factors || {})) if (typeof q.f[k] === 'string' && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k])) f[k] = q.f[k];
   if (clean(q.priceList, 20) !== P.built) issues.push('page used price list ' + (clean(q.priceList, 20) || '?') + ', current is ' + P.built);
   const lines = [];
+  // a yearly plan already includes these visits (by level): never charged twice
+  const cov = OCQ.covered(P, rec.lines.filter(l => l.kind === 'priced').map(l => ({ id: l.id, tier: TIER_CODE[l.tier] || 'X' })));
   raw.forEach((l, i) => {
     const out = rec.lines[i]; l = l || {};
     if (out.kind === 'unknown' && (l.kind === 'priced' || l.kind === 'quickCheck')) { issues.push('a service the price list does not have was dropped'); return; }
@@ -253,6 +266,8 @@ export function verifyPrices(q, rec, P = PRICES) {
     if (o && o.photo && o.book) { out.kind = 'quickCheck'; out.price = null; out.parts = []; return; }
     if (!o || o.book) { issues.push(out.id + ': not a service priced online'); out.price = null; out.parts = []; return; }
     if (out.kind === 'priced' && !local) issues.push(o.id + ': instant price outside the local area');
+    if (out.kind === 'priced' && out.answersNeed) issues.push(o.id + ': answers need ' + out.answersNeed + ', not an instant price');
+    if (out.kind === 'priced' && cov[o.id]) { issues.push(o.id + ': included in the ' + cov[o.id] + ' plan, not charged twice'); out.price = null; out.parts = []; out.includedIn = cov[o.id]; return; }
     const t = o.fam ? (o.tiers[l.t] ? l.t : TIER_CODE[out.tier]) : 'X';
     if (o.fam && !o.tiers[t]) { issues.push(o.id + ': unknown level'); out.price = null; out.parts = []; return; }
     const qty = Math.round(+l.q);
