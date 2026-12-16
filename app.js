@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.15';
+const APP_VERSION = '2026.12.16';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -178,6 +178,7 @@ function withCustom(m) {
   return m;
 }
 // plain words people search with on site, for services whose names do not use them
+const LOAD_YD = 5; // yd³ per dump run: the 6×12 trailer
 const ADD_WORDS = { 474981: 'brush fence fenceline ditch tall grass field clearing clear overgrown bush', 474982: 'blackberry blackberries bramble ivy broom invasive knotweed',
   474983: 'limbs branches fallen deadfall storm wood pile', 474984: 'haul pile dump green waste brush pile', 478121: 'tree arbutus fell cut down',
   474947: 'shrub bush remove dig out', [CUSTOM_ID]: 'custom hourly hours labour labor stump stumps chop split wood odd job other' };
@@ -643,7 +644,7 @@ function vArea() {
     <div class="bar"><button data-act="addWork">Add work</button><button class="o" data-act="addPlanting">Add planting</button></div>
     ${(() => { const ad = []; a.items.forEach(it => addonsFor(a, it).forEach(x => { if (!ad.some(y => y.k === x.k)) ad.push(x); })); return ad.length ? `<h3>Often added</h3><div class="chips">${ad.slice(0, 8).map(x => `<button class="chip" data-act="cvAdd" data-a="${a.id}" data-k="${esc(x.k)}">+ ${esc(x.name)}${x.price ? ' · ' + money0(x.price) : ''}</button>`).join('')}</div>` : ''; })()}</div>
   <div class="card"><h2>Site conditions</h2><div class="mut sm" style="margin-bottom:8px">These scale labour on the tasks they affect.</div>
-    <label>Green waste to haul from this area (yd³)<input type="number" step="any" min="0" inputmode="decimal" data-bind-area="green" value="${esc(a.green ?? '')}" placeholder="0"><span class="mut sm">Piles, limbs and brush you can see. A pickup box is about 2 yd³; a load to the dump is 8. Adds to the dump fee and dump runs.</span></label>
+    <label>Green waste to haul from this area (yd³)<input type="number" step="any" min="0" inputmode="decimal" data-bind-area="green" value="${esc(a.green ?? '')}" placeholder="0"><span class="mut sm">Piles, limbs and brush you can see. A pickup box is about 2 yd³; a trailer load to the dump is about 5. Adds to the dump fee and dump runs.</span></label>
     <label>Condition</label>${seg('condition')}<label style="margin-top:10px">Ground</label>${seg('ground')}<label style="margin-top:10px">Slope</label>${seg('slope')}<label style="margin-top:10px">Wetness</label>${seg('wetness')}<label style="margin-top:10px">Machine access</label>${seg('access')}</div>
   <div class="card"><h2>For the client</h2><label>What we noticed <span class="mut sm">(the client sees this under "Your property")</span><textarea data-bind-area="seen" placeholder="e.g. Water pools by the back steps after rain; the cedar hedge is shading the lawn.">${esc(a.seen || '')}</textarea></label>
     <div class="bar"><button class="s o" data-act="renameArea">Rename</button><button class="s d" data-act="delArea">Delete area</button></div></div>`;
@@ -1980,9 +1981,10 @@ function logistics(j, force) {
     out.push({ key: 'exc', id: 'REN-003', label: 'Mini excavator rental', q: Math.max(1, Math.ceil(machH / 6 - 1e-9)), unit: 'day', why: `${num(machH, 1)} h of machine digging`, price: exr.sell, unitCost: exr.direct || 0 });
     out.push({ key: 'excdel', id: zone === 1 ? 'DEL-007' : zone === 2 ? 'DEL-008' : 'DEL-009', label: 'Excavator delivery and pickup', q: 2, unit: zone === 3 ? 'h' : 'trip', why: 'tick if the rental yard delivers it', manual: true });
   }
-  // own dump runs: crew travel, unloading and return (DUMP-RUN task), one per 8 yd³ load
+  // own dump runs: crew travel, unloading and return (DUMP-RUN task), one per trailer load
+  // LOAD_YD: the 6×12 trailer, 2 ft sides, about 5 yd³ level full (Dec 2026; was 8)
   const ov0 = j.logi || {}, qOf = k => { const o2 = ov0[k] || {}; const base = out.find(x => x.key === k); if (!base) return 0; if (o2.on === false || (o2.on == null && base.manual)) return 0; return o2.q != null && o2.q !== '' ? +o2.q : base.q; };
-  const loads = ['soil', 'conc', 'green'].reduce((n, k) => n + Math.ceil(qOf(k) / 8 - 1e-9), 0);
+  const loads = ['soil', 'conc', 'green'].reduce((n, k) => n + Math.ceil(qOf(k) / LOAD_YD - 1e-9), 0);
   const dr = E.T['DUMP-RUN'];
   if (loads && dr) { const h = (dr.bh[(j.settings.level || 1) - 1] || dr.bh[0]); const rate = j.settings.hourly === 'task' ? dr.rate : M.rates.Standard; out.push({ key: 'dumprun', id: 'DUMP-RUN', label: 'Dump runs: crew travel and unloading', q: loads, unit: 'load', why: `${num(h, 2)} person-hours per load`, price: h * rate, hrs: h }); }
   // travel per appointment by community (FIELD DEFAULTS travel.*)
