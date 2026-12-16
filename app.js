@@ -178,7 +178,6 @@ function withCustom(m) {
   return m;
 }
 // plain words people search with on site, for services whose names do not use them
-const LOAD_YD = 5; // yd³ per dump run: the 6×12 trailer
 const ADD_WORDS = { 474981: 'brush fence fenceline ditch tall grass field clearing clear overgrown bush', 474982: 'blackberry blackberries bramble ivy broom invasive knotweed',
   474983: 'limbs branches fallen deadfall storm wood pile', 474984: 'haul pile dump green waste brush pile', 478121: 'tree arbutus fell cut down',
   474947: 'shrub bush remove dig out', [CUSTOM_ID]: 'custom hourly hours labour labor stump stumps chop split wood odd job other' };
@@ -1982,7 +1981,7 @@ function logistics(j, force) {
     out.push({ key: 'excdel', id: zone === 1 ? 'DEL-007' : zone === 2 ? 'DEL-008' : 'DEL-009', label: 'Excavator delivery and pickup', q: 2, unit: zone === 3 ? 'h' : 'trip', why: 'tick if the rental yard delivers it', manual: true });
   }
   // own dump runs: crew travel, unloading and return (DUMP-RUN task), one per trailer load
-  // LOAD_YD: the 6×12 trailer, 2 ft sides, about 5 yd³ level full (Dec 2026; was 8)
+  const LOAD_YD = 5; // the 6×12 trailer, 2 ft sides, about 5 yd³ level full (Dec 2026; was 8)
   const ov0 = j.logi || {}, qOf = k => { const o2 = ov0[k] || {}; const base = out.find(x => x.key === k); if (!base) return 0; if (o2.on === false || (o2.on == null && base.manual)) return 0; return o2.q != null && o2.q !== '' ? +o2.q : base.q; };
   const loads = ['soil', 'conc', 'green'].reduce((n, k) => n + Math.ceil(qOf(k) / LOAD_YD - 1e-9), 0);
   const dr = E.T['DUMP-RUN'];
