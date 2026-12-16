@@ -118,11 +118,15 @@
   // ---- the extra questions on a service (offering "ask": ids of online.asks). Answers are fixed choices only.
   // answers(P, o, raw) keeps the answers to this service's questions that are real choices: { id: value } or { id: [values] } (multi).
   function asksOf(P, o) { const A = (P.online || {}).asks || {}; return (o.ask || []).filter(id => A[id]).map(id => Object.assign({ id }, A[id])); }
+  // a follow-up question ("if": [question id, value]) is asked, and its answer kept, only while that answer is picked
+  function askOn(a, ans) { if (!a.if) return true; const v = (ans || {})[a.if[0]]; return Array.isArray(v) ? v.includes(a.if[1]) : v === a.if[1]; }
   function answers(P, o, raw) {
     const out = {}; if (!raw || typeof raw !== 'object') return out;
-    asksOf(P, o).forEach(a => { const ok = v => typeof v === 'string' && a.opts.some(x => x[0] === v), v = raw[a.id];
+    const qs = asksOf(P, o);
+    qs.forEach(a => { const ok = v => typeof v === 'string' && a.opts.some(x => x[0] === v), v = raw[a.id];
       if (a.multi) { const vs = (Array.isArray(v) ? v : []).filter(ok); if (vs.length) out[a.id] = [...new Set(vs)].slice(0, a.opts.length); }
       else if (ok(v)) out[a.id] = v; });
+    qs.forEach(a => { if (!askOn(a, out)) delete out[a.id]; });
     return out;
   }
   // what the answers do: visit = priced at a site visit (taller hedges, reductions, grade changes), check = priced from
@@ -136,8 +140,8 @@
     return e;
   }
   // the yes/no of each required question
-  const unanswered = (P, o, ans) => asksOf(P, o).filter(a => a.req && !(ans || {})[a.id]).map(a => a.id);
+  const unanswered = (P, o, ans) => asksOf(P, o).filter(a => a.req && askOn(a, ans) && !(ans || {})[a.id]).map(a => a.id);
 
-  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, answers, effect, unanswered };
+  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);

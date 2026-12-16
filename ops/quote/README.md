@@ -229,3 +229,25 @@ Owner decisions (Dec 16, 2026):
   task codes to the access factor's tasks, and a lawn-complexity factor if wanted), then `refresh.sh`. Until then the
   page sends those answers to a photo quote, so they are never under-priced.
 - Photos keep coming by text to the Quo line; no upload on the page.
+
+## Reassessment round (second audit, Dec 16, 2026)
+- **Your property** (estimate screen, `propertyCard` in app.js): the sizes, the yard answers and the service answers the
+  estimate is built on (questions with a `short` label in `online.asks`), and what each yard answer did to an instant price,
+  per service ("Your price includes extra time for the steep slope: +$31.60 a visit on lawn mowing and +$80.00 on core
+  aeration"). The figure is the engine's own price with that answer against the plain case (factor 1), so it always adds
+  up. Each affected price line also says "includes steep slope".
+- **Stages:** the same six stages by name under the progress bar (Services, Location, Details, Estimate, Timing, Contact);
+  a stage skipped for this quote shows as done. The "1 of 2" beside a service counts services only: the yard screen
+  comes and goes with the answers, so it is never counted. Next on a details screen names the screen it opens.
+- **Follow-up questions:** an ask with `"if": [question, value]` is shown, and its answer kept (page and filer, via
+  `OCQ.askOn` in quote.js), only while that answer is picked. Aeration and fertilizing: moss → hours of sun
+  (`mosssun`), puddles → how long water stays (`wetlong`), thin grass → spots or all over (`thinwhere`). Advice only,
+  no price effect. Moss advice now leads with the cause and says lime only where a soil test supports it.
+- **Equipment access** is three answers: narrow gate (`tight`, the old value, so old follow-up links still work),
+  steps (`stairs`), long carry (`carry`). All three still go to a photo quote until the master has an access price
+  for mowing, aeration and fertilizing (owner decision above).
+- **Plan against single visits** (`"compare"` on irrcare, visits per level): under the levels, e.g. "Signature is 3 visits:
+  ... Booked one at a time that's $410.00. Same price on the plan, and we book every visit for you". It says "saves"
+  only if the plan ever costs less than the visits; today it costs the same, so no saving is claimed.
+- Not done here, by earlier owner decision: service minimums (in the estimating master, then `refresh.sh`), photo upload
+  (photos come by text), a "Recommended" level badge (needs the owner's pick).

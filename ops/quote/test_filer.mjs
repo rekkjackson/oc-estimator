@@ -243,5 +243,15 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   const g = pageLine('aerate', 'X', 5000, F0, { kind: 'quickCheck' }); g.ans = { reach: 'tight', lawngoal: ['moss', 'hard'], junk: 'x' };
   const r = await send(payload([l, g], { check: ['mow', 'aerate'] }));
   ok('resume link carries the checked answers (several values joined by _)', /&a=lawnlook\.open~reach\.tight~lawngoal\.moss_hard&src=followup$/.test(r.rec.resume) && !/junk/.test(r.rec.resume), r.rec.resume); }
+// follow-up questions (Dec 16): an answer is kept only while the answer it follows up on is picked; the new access answers send the price to photos
+{ const g = pageLine('aerate', 'X', 5000, F0, { kind: 'quickCheck' }); g.ans = { reach: 'stairs', lawngoal: ['thin'], mosssun: 'shade', thinwhere: 'spots' };
+  const r = await send(payload([g], { check: ['aerate'] })), a = r.rec.lines[0].ans || {};
+  ok('follow-ups: sun answer dropped without moss, thin-spot answer kept', r.rec.priceCheck === 'ok' && a.thinwhere === 'spots' && !('mosssun' in a) && a.reach === 'stairs', [r.rec.priceCheck, a]);
+  const m = pageLine('aerate', 'X', 5000, F0, { kind: 'quickCheck' }); m.ans = { reach: 'yes', lawngoal: ['moss'], mosssun: 'shade' };
+  const r2 = await send(payload([m], { check: ['aerate'] }));
+  ok('follow-ups: sun answer kept with moss', (r2.rec.lines[0].ans || {}).mosssun === 'shade', r2.rec.lines[0].ans);
+  for (const v of ['tight', 'stairs', 'carry']) { const pl = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w' }); pl.ans = { lawnlook: 'open', reach: v };
+    const r3 = await send(payload([pl]));
+    ok(`access "${v}" sent as an instant price is flagged: answers need photos`, /answers need photos/.test(r3.rec.priceCheck), r3.rec.priceCheck); } }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

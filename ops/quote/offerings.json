@@ -130,7 +130,23 @@
      "check|Routine checks and adjustments"
     ]
    },
-   "unsureZones": true
+   "unsureZones": true,
+   "compare": {
+    "F": {
+     "startup": 1,
+     "winterize": 1
+    },
+    "S": {
+     "startup": 1,
+     "tuneup": 1,
+     "winterize": 1
+    },
+    "P": {
+     "startup": 1,
+     "tuneup": 2,
+     "winterize": 1
+    }
+   }
   },
   {
    "id": "aerate",
@@ -155,7 +171,10 @@
    ],
    "ask": [
     "reach",
-    "lawngoal"
+    "lawngoal",
+    "mosssun",
+    "wetlong",
+    "thinwhere"
    ],
    "sizeQ": "How much lawn needs aerating?",
    "sizeLegend": "Lawn to aerate"
@@ -181,7 +200,10 @@
     "note|Product and rate recorded"
    ],
    "ask": [
-    "lawngoal"
+    "lawngoal",
+    "mosssun",
+    "wetlong",
+    "thinwhere"
    ],
    "sizeQ": "How much lawn do we feed?",
    "sizeLegend": "Lawn to feed"
@@ -1952,11 +1974,12 @@
        "note": "Lawns with a lot of trimming are priced from a couple of photos, so the price fits the time it really takes."
       }
      ]
-    ]
+    ],
+    "short": "Lawn"
    },
    "reach": {
     "q": "Can our equipment get to the lawn?",
-    "help": "Our mowers and aerators need a gate about 3 ft wide.",
+    "help": "Our mowers and aerators need a gate about 3 ft wide. Pick the one that fits best.",
     "req": true,
     "opts": [
      [
@@ -1965,13 +1988,30 @@
      ],
      [
       "tight",
-      "Narrow gate, stairs or a long carry",
+      "A narrow gate (under 3 ft)",
       {
        "check": true,
-       "note": "Tight access adds time on every visit and some machines won’t fit. We confirm from a photo of the gate or stairs, then send your price."
+       "note": "With a narrow gate we use smaller machines or hand tools, which takes longer on every visit. A photo of the gate lets us price it right."
+      }
+     ],
+     [
+      "stairs",
+      "Steps or stairs to the lawn",
+      {
+       "check": true,
+       "note": "Steps mean carrying the machines up and down on every visit. A photo of the steps lets us price it right."
+      }
+     ],
+     [
+      "carry",
+      "A long walk from where we park",
+      {
+       "check": true,
+       "note": "A long carry adds walking time on every visit. A photo of the route from the street lets us price it right."
       }
      ]
-    ]
+    ],
+    "short": "Equipment access"
    },
    "lawngoal": {
     "q": "What would you like to improve about your lawn?",
@@ -1989,7 +2029,7 @@
       "moss",
       "Moss",
       {
-       "note": "Moss usually points to shade, compaction or acidic soil. We check which, and may suggest a moss treatment and lime as well."
+       "note": "Moss often grows where grass struggles: shade, moisture, compaction or soil that doesn’t suit grass. We help find the cause and recommend a treatment. Lime only where a soil test supports it."
       }
      ],
      [
@@ -2031,7 +2071,8 @@
        "note": "No problem: we look at the lawn when we’re there and tell you what it needs."
       }
      ]
-    ]
+    ],
+    "short": "To improve"
    },
    "gardenstate": {
     "q": "How would you describe your gardens today?",
@@ -2061,7 +2102,8 @@
        "note": "Overgrown beds usually price above the typical range, and we may suggest a one-time cleanup before regular care. We confirm at the visit."
       }
      ]
-    ]
+    ],
+    "short": "Gardens"
    },
    "gardenfreq": {
     "q": "How often would you like garden visits?",
@@ -2103,7 +2145,8 @@
        "note": "Heavy leaf fall can take several loads, so it can price above the typical range. We confirm at the visit."
       }
      ]
-    ]
+    ],
+    "short": "Leaves and debris"
    },
    "hedgeheight": {
     "q": "How tall is the hedge?",
@@ -2129,7 +2172,8 @@
        "note": "Hedges over 8 ft need ladders or a lift, so we price it at a free site visit."
       }
      ]
-    ]
+    ],
+    "short": "Hedge height"
    },
    "hedgesides": {
     "q": "Which sides do we trim?",
@@ -2146,7 +2190,8 @@
        "mult": 2
       }
      ]
-    ]
+    ],
+    "short": "Sides"
    },
    "hedgetop": {
     "q": "The top as well?",
@@ -2207,7 +2252,8 @@
       "mixed",
       "A mix of sizes"
      ]
-    ]
+    ],
+    "short": "Shrub size"
    },
    "shrubwork": {
     "q": "What would you like done?",
@@ -2271,7 +2317,8 @@
        "note": "Taller trees can need climbing gear. We confirm from your photos."
       }
      ]
-    ]
+    ],
+    "short": "Tree height"
    },
    "mulchnow": {
     "q": "What’s on your garden beds now?",
@@ -2326,7 +2373,8 @@
        ]
       }
      ]
-    ]
+    ],
+    "short": "Beds now"
    },
    "mulchlook": {
     "q": "Any preference for the mulch?",
@@ -2377,6 +2425,97 @@
       {
        "visit": true,
        "note": "Grade changes affect drainage and nearby plants, so we price it at a free site visit."
+      }
+     ]
+    ],
+    "short": "Soil for"
+   },
+   "mosssun": {
+    "q": "How much direct sun does the lawn get on a summer day?",
+    "short": "Sun",
+    "if": [
+     "lawngoal",
+     "moss"
+    ],
+    "opts": [
+     [
+      "full",
+      "Six hours or more",
+      {
+       "note": "Moss in a sunny lawn usually points to compaction, wet ground or thin grass. Aeration and overseeding go after the cause."
+      }
+     ],
+     [
+      "part",
+      "Three to six hours",
+      {
+       "note": "Part shade suits shade-tolerant fescue blends. Overseeding after aeration helps the grass hold its ground against moss."
+      }
+     ],
+     [
+      "shade",
+      "Less than three hours",
+      {
+       "note": "In heavy shade grass struggles and moss comes back after treatment. Shade-tolerant seed and letting in more light usually help more than moss treatment alone. We talk it through with you."
+      }
+     ],
+     [
+      "unsure",
+      "Not sure"
+     ]
+    ]
+   },
+   "wetlong": {
+    "q": "After heavy rain, how long does water stay on the lawn?",
+    "short": "After rain",
+    "if": [
+     "lawngoal",
+     "wet"
+    ],
+    "opts": [
+     [
+      "hours",
+      "A few hours",
+      {
+       "note": "Water that clears in a few hours is often surface compaction, which aeration helps."
+      }
+     ],
+     [
+      "day",
+      "About a day",
+      {
+       "note": "A slow-draining lawn can improve with aeration and a sandy top dressing over a few seasons. We check the soil when we’re there."
+      }
+     ],
+     [
+      "days",
+      "Several days or longer",
+      {
+       "note": "Water that sits for days usually means a problem below the surface. Aeration alone won’t fix it, so we look on site and talk through drainage options."
+      }
+     ]
+    ]
+   },
+   "thinwhere": {
+    "q": "Is the thin grass in one area or all over?",
+    "short": "Thin grass",
+    "if": [
+     "lawngoal",
+     "thin"
+    ],
+    "opts": [
+     [
+      "spots",
+      "In one or two spots",
+      {
+       "note": "Thin spots usually have a local cause: dog urine, grubs, deep shade, a dry spot the sprinklers miss, or foot traffic. We check the spot when we’re there."
+      }
+     ],
+     [
+      "all",
+      "All over the lawn",
+      {
+       "note": "Thin grass all over usually comes from compaction, low fertility or mowing too short. Aeration, overseeding and regular feeding work on all three."
       }
      ]
     ]

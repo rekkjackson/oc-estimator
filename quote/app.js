@@ -19,6 +19,7 @@ const PC_RE = /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]) ?(\d[ABCEGHJ-NPRSTV-Z]\
 const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const STEPS = ['need', 'where', 'details', 'price', 'book', 'contact'];
 const STEP_NAME = { need: 'Services', where: 'Location', details: 'Details', price: 'Estimate', book: 'Timing', contact: 'Your details' };
+const STAGE_SHORT = { need: 'Services', where: 'Location', details: 'Details', price: 'Estimate', book: 'Timing', contact: 'Contact' };
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
@@ -299,10 +300,12 @@ function tile(o) {
 }
 // progress and the step's own Back link (the browser's Back does the same)
 function head() {
-  const ds = detailSteps(), vis = STEPS.filter(s => s !== 'details' || ds.length);
-  const i = vis.indexOf(S.step), frac = ((i + (S.step === 'details' && ds.length ? (S.di + 1) / ds.length : 1)) / vis.length) * 100;
+  const ds = detailSteps();
+  const i = STEPS.indexOf(S.step), frac = ((i + (S.step === 'details' && ds.length ? (S.di + 1) / ds.length : 1)) / STEPS.length) * 100;
+  // the six stages by name, always the same six (a stage skipped for this quote, like Details for a project, shows as done)
+  const at = STEPS.indexOf(S.step), stages = `<ol class="stages" aria-label="Stages">${STEPS.map((k, j) => `<li class="${j < at ? 'done' : j === at ? 'on' : ''}"${j === at ? ' aria-current="step"' : ''}>${esc(STAGE_SHORT[k])}</li>`).join('')}</ol>`;
   return `<div class="stephd">${S.step !== 'need' ? '<button class="lnk backl" data-back="1">‹ Back</button>' : '<span></span>'}<span class="stepn">${esc(STEP_NAME[S.step])}</span></div>
-    <div class="prog" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(frac)}"><i style="width:${frac.toFixed(1)}%"></i></div>`;
+    <div class="prog" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(frac)}"><i style="width:${frac.toFixed(1)}%"></i></div>${stages}`;
 }
 function renderInner() {
   if (S.sel.length) tidy();
@@ -588,7 +591,9 @@ function screenDetails(h, L) {
   }
   const l = L.find(x => x.id === id), o = l.o, s = l.s, a = asks(l), todo = pending(l), T = OCQ.totals(P, L);
   const [big, small] = todo === 'size' ? ['Pick a size', l.book || l.check ? 'to see the typical range' : 'to see your price'] : shown(l);
-  h += `<h2>${esc(o.name)}${ds.length > 1 ? ` <span class="muted small">${S.di + 1} of ${ds.length}</span>` : ''}</h2>`;
+  // the count is of services only: the yard screen comes and goes with the answers, so it is never counted
+  const sv = ds.filter(x => x !== 'yard');
+  h += `<h2>${esc(o.name)}${sv.length > 1 ? ` <span class="muted small">${sv.indexOf(id) + 1} of ${sv.length}</span>` : ''}</h2>`;
   h += `<div class="card svc" id="c-${o.id}">${banner(o, s, l.tierName)}<div class="hd"><p class="lead">${esc(o.lead)}</p><div class="price${l.book || l.check ? ' bkp' : ''}">${esc(big)}<small>${esc(small)}</small></div></div>`;
   if (l.book || l.check) h += `<p class="help">${confirmHow(l)}</p>`;
   if (o.includes && !o.incl) h += `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>`;
@@ -603,6 +608,7 @@ function screenDetails(h, L) {
   if (a.tiers) h += `<span class="l">Choose a level</span><div class="tiers" role="group" aria-label="Level">${(() => { const cur = OCQ.line(E, o, s.tier, s.q, S.f).sell, each = l.times === 2 ? ' each visit' : '';
     return Object.keys(o.tiers).map(t => { const p = OCQ.line(E, o, t, s.q, S.f), d = Math.round((p.sell - cur) * 100) / 100;
       return `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${l.check ? '' : `<em>${money(p.sell)}${each ? `<small>${each}</small>` : ''}</em>${s.tier === t ? '<i class="dl on">Your choice</i>' : d ? `<i class="dl">${d > 0 ? money(d) + ' more' : money(-d) + ' less'}${each}</i>` : ''}`}</button>`; }).join(''); })()}</div>`;
+  if (a.tiers && !l.check) h += planCompare(o, s);
   if (a.freq) h += `<div class="q"><span class="l">How often?</span><div class="opts" role="group" aria-label="How often"><button data-freq="${o.id}" data-v="1w" aria-pressed="${l.freq !== '2w'}">Weekly · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '1w' }).sell)}</button><button data-freq="${o.id}" data-v="2w" aria-pressed="${l.freq === '2w'}">Every 2 weeks · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '2w' }).sell)}</button></div>
     ${l.freq === '2w' ? `<p class="help">Every two weeks the grass is longer at each visit, so each visit is 1.3× the weekly price. No extra first-cut charge.</p>` : ''}</div>`;
   if (a.first) h += `<div class="q first"><span class="l">Is this the first cut of the season, or has it been more than two weeks?</span>
@@ -615,13 +621,26 @@ function screenDetails(h, L) {
   h += (l.flags && l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : '') + `</div>`;
   const last = S.di + 1 >= ds.length, sum = !l.book && !l.check && (T.once.total || T.visit.total) ? barSum(L, T) : { main: esc(big), sub: esc(small) };
   return { h, bar: todo ? { main: '', sub: todo === 'size' ? 'Pick the closest size' + (a.unsure ? ' or Not sure' : '') : todo === 'ask' ? 'Answer the questions above' : 'Is the grass long?', btn: last ? outcomeBtn(L) : 'Next', off: true }
-    : Object.assign(sum, { btn: last ? outcomeBtn(L) : 'Next' }) };
+    : Object.assign(sum, { btn: last ? outcomeBtn(L) : nextName(ds[S.di + 1]) }) };
 }
+// a yearly plan against booking the same visits one at a time (offering "compare": { level: { visit id: count } }), at
+// today's list prices for the same zones. Says "saves" only when the plan really costs less.
+function planCompare(o, s) {
+  const C = o.compare && o.compare[s.tier]; if (!C) return '';
+  const parts = Object.entries(C).map(([id, n]) => { const v = off(id); return v ? { n, name: v.name.toLowerCase(), sell: OCQ.line(E, v, 'X', s.q, S.f).sell } : null; });
+  if (parts.some(x => !x)) return '';
+  const sep = Math.round(parts.reduce((t, x) => t + x.n * x.sell, 0) * 100) / 100, plan = OCQ.line(E, o, s.tier, s.q, S.f).sell, nv = parts.reduce((t, x) => t + x.n, 0);
+  const list = listOf(parts.map(x => (x.n > 1 ? x.n + ' × ' : '') + x.name + ' ' + money(x.sell)));
+  const tail = plan < sep - 0.004 ? `<b>The plan saves you ${money(sep - plan)}</b>, and we book every visit for you.` : 'Same price on the plan, and we book every visit for you, so nothing is missed.';
+  return `<p class="help cmp">${OCQ.TIER_NAME[s.tier]} is ${nv} visits: ${esc(list)}. Booked one at a time that’s ${money(sep)}. ${tail}</p>`;
+}
+// the Next button on a details screen names the screen it opens
+function nextName(id) { return id === 'yard' ? 'Next: about the yard' : id && off(id) ? 'Next: ' + off(id).name.toLowerCase() : 'Next'; }
 // a service's own questions (shared ones keep their answer across services), with the advice for the answers given
 function askBlock(l, a) {
-  return a.qs.map(q => { const v = S.ans[q.id], on = x => q.multi ? Array.isArray(v) && v.includes(x) : v === x;
+  return a.qs.filter(q => OCQ.askOn(q, S.ans)).map(q => { const v = S.ans[q.id], on = x => q.multi ? Array.isArray(v) && v.includes(x) : v === x;
     const notes = q.opts.filter(x => on(x[0]) && x[2] && x[2].note).map(x => x[2].note);
-    return `<div class="q ask" id="ask-${q.id}"><span class="l">${esc(q.q)}${q.req ? '' : ' <span class="muted small">(optional)</span>'}</span>${q.help ? `<p class="help">${esc(q.help)}</p>` : ''}
+    return `<div class="q ask${q.if ? ' fu' : ''}" id="ask-${q.id}"><span class="l">${esc(q.q)}${q.req ? '' : ' <span class="muted small">(optional)</span>'}</span>${q.help ? `<p class="help">${esc(q.help)}</p>` : ''}
       <div class="opts" role="group" aria-label="${esc(q.q)}">${q.opts.map(([x, t]) => `<button data-ask="${q.id}" data-v="${esc(x)}" aria-pressed="${on(x)}">${esc(t)}</button>`).join('')}</div>
       ${notes.map(n => `<p class="help tip">${esc(n)}</p>`).join('')}</div>`; }).join('');
 }
@@ -640,10 +659,44 @@ function sizeNote(l) { const z = P.sizes[l.o.size]; return l.s.unsure ? 'size to
 function priceRow(l) {
   const o = l.o, [big, small] = shown(l), ds = detailSteps(), di = ds.indexOf(o.id);
   const bits = [];
-  if (!l.book && !l.check) { bits.push(sizeNote(l)); if (l.tierName) bits.push(l.tierName); if (l.freq === '2w') bits.push('every 2 weeks'); else if (l.freq === '1w') bits.push('weekly'); if (l.times === 2) bits.push('spring and fall'); }
+  if (!l.book && !l.check) { bits.push(sizeNote(l)); if (l.tierName) bits.push(l.tierName); if (l.freq === '2w') bits.push('every 2 weeks'); else if (l.freq === '1w') bits.push('weekly'); if (l.times === 2) bits.push('spring and fall'); adjOf(l).forEach(a => bits.push('includes ' + a.word)); }
   else if (!l.outside) { if (asks(l) && asks(l).size) bits.push(sizeNote(l)); if (o.twice && l.s.times === 2) bits.push('spring and fall'); }
   return `<div class="pline" id="p-${o.id}"><div class="pn"><b>${esc(o.name)}</b>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}<span class="acts">${di >= 0 ? `<button class="lnk sm" data-edit="${di}">Change</button>` : ''}<button class="lnk sm rm" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">Remove</button></span></div>
     <div class="pp${l.book || l.check ? ' r' : ''}"><b>${esc(big)}</b><small>${esc(small)}</small></div>${l.outside || l.check || (l.book && !l.range) ? `<p class="help">${l.book && !l.o.startsAt && !l.outside ? `Priced at ${freeVisit() ? 'your free' : 'the'} site visit.` : confirmHow(l)}</p>` : ''}</div>`;
+}
+// ---- what the yard answers did to an instant price: per priced line, the change from each answer that isn't the plain case
+// (flat, easy access, normal work, normal soil = factor 1). Same engine call as the price itself, so it always adds up.
+const FWORD = { slope: { moderate: 'some slope', steep: 'steep slope' }, access: { restricted: 'tight access' }, condition: { light: 'tidy already', heavy: 'overgrown' }, ground: { roots: 'lots of roots', rock: 'rocky soil' } };
+const FWHY = { slope: w => 'the ' + w, access: () => 'the tight access', condition: () => 'an overgrown yard', ground: w => w };
+const plainF = k => Object.keys(P.factors[k] || {}).find(v => P.factors[k][v] === 1);
+function adjOf(l) {
+  if (l.book || l.check || l.outside) return [];
+  const fk = factorsNeeded();
+  return (l.o.factors || []).filter(k => fk.includes(k) && S.f[k] && S.f[k] !== plainF(k)).map(k => {
+    const at = v => OCQ.line(E, l.o, l.s.tier, l.s.q, Object.assign({}, S.f, { [k]: v }), { first: l.s.first, freq: l.s.freq, times: l.s.times }).sell;
+    return { k, v: S.f[k], word: (FWORD[k] || {})[S.f[k]] || S.f[k], d: Math.round((l.sell - at(plainF(k))) * 100) / 100 };
+  }).filter(a => Math.abs(a.d) > 0.004);
+}
+// "Your property": the sizes and answers the estimate is built on, and what each answer changed, in plain words
+function propertyCard(L) {
+  const facts = [], seen = new Set();
+  L.filter(l => !l.outside && asks(l) && asks(l).size).forEach(l => { const Z = P.sizes[l.o.size], key = l.o.size + ':' + (l.s.unsure ? '?' : l.q);
+    if (seen.has(key)) return; seen.add(key);
+    facts.push(`${esc(Z.legend || Z.label)}: ${l.s.unsure ? 'not sure yet, we measure it' : 'about ' + esc(num(l.q)) + ' ' + esc(unitOf(Z, l.q))}`); });
+  const fk = factorsNeeded();
+  fk.forEach(k => { const F = P.factorLabels[k], o = F && F.opts.find(x => x[0] === S.f[k]); if (o) facts.push(`${esc({ slope: 'Slope', access: 'Access', condition: 'Work', ground: 'Digging' }[k] || F.label)}: ${esc(String(o[1]).split(' — ')[0])}`); });
+  const said = new Set();
+  L.filter(l => !l.outside).forEach(l => OCQ.asksOf(P, l.o).filter(q => q.short && l.ans && l.ans[q.id] && !said.has(q.id)).forEach(q => { said.add(q.id);
+    const v = l.ans[q.id], labs = (Array.isArray(v) ? v : [v]).map(x => (q.opts.find(y => y[0] === x) || [])[1]).filter(Boolean);
+    if (labs.length) facts.push(`${esc(q.short)}: ${esc(labs.join(', '))}`); }));
+  if (!facts.length) return '';
+  const adj = L.flatMap(l => adjOf(l).map(a => Object.assign({ l }, a)));
+  const byK = {}; adj.forEach(a => { (byK[a.k + ':' + a.v] = byK[a.k + ':' + a.v] || []).push(a); });
+  const why = Object.values(byK).map(as => { const a = as[0], up = a.d > 0;
+    const each = as.map(x => `${up ? '+' : '−'}${money(Math.abs(x.d))}${x.l.o.per === 'visit' ? ' a visit' : ''} on ${esc(x.l.name.toLowerCase())}`);
+    return up ? `Your price includes extra time for ${esc((FWHY[a.k] || (w => w))(a.word))}: ${listOf(each)}.` : `Your price is lower because the yard is ${esc(a.word)}: ${listOf(each)}.`; });
+  return `<div class="card prop" id="prop"><span class="l">Your property</span><ul class="facts">${facts.map(f => `<li>${f}</li>`).join('')}</ul>${why.map(w => `<p class="help adj">${w}</p>`).join('')}
+    <p class="help">Built on what you told us. If anything’s different when we arrive, you get the new price before we start.</p></div>`;
 }
 function totalsTable(T) {
   let h = '';
@@ -672,7 +725,7 @@ function screenPrice(h, L, T) {
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
   if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
   if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
-  h += `</div>`;
+  h += `</div>` + propertyCard(L);
   { const rows = tlRows(L.map(l => l.id)); if (rows.length >= 2 || (rows.length && L.some(l => l.o.per === 'visit' || l.o.per === 'year'))) h += timeline(rows, 'When the work happens'); }
   { const seen = new Set(), ba = L.filter(l => !asks(l) && !l.outside).flatMap(l => baFor(l.id)).filter(b => !seen.has(b.id) && seen.add(b.id)); h += baBlock(ba, 2, 'Our work'); }   // projects have no details screen: show our work here
   h += overlapNotes() + recBlock();

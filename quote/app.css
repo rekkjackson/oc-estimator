@@ -342,3 +342,14 @@ h3.grp:first-child{margin-top:0}
 .recs{margin:16px 0}.rec{display:flex;gap:12px;align-items:center;justify-content:space-between;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}
 .rec b{display:block}.rec small{display:block;color:var(--mut);font-size:14px;margin-top:2px}.rec .fr{display:block;font-size:13px;color:var(--fir2);font-weight:600;margin-top:4px}
 .btn.sm{min-height:44px;padding:0 16px;font-size:16px;flex:none}
+/* reassessment round (Dec 16, 2026): the six stages by name, the property summary, follow-up questions, plan comparison */
+.stages{display:flex;justify-content:space-between;gap:4px;list-style:none;margin:4px 0 0;padding:0;font-size:12px;color:var(--mut)}
+.stages li{flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stages li.done{color:var(--fir2)}.stages li.on{color:var(--fir);font-weight:700}
+@media(max-width:360px){.stages{font-size:11px}}
+body[data-hero="1"] .stages{display:none}
+@media print{.stages{display:none!important}}
+.q.ask.fu{border-left:3px solid var(--moss);padding-left:12px;margin-left:4px}
+.prop .facts{margin:6px 0 4px;padding-left:20px}.prop .facts li{margin:3px 0}
+.prop .adj{color:var(--ink);font-weight:600}
+.help.cmp{background:var(--sky);border-radius:10px;padding:10px 12px}
