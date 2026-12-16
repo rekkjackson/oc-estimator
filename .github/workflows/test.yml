@@ -5,6 +5,11 @@ on:
   push:
     branches: [main, 'planting-*']  # planting rework branches are checked before they are merged
   workflow_dispatch:
+    inputs:
+      accept:
+        description: 'Record the current prices as the reference jobs (only after a deliberate price change). The new golden.enc is attached to the run, to commit.'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -42,4 +47,12 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Run every check
         if: steps.pass.outputs.ok == '1'
-        run: bash ops/test/run.sh
+        env:
+          ACCEPT: ${{ inputs.accept && '--accept' || '' }}
+        run: bash ops/test/run.sh $ACCEPT
+      - name: Attach the new reference prices (encrypted)
+        if: steps.pass.outputs.ok == '1' && inputs.accept
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: ops/test/golden.enc
