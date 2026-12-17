@@ -12,6 +12,8 @@
    a quote that asks for one claims it in leads/slots.json (one small file, updated atomically). A full window answers 409 so
    the page can offer another; if the claim cannot be recorded the quote is still filed, marked "not held".
    Records carry `resume`: a link back to the same choices (services, sizes, site answers; nothing personal) for follow-up emails.
+   Strata, commercial and property-manager requests (kind "commercial", from quote/commercial.html: no prices, a site walk
+   and a written proposal) go to leads/commercial/<YYYY-MM>/<ref>.json with the same guards, bot check and text-back.
    Prices are never taken on trust: every priced line is recomputed here from quote/prices.json with the same engine the
    page uses (verifyPrices). The server figure is what gets filed; a difference is flagged for the office, the lead is still kept. */
 import OCE from '../../engine.js';
@@ -95,7 +97,7 @@ export async function onRequestPost({ request, env }) {
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
   const partial = q.kind === 'partial', visit = q.kind === 'visit';
-  if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : partial ? 'partial' : 'quote', visit ? 10 : partial ? 6 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
+  if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : partial ? 'partial' : q.kind === 'commercial' ? 'commercial' : 'quote', visit ? 10 : partial ? 6 : q.kind === 'commercial' ? 5 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
   const hp = !!q.botcheck;
@@ -133,17 +135,8 @@ export async function onRequestPost({ request, env }) {
     return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
   }
   // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
-  let botCheck = 'off';
-  if (env.TURNSTILE_SECRET) {
-    if (!q.ts) botCheck = 'no token';
-    else {
-      const fd = new FormData(); fd.append('secret', env.TURNSTILE_SECRET); fd.append('response', String(q.ts)); const ipx = request.headers.get('cf-connecting-ip'); if (ipx) fd.append('remoteip', ipx);
-      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
-      const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd, signal: ctl.signal }).then(r => r.json()).catch(() => ({ success: false, 'error-codes': ['verify unreachable'] }));
-      clearTimeout(tm);
-      botCheck = v.success ? 'passed' : 'failed ' + ((v['error-codes'] || []).join(',') || '');
-    }
-  }
+  const botCheck = await verifyBot(env, request, q);
+  if (q.kind === 'commercial') return fileCommercial(env, request, q, { ref, hp, botCheck, track, repo, postal });
   const c = q.contact || {}, PQ = (PRICES.online || {}).projectQs || {}, pick = (Q, v) => Q && Q.opts.includes(clean(v, 60)) ? clean(v, 60) : '';
   const rec = {
     kind: 'quote', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck,
@@ -186,12 +179,80 @@ export async function onRequestPost({ request, env }) {
   return json({ ok: true, ref: rec.ref, text });
 }
 
+// Cloudflare Turnstile result for this send: 'off' (no secret), 'no token', 'passed' or 'failed <codes>'
+async function verifyBot(env, request, q) {
+  if (!env.TURNSTILE_SECRET) return 'off';
+  if (!q.ts) return 'no token';
+  const fd = new FormData(); fd.append('secret', env.TURNSTILE_SECRET); fd.append('response', String(q.ts)); const ipx = request.headers.get('cf-connecting-ip'); if (ipx) fd.append('remoteip', ipx);
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
+  const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd, signal: ctl.signal }).then(r => r.json()).catch(() => ({ success: false, 'error-codes': ['verify unreachable'] }));
+  clearTimeout(tm);
+  return v.success ? 'passed' : 'failed ' + ((v['error-codes'] || []).join(',') || '');
+}
+
+// ---- strata, commercial and property-manager requests (quote/commercial.html): no prices, a site walk and a written
+// proposal. Filed as leads/commercial/<YYYY-MM>/<ref>.json. Every choice must be one of the page's own options (anything
+// else is dropped); typed fields are cleaned and capped. Same guards and bot check as a quote; a lead is never dropped
+// over the bot check, only flagged.
+export const COMMERCIAL = {
+  role: ['Strata council member', 'Property manager', 'Business owner or manager', 'Facilities or operations', 'Other'],
+  type: ['Strata or HOA', 'Apartment or rental building', 'Commercial or retail', 'Office or industrial', 'Institution or non-profit', 'Other'],
+  grounds: ['Small (under a quarter acre)', 'Medium (a quarter acre to 1 acre)', 'Large (1 to 3 acres)', 'Very large (over 3 acres)', 'Not sure'],
+  count: ['1 property', '2 to 5 properties', '6 or more properties'],
+  wants: ['Regular grounds maintenance', 'Spring and fall cleanups', 'Hedge, shrub and tree pruning', 'Irrigation', 'Monthly property inspection and report', 'Landscape improvements or a project', 'Something else'],
+  timing: ['Contract starting this spring', 'As soon as possible', 'Budgeting for next year', 'Just gathering prices'],
+  approval: ['Council or board vote', 'Property manager decides', 'Owner decides', 'Not sure'],
+};
+const oneOf = (list, v) => list.includes(clean(v, 80)) ? clean(v, 80) : '';
+export function commercialRecord(q, { ref, hp, botCheck, track, postal }, P = PRICES) {
+  const c = q.contact || {}, p = q.property || {}, on = P.online || {};
+  const pc = postal(p.pc), fsa = pc.slice(0, 3);
+  const area = !pc ? '' : (on.localFSA || ['V9P']).includes(fsa) ? 'local' : (on.projectFSA || []).includes(fsa) || (on.projectCodes || []).includes(pc) ? 'service area' : 'outside service area';
+  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(clean(p.deadline, 10)) ? clean(p.deadline, 10) : '';
+  const rec = {
+    kind: 'commercial', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck, receivedAt: new Date().toISOString(),
+    contact: { name: clean(c.nm, 120), role: oneOf(COMMERCIAL.role, c.role), organization: clean(c.org, 160), managementCompany: clean(c.mgmt, 160), phone: clean(c.ph, 40), email: clean(c.em, 160) },
+    property: { name: clean(p.name, 160), address: clean(p.ad, 240), postal: pc, area, type: oneOf(COMMERCIAL.type, p.type), units: num(p.units, 5000), grounds: oneOf(COMMERCIAL.grounds, p.grounds), count: oneOf(COMMERCIAL.count, p.count) },
+    wants: (Array.isArray(q.wants) ? q.wants : []).slice(0, 10).map(w => oneOf(COMMERCIAL.wants, w)).filter((w, i, a) => w && a.indexOf(w) === i),
+    timing: oneOf(COMMERCIAL.timing, q.timing), proposalDue: deadline, approval: oneOf(COMMERCIAL.approval, q.approval), needsInsuranceDocs: q.insurance === true,
+    notes: clean(q.notes, 2000), track, page: clean(q.page, 200), country: '',
+  };
+  if (rec.property.units === 0) rec.property.units = null;
+  const who = rec.contact.organization || rec.property.name || rec.contact.name;
+  rec.subject = ('Strata / commercial request — ' + who + (rec.property.area === 'outside service area' ? ' (outside our area)' : '')).slice(0, 200);
+  // plain-text copy for the office, in sections; empty fields are left out
+  const sec = (...a) => a.filter(Boolean).join('\n');
+  rec.text = [`STRATA / COMMERCIAL REQUEST ${ref}`,
+    sec(`Contact: ${rec.contact.name}${rec.contact.role ? ' (' + rec.contact.role + ')' : ''}`,
+      rec.contact.organization && `Organization / strata: ${rec.contact.organization}`, rec.contact.managementCompany && `Management company: ${rec.contact.managementCompany}`,
+      rec.contact.phone && `Phone: ${rec.contact.phone}`, rec.contact.email && `Email: ${rec.contact.email}`),
+    sec(`Property: ${[rec.property.name, rec.property.address, rec.property.postal].filter(Boolean).join(', ')}${area ? ' (' + area + ')' : ''}`,
+      rec.property.type && `Type: ${rec.property.type}`, rec.property.units && `Units: ${rec.property.units}`, rec.property.grounds && `Grounds: ${rec.property.grounds}`, rec.property.count && `Properties: ${rec.property.count}`),
+    sec(`Wants: ${rec.wants.join('; ') || 'not given'}`, rec.timing && `Timing: ${rec.timing}`, rec.proposalDue && `Proposal due: ${rec.proposalDue}`, rec.approval && `Who approves: ${rec.approval}`,
+      rec.needsInsuranceDocs && 'Needs a certificate of insurance and WorkSafeBC clearance with the proposal', rec.notes && `Notes: ${rec.notes}`)].join('\n\n').slice(0, 6000);
+  return rec;
+}
+async function fileCommercial(env, request, q, ctx) {
+  const rec = commercialRecord(q, ctx);
+  rec.country = (request.cf && request.cf.country) || '';
+  if (!rec.contact.name || !(rec.contact.phone || rec.contact.email)) return json({ ok: false, error: 'missing contact' }, 400);
+  if (!rec.property.address && !rec.property.name) return json({ ok: false, error: 'missing property' }, 400);
+  const ok = await put(env, ctx.repo, `leads/commercial/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Strata/commercial request ${rec.ref} — ${rec.contact.name}`, rec, false);
+  if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
+  const text = ok === true ? await textBack(env, request, rec, ctx.hp) : 'skipped';
+  return json({ ok: true, ref: rec.ref, text });
+}
+
 // ---- text-back: right after a lead is filed, one text from the Quo business number (needs the secret QUO_API_KEY; optional
 // QUO_FROM, default the office line, and QUO_API_URL). The customer replies in that Quo thread, photos included, so the office
 // sees them with the conversation. Never for a lead that may be spam (hidden field filled, bot check failed), only to a
 // North American number, at most 30 texts an hour from the whole site. A failed text never affects the lead.
 // Returns 'sent', 'off' (no key), 'skipped' or 'failed <reason>'.
 export function textBackMessage(rec, P = PRICES) {
+  if (rec.kind === 'commercial') {
+    const f = (String(rec.contact.name || '').trim().split(/\s+/)[0] || '').replace(/[^A-Za-zÀ-ÿ'-]/g, '').slice(0, 20);
+    return `Hi${f ? ' ' + f : ''}, it's Outside Concepts Landscaping. Thanks for your request (${rec.ref}). We'll call within one business day to set up a site walk, then send a written proposal. Questions? Reply here anytime.`;
+  }
   const first = (String(rec.contact.name || '').trim().split(/\s+/)[0] || '').replace(/[^A-Za-zÀ-ÿ'-]/g, '').slice(0, 20);
   const name = s => (P.offerings.find(o => o.id === s.id) || {}).name || '';
   const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -344,7 +405,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-15b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-17a', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

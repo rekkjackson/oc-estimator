@@ -79,6 +79,20 @@ offers the windows with spots left; picking one is optional. The filer holds the
 the others. No payment on the page: the $45 assessment outside V9P is paid at the visit and credited (owner left this to us).
 The lead intake puts a to-do on the calendar on the day of the visit; the owner sets the exact arrival time.
 
+## Strata, commercial and property managers (Dec 17, 2026)
+Page: `/quote/commercial` (`quote/commercial.html`, `commercial.js`, `commercial.css`), linked from the first screen of the instant
+quote ("Strata, commercial or property manager? Request a site walk"). No prices: they describe the property and what they need,
+and the office books a site walk and sends a written proposal. Asks: name, role, strata/business name, management company,
+phone or email, address, postal code, units, type of property, size of the grounds, number of properties, what they need
+(grounds maintenance, cleanups, pruning, irrigation, **monthly property inspection and report**, projects), timing, proposal
+due date, who approves, and whether they need a certificate of insurance and WorkSafeBC clearance.
+- Sent as kind `"commercial"` to `/api/quote`, filed as `leads/commercial/<YYYY-MM>/<ref>.json` (same OCQ- reference format,
+  same guards, Turnstile and text-back; the text says we'll call within one business day to set up a site walk).
+- Every choice must be one of the page's options (`COMMERCIAL` in functions/api/quote.js = `OPTS` in commercial.js; the
+  filer tests check they match). `property.area` is `local` (V9P), `service area` (projectFSA) or `outside service area`.
+- `text` is a plain summary for the office. The hourly lead intake must read `leads/commercial/` for these to reach
+  Homeworks (customer, property and a to-do to book the site walk).
+
 ## Three ways a service is quoted (Dec 6, 2026)
 - **Instant price (V9P only):** mowing, irrigation plan, startup/tune-up/winterize, aeration, fertilization. (Garden care moved to a
   range and a site visit on Dec 15, 2026; see below.)

@@ -359,6 +359,8 @@ function screenNeed(h) {
     h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async" style="object-position:${esc(n.imgPos || 'center')}">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
     if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>` + proof();
+    // stratas, commercial properties and property managers: no prices, a site walk and a written proposal (commercial.html)
+    h += `<p class="browse biz"><a class="lnk" href="commercial">Strata, commercial or property manager? Request a site walk ›</a></p>`;
   }
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));

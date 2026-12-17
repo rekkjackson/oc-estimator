@@ -353,3 +353,4 @@ body[data-hero="1"] .stages{display:none}
 .prop .facts{margin:6px 0 4px;padding-left:20px}.prop .facts li{margin:3px 0}
 .prop .adj{color:var(--ink);font-weight:600}
 .help.cmp{background:var(--sky);border-radius:10px;padding:10px 12px}
+.browse.biz{margin-top:4px}.browse.biz a.lnk{display:inline-block;text-decoration:none}.browse.biz a.lnk:hover{text-decoration:underline}

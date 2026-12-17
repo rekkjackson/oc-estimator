@@ -259,5 +259,40 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   const own = P.services.find(x => x.id === 474918).min_alone;
   ok('aeration alone: topped up to its own minimum', r.rec.priceCheck === 'ok' && r.rec.totals.oneTime === Math.round(own * 1.05 * 100) / 100 && r.rec.totals.minimumTopUp === Math.round((own - a.price) * 100) / 100, r.rec.totals);
   ok('aeration with mowing: no standalone minimum', r2.rec.priceCheck === 'ok' && r2.rec.totals.minimumTopUp === null && r2.rec.totals.oneTime === Math.round(a.price * 1.05 * 100) / 100, r2.rec.totals); }
+// strata / commercial requests (quote/commercial.html, Dec 17): filed in leads/commercial, only the page's own options kept,
+// no prices, the office text built from checked fields, one text-back, and the page's option lists match the filer's
+{ const fs = await import('node:fs');
+  const js = fs.readFileSync(path.join(here, '../../quote/commercial.js'), 'utf8'), m = js.match(/const OPTS = (\{[\s\S]*?\n\});/);
+  ok('commercial page options match the filer', !!m && JSON.stringify(JSON.parse(m[1])) === JSON.stringify(filer.COMMERCIAL), m && m[1].slice(0, 80));
+  const cp = (over = {}) => Object.assign({ kind: 'commercial', ref: 'OCQ-261217-C' + String(++n).padStart(3, '0'),
+    contact: { nm: 'Pat Manager', role: 'Property manager', org: 'Strata Plan VIS1234', mgmt: 'Island Mgmt', ph: '250 555 0100', em: 'pat@example.com' },
+    property: { ad: '100 Beach Rd, Parksville', pc: 'v9p2m9', units: '48', type: 'Strata or HOA', grounds: 'Large (1 to 3 acres)', count: '1 property', deadline: '2027-02-15' },
+    wants: ['Regular grounds maintenance', 'Monthly property inspection and report', 'Free pizza', 'Regular grounds maintenance'], timing: 'Contract starting this spring', approval: 'Council or board vote',
+    insurance: true, notes: 'Current contract ends March 31.', track: { src: 'web-strata' }, page: '/quote/commercial', elapsedMs: 60000, ts: '', botcheck: '' }, over);
+  const key0 = env.QUO_API_KEY; env.QUO_API_KEY = 'quo-test-key'; const t0 = texts.length;
+  const p = cp(), r = await post(p), j = await r.json(), path0 = [...store.keys()].find(k => k.endsWith(p.ref + '.json')), rec = path0 && store.get(path0);
+  ok('commercial request is filed under leads/commercial', r.status === 200 && j.ok && /^leads\/commercial\/\d{4}-\d{2}\/OCQ-261217-C\d{3}\.json$/.test(path0 || ''), [r.status, j, path0]);
+  ok('commercial: contact, property and choices kept; postal normalized; local area', rec.kind === 'commercial' && rec.contact.organization === 'Strata Plan VIS1234' && rec.contact.role === 'Property manager'
+    && rec.property.postal === 'V9P 2M9' && rec.property.area === 'local' && rec.property.units === 48 && rec.property.type === 'Strata or HOA' && rec.proposalDue === '2027-02-15' && rec.needsInsuranceDocs === true && rec.approval === 'Council or board vote', rec);
+  ok('commercial: options not on the page are dropped, duplicates removed', rec.wants.join('|') === 'Regular grounds maintenance|Monthly property inspection and report', rec.wants);
+  ok('commercial: no prices or lines filed', !('lines' in rec) && !('totals' in rec) && !('priceCheck' in rec), Object.keys(rec));
+  ok('commercial: subject and office text', rec.subject === 'Strata / commercial request — Strata Plan VIS1234' && /^STRATA \/ COMMERCIAL REQUEST OCQ-/.test(rec.text) && /Wants: Regular grounds maintenance; Monthly property inspection and report/.test(rec.text) && /Proposal due: 2027-02-15/.test(rec.text) && !/\n\n\n/.test(rec.text), rec.text);
+  const tx = texts.slice(t0);
+  ok('commercial: one text-back about a site walk, nothing typed by the visitor except the first name', j.text === 'sent' && tx.length === 1 && /^Hi Pat, it's Outside Concepts Landscaping\. Thanks for your request \(OCQ-261217-C\d{3}\)\. We'll call within one business day to set up a site walk/.test(tx[0].body.content) && !/VIS1234|Beach/.test(tx[0].body.content), tx);
+  const again = await (await post(p)).json();
+  ok('commercial: the same request sent twice is filed and texted once', again.ok && again.text === 'skipped' && texts.length === t0 + 1, again);
+  const bad = cp({ contact: { nm: 'X', ph: '', em: '' } }), rb = await post(bad);
+  ok('commercial: no phone or email is refused', rb.status === 400, rb.status);
+  const np = cp({ property: { ad: '' } }), rn = await post(np);
+  ok('commercial: no property address or name is refused', rn.status === 400, rn.status);
+  const far = cp({ property: { ad: '1 Main St, Victoria', pc: 'V8W 1A1', type: 'Mansion' } }), rf = await post(far), ff = filed(far.ref);
+  ok('commercial: outside the service area is flagged; unknown type dropped', rf.status === 200 && ff.property.area === 'outside service area' && ff.property.type === '' && / \(outside our area\)$/.test(ff.subject), ff);
+  const hp = cp({ botcheck: 'filled' }), rh = await (await post(hp)).json(), fh = filed(hp.ref);
+  ok('commercial: hidden field filled is filed, flagged and not texted', rh.ok && rh.text === 'skipped' && /^hidden field filled/.test(fh.botCheck), [rh, fh.botCheck]);
+  const fast = cp({ elapsedMs: 1500 }), rq = await post(fast);
+  ok('commercial: sent in under 4 seconds is refused', rq.status === 429, rq.status);
+  const rx = await post(cp({ property: { ad: '<script>alert(1)</script>', pc: 'V9K 1A1' }, notes: 'x'.repeat(5000) })), fx = [...store.values()].pop();
+  ok('commercial: long notes capped; Qualicum is in the service area', rx.status === 200 && fx.notes.length === 2000 && fx.property.area === 'service area', [rx.status, fx.notes.length, fx.property.area]);
+  if (key0 === undefined) delete env.QUO_API_KEY; else env.QUO_API_KEY = key0; }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

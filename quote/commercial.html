@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#143a12">
+<title>Strata, Commercial &amp; Property Managers — Outside Concepts Landscaping</title>
+<meta name="description" content="Grounds maintenance contracts, seasonal cleanups and monthly property inspection reports for stratas, commercial properties and property managers from Nanaimo to Qualicum Beach. Request a free site walk and written proposal.">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="app.css?v=33">
+<link rel="stylesheet" href="commercial.css?v=1">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="https://www.outsideconcepts.ca/"><img src="../icons/logo-white.png" alt="Outside Concepts Landscaping"></a>
+  <a class="call" href="tel:+17789091136">(778) 909-1136</a>
+</header>
+<main id="main">
+  <section class="hero">
+    <p class="eyebrow">Stratas · commercial · property managers</p>
+    <h1>Grounds care you can report to council.</h1>
+    <p>Tell us about your property. We’ll walk the site with you and send a written proposal you can take to your council, board or owner.</p>
+  </section>
+
+  <div class="card cwhy">
+    <ul>
+      <li><b>Free site walk</b> from Nanaimo to Qualicum Beach, then a written proposal.</li>
+      <li><b>Monthly property inspection and report</b>: a checklist and photos of the grounds, with anything that needs attention priced up front.</li>
+      <li><b>Insured</b>, with WorkSafeBC clearance and a certificate of insurance on request.</li>
+    </ul>
+  </div>
+
+  <form id="cf" class="cform" novalidate>
+    <div class="card">
+      <h2>About you</h2>
+      <label class="l" for="nm">Your name</label>
+      <input class="f" id="nm" autocomplete="name" required maxlength="120">
+      <span class="l" id="roleL">You are a…</span>
+      <div class="opts" role="group" aria-labelledby="roleL" data-one="role"></div>
+      <div class="grid2">
+        <div><label class="l" for="org">Strata, business or building name</label><input class="f" id="org" autocomplete="organization" maxlength="160" placeholder="e.g. Strata Plan VIS1234, Oceanside Village"></div>
+        <div><label class="l" for="mgmt">Management company <small>(if any)</small></label><input class="f" id="mgmt" maxlength="160"></div>
+      </div>
+      <div class="grid2">
+        <div><label class="l" for="ph">Phone</label><input class="f" id="ph" type="tel" autocomplete="tel" maxlength="40"></div>
+        <div><label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" maxlength="160"></div>
+      </div>
+      <p class="help">A phone number or an email, so we can set up the site walk.</p>
+    </div>
+
+    <div class="card">
+      <h2>The property</h2>
+      <label class="l" for="ad">Address</label>
+      <input class="f" id="ad" autocomplete="street-address" maxlength="240" placeholder="Street address and town">
+      <div class="grid2">
+        <div><label class="l" for="pc">Postal code</label><input class="f" id="pc" autocomplete="postal-code" maxlength="7" placeholder="V9P 1A1"></div>
+        <div><label class="l" for="units">Number of units <small>(if any)</small></label><input class="f" id="units" type="number" inputmode="numeric" min="1" max="5000"></div>
+      </div>
+      <span class="l" id="typeL">Type of property</span>
+      <div class="opts" role="group" aria-labelledby="typeL" data-one="type"></div>
+      <span class="l" id="groundsL">Size of the grounds</span>
+      <div class="opts" role="group" aria-labelledby="groundsL" data-one="grounds"></div>
+      <span class="l" id="countL">How many properties?</span>
+      <div class="opts" role="group" aria-labelledby="countL" data-one="count"></div>
+    </div>
+
+    <div class="card">
+      <h2>What you need</h2>
+      <span class="l" id="wantsL">Pick everything that applies</span>
+      <div class="opts" role="group" aria-labelledby="wantsL" data-many="wants"></div>
+      <span class="l" id="timingL">Timing</span>
+      <div class="opts" role="group" aria-labelledby="timingL" data-one="timing"></div>
+      <div class="grid2">
+        <div><label class="l" for="due">Proposal due by <small>(optional)</small></label><input class="f" id="due" type="date"></div>
+        <div><span class="l" id="approvalL">Who approves the contract?</span><div class="opts" role="group" aria-labelledby="approvalL" data-one="approval"></div></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="ins"><span>We’ll need a certificate of insurance and WorkSafeBC clearance with the proposal.</span></label>
+      <label class="l" for="nt">Anything else? <small>(access, problem areas, current contractor’s end date…)</small></label>
+      <textarea class="f" id="nt" maxlength="2000"></textarea>
+      <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" class="hp">
+      <div id="err" class="err" role="alert"></div>
+      <button class="btn" id="go" type="submit">Request a site walk</button>
+      <p class="help">No cost and no commitment. We’ll call within one business day.</p>
+    </div>
+  </form>
+  <div id="done" hidden></div>
+  <div id="ts" role="dialog" aria-modal="true" aria-label="Quick check" aria-hidden="true"><div class="tsin"><b>One quick check</b><p>Tap the box to confirm you’re a real person, then we’ll send your request.</p><div id="tsbox"></div></div></div>
+  <p class="back"><a href="./">‹ Looking for a price for your own home? Get an instant quote</a></p>
+  <noscript><p>This page needs JavaScript. Call <a href="tel:+17789091136">(778) 909-1136</a> or email <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a>.</p></noscript>
+</main>
+<footer class="foot">
+  Outside Concepts Landscaping Ltd · Nanoose Bay, BC · <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a> · <a href="tel:+17789091136">(778) 909-1136</a>
+  <details class="priv"><summary>How we use your information</summary>
+    <p>We use what you enter here only to answer this request, arrange a site walk and prepare a proposal. Your details are stored with the service providers we use to run our business and are never sold or shared for anyone else's marketing. To see, correct or delete your information, email <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a>.</p>
+  </details>
+</footer>
+<script src="commercial.js?v=1"></script>
+</body>
+</html>
