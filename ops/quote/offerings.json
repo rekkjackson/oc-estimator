@@ -607,9 +607,9 @@
    "lead": "Turn your sprinklers back on, check every zone and set the controller.",
    "scope": "Controlled spring startup of the agreed irrigation system, visible zone-by-zone checks and initial controller programming. Routine adjustments that need no parts are included. Repairs, replacement parts, deeper diagnostics and additional systems are quoted separately.",
    "img": "img/work/sprinklers.webp",
-   "imgPos": "35% 30%",
+   "imgPos": "center",
    "note": "Parts and repairs are extra.",
-   "realPhoto": true,
+   "realPhoto": false,
    "incl": [
     "water|System turned on",
     "check|Each zone checked",
@@ -628,9 +628,9 @@
    "lead": "Shut down and blow out your sprinklers before the first freeze.",
    "scope": "Controlled isolation and manufacturer-suitable winterization of the specified accessible zones, with controller shutdown and a service record. We review the shutoff, backflow, sensors and compressor requirements. Repairs, extra zones and specialist testing are separate items.",
    "img": "img/work/sprinklers.webp",
-   "imgPos": "35% 30%",
+   "imgPos": "center",
    "note": "Parts and repairs are extra.",
-   "realPhoto": true,
+   "realPhoto": false,
    "incl": [
     "water|Lines winterized",
     "clock|Controller shut down",
@@ -677,12 +677,13 @@
    },
    "lead": "Thicken a thin or tired lawn.",
    "scope": "",
-   "img": "img/aeration-plug.jpg",
+   "img": "img/work/lawn-renovation.webp",
    "imgPos": "center",
    "book": true,
    "startsAt": 800,
    "sizeQ": "How much lawn needs work?",
-   "sizeLegend": "Lawn to renovate"
+   "sizeLegend": "Lawn to renovate",
+   "realPhoto": false
   },
   {
    "id": "drainage",
@@ -694,14 +695,15 @@
    "factors": [],
    "lead": "Water that sits on the lawn for a day or more: we find where it collects and why, then price the fix.",
    "scope": "",
-   "img": "img/work/lawn.webp",
+   "img": "img/work/lawn-drainage.webp",
    "imgPos": "center",
    "book": true,
    "incl": [
     "check|Where the water collects and where it can go",
     "dig|A test hole to see the soil and how fast it drains",
     "note|Options in writing: from aeration and topdressing to a French drain"
-   ]
+   ],
+   "realPhoto": false
   },
   {
    "id": "newbed",
@@ -743,10 +745,10 @@
    ],
    "lead": "Create a new lawn with appropriate preparation and an establishment plan.",
    "scope": "Installation of the selected sod or seed on a suitably prepared site, with grades, topsoil and finished levels checked.",
-   "img": "img/work/newlawn.webp",
-   "imgPos": "50% 50%",
+   "img": "img/work/new-sod.webp",
+   "imgPos": "center",
    "book": true,
-   "realPhoto": true,
+   "realPhoto": false,
    "startsAt": 3000,
    "incl": [
     "dig|Site prepared, grades checked",
@@ -1877,7 +1879,7 @@
      "tuneup",
      "winterize"
     ],
-    "imgPos": "35% 30%"
+    "imgPos": "center"
    },
    {
     "id": "project",

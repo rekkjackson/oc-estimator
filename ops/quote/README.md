@@ -333,3 +333,15 @@ Set in the estimating master, so the field estimator and the website charge the 
   first screen only.
 - Privacy footer no longer mentions an automatic follow-up; strata page says "We'll contact you" (email-only requests
   are allowed).
+
+## Photo set (Dec 17, 2026)
+- **Banner** (`img/hero.jpg`, `img/intro.avif`, `img/intro-sm.avif`): the company's own Qualicum Beach job
+  (20240807_151258.jpg), recropped. Landing bytes stay inside the budget (mobile 112 KB, desktop 133 KB).
+- **Licensed stock, no "Our work" badge** (`realPhoto: false`, `imgPos: center`):
+  lawn renovation `img/work/lawn-renovation.webp` (Sam Davis, Unsplash); lawn drainage `img/work/lawn-drainage.webp`
+  (Samuel James, Unsplash); new sod `img/work/new-sod.webp` (Anna Shvets, Pexels); sprinklers
+  `img/work/sprinklers.webp` / `sprinklers-card.avif` (Daria, Pexels), used by the irrigation category, startup and
+  winterize. Credits are in the page footer. Licences come from the supplier's notes; check them before reuse elsewhere.
+- New lawn and sprinklers had been genuine job photos; they are stock now, so their badge is off. Swap in real job
+  photos (same file names, `realPhoto: true`) when they exist. `newlawn.webp` and `aeration-plug.jpg` stay in the repo
+  but no offering uses them.
