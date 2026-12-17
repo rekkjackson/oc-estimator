@@ -23,11 +23,11 @@ const quoteScript = /^(?:\.\.\/engine|quote|app)\.js\?v=\d+$/;
 function quotePage(response, preview) {
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   const nonce = btoa(String.fromCharCode(...bytes));
-  // Cloudflare can append its analytics script after this function runs.
-  // Restrict that exception to the beacon path. Turnstile inherits the page nonce.
+  // Only the quote scripts, Turnstile and the Pages production analytics tag
+  // may use this document's nonce. Keep preview page views out of analytics.
   const policy = [
     "default-src 'self'",
-    "script-src 'nonce-" + nonce + "' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
+    "script-src 'nonce-" + nonce + "'",
     "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https://*.copilotcrm.com", "font-src 'self'",
     "connect-src 'self' https://cloudflareinsights.com", "frame-src https://challenges.cloudflare.com",
@@ -39,15 +39,18 @@ function quotePage(response, preview) {
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   h.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-  // Preview traffic should not go to production analytics. Cloudflare's automatic
-  // Web Analytics injection respects no-transform on the HTML response.
-  h.set('Cache-Control', preview ? 'private, no-store, no-transform' : 'private, no-store');
+  h.set('Cache-Control', 'private, no-store');
   if (preview) h.set('X-Robots-Tag', 'noindex');
   for (const name of ['ETag', 'Last-Modified', 'Content-Length']) h.delete(name);
   if (!response.body) return response;
   return new HTMLRewriter().on('script[src]', {
     element(el) {
-      if (quoteScript.test(el.getAttribute('src'))) el.setAttribute('nonce', nonce);
+      const src = el.getAttribute('src');
+      if (quoteScript.test(src)) el.setAttribute('nonce', nonce);
+      if (el.hasAttribute('data-cf-beacon') && /^https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js(?:\/[a-z0-9]+)?$/i.test(src)) {
+        if (preview) el.remove();
+        else el.setAttribute('nonce', nonce);
+      }
     }
   }).transform(response);
 }

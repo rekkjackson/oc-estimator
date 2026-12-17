@@ -30,6 +30,7 @@ step "website quote = estimator (every offering, level, size, factor)" node ops/
 step "website totals = estimator job totals in V9P, no hidden charges" node ops/quote/parity.js "$T/master.json" quote/prices.json
 filer() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outfile="$T/filer.mjs" --log-level=warning && node ops/quote/test_filer.mjs "$T/filer.mjs" | tail -1; }
 step "quote filer" filer
+step "quote security headers and landing images" node ops/quote/test_headers.mjs
 step "planting logic (made-up stock list, no passcode needed)" node ops/test/planting.js
 step "price sanity sweep" node ops/test/prices.js "$T/master.json"
 node ops/test/prices.js "$T/master.json" --scenarios > "$T/scenarios.json"
