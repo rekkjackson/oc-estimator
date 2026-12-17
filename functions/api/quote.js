@@ -3,13 +3,13 @@
    and alerts the office. An unfinished quote where the visitor gave an email (kind "partial") is filed as
    leads/partial/<YYYY-MM>/<ref>.json (updated in place, at most a few times) for follow-up. Needs the secret GITHUB_TOKEN: fine-grained, Contents read/write on oc-leads ONLY (never a
    token that can reach payroll data). Optional QUOTE_REPO overrides the repo.
-   Guards: same-site Origin only, JSON only, 32 KB max, hidden honeypot field (flagged, not dropped), 4 s minimum fill time,
+   Guards: same-origin JSON only, 32,000 characters max, hidden honeypot field (flagged, not dropped), 4 s minimum fill time,
    8 quote requests, 6 unfinished-quote saves and 10 visit steps per 10 minutes per visitor (per Cloudflare location). No IP address is stored.
    Anonymous visit steps (kind "visit": how far a visitor got, which services, no name, email, address or postal code) go to
    leads/visits/<YYYY-MM>/<id>.json so the office can see where people drop off (ops/quote/funnel.js). Capped per visitor and per hour;
    a failed visit write never affects a quote.
    Site-visit windows (online.visits in the price list): GET ?slots=1 lists the windows on offer and how many spots are left;
-   a quote that asks for one claims it in leads/slots.json (one small file, updated atomically). A full window answers 409 so
+   a verified quote that asks for one claims it in leads/slots.json (one small file, updated atomically). A full window answers 409 so
    the page can offer another; if the claim cannot be recorded the quote is still filed, marked "not held".
    Records carry `resume`: a link back to the same choices (services, sizes, site answers; nothing personal) for follow-up emails.
    Strata, commercial and property-manager requests (kind "commercial", from quote/commercial.html: no prices, a site walk
@@ -30,7 +30,7 @@ const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i
 const num = (v, max = 1e6) => { const n = +v; return isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : null; };
 const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['priced', 'quickCheck', 'siteVisit', 'outside'].includes(l.kind) ? l.kind : 'unknown', name: clean(l.name, 80), tier: clean(l.tier, 20), q: l.q == null ? null : num(l.q), unit: clean(l.unit, 20), per: clean(l.per, 10) };
   if (o.kind === 'priced' || o.kind === 'quickCheck') { o.freq = ['1w', '2w'].includes(l.freq) ? l.freq : null; o.times = l.times === 2 ? 2 : 1; o.price = num(l.price, 100000); o.firstCutExtra = num(l.firstCutExtra, 100000); o.seasonVisits = num(l.seasonVisits, 60);
-    o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
+    o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).filter(p => p && typeof p === 'object').map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
   else if (l.times === 2) o.times = 2;   // a cleanup booked as a site visit: spring and fall
   // the typical range (or "most start around") the customer was shown; checked against the price list in verifyPrices
   if ((o.kind === 'siteVisit' || o.kind === 'quickCheck') && Array.isArray(l.range) && l.range.length === 2) { const a = num(l.range[0], 1e6), b = num(l.range[1], 1e6); if (a != null && b != null && b >= a) o.range = [a, b]; }
@@ -88,11 +88,25 @@ export async function onRequestPost({ request, env }) {
   if (!env.GITHUB_TOKEN) return json({ ok: false, error: 'not configured' }, 503);
   // browsers always send Origin on a POST; scripts without one, or from another site, are refused
   const origin = request.headers.get('origin');
-  let sameSite = false; try { sameSite = !!origin && new URL(origin).host === new URL(request.url).host; } catch { sameSite = false; }
-  if (!sameSite) return json({ ok: false, error: 'forbidden' }, 403);
-  if (!/^application\/json/i.test(request.headers.get('content-type') || '')) return json({ ok: false, error: 'bad request' }, 415);
+  const page = new URL(request.url);
+  if (origin !== page.origin) return json({ ok: false, error: 'forbidden' }, 403);
+  if ((request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() !== 'application/json') return json({ ok: false, error: 'bad request' }, 415);
   if (+(request.headers.get('content-length') || 0) > MAX * 4) return json({ ok: false, error: 'too large' }, 413);
-  const raw = await request.text();
+  // Bound memory even if the request does not include Content-Length.
+  const reader = request.body?.getReader();
+  if (!reader) return json({ ok: false, error: 'bad request' }, 400);
+  const decoder = new TextDecoder();
+  let raw = '', bytes = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX * 4 || (raw += decoder.decode(value, { stream: true })).length > MAX) {
+      await reader.cancel();
+      return json({ ok: false, error: 'too large' }, 413);
+    }
+  }
+  raw += decoder.decode();
   if (raw.length > MAX) return json({ ok: false, error: 'too large' }, 413);
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
@@ -135,8 +149,11 @@ export async function onRequestPost({ request, env }) {
     return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
   }
   // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
-  const botCheck = await verifyBot(env, request, q);
+  const botCheck = await verifyBot(env, request, q, page.hostname, q.kind === 'commercial' ? 'commercial' : 'quote');
   if (q.kind === 'commercial') return fileCommercial(env, request, q, { ref, hp, botCheck, track, repo, postal });
+  // Still file a legitimate customer's lead during an outage, but require a
+  // verified quote for automatic holds and outgoing texts.
+  const trusted = !hp && botCheck === 'passed';
   const c = q.contact || {}, PQ = (PRICES.online || {}).projectQs || {}, pick = (Q, v) => Q && Q.opts.includes(clean(v, 60)) ? clean(v, 60) : '';
   const rec = {
     kind: 'quote', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck,
@@ -157,37 +174,49 @@ export async function onRequestPost({ request, env }) {
     country: (request.cf && request.cf.country) || '',
   };
   if (!rec.contact.name || !(rec.contact.phone || rec.contact.email)) return json({ ok: false, error: 'missing contact' }, 400);
+  if (!trusted) rec.subject = '[REVIEW] ' + rec.subject;
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
   try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
   rec.resume = resumeLink(q, rec);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer
+  const file = `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`;
   const want = q.visit && typeof q.visit === 'object' ? { date: clean(q.visit.date, 10), part: clean(q.visit.part, 4) } : null;
   if (want && rec.lines.some(l => l.kind === 'siteVisit')) {
     if (OCQ.visitWindows(PRICES).some(w => w.date === want.date && w.part === want.part)) {
-      const got = await claimSlot(env, repo, want.date, want.part, rec.ref);
+      // On retry, respect the original result even if a new token now passes.
+      // A lead already filed for review must not acquire an unrecorded hold.
+      const previous = await findVisit(env, repo, file, rec, want).catch(() => 'unknown');
+      if (typeof previous === 'boolean') return json({ ok: true, ref, text: 'skipped', visitHeld: previous });
+      const got = trusted && previous !== 'unknown'
+        ? await claimSlot(env, repo, want.date, want.part, rec.ref).catch(() => 'error') : 'review';
       if (got === 'full') return json({ ok: false, error: 'window full', slots: await slotList(env, repo).catch(() => null) }, 409);
       rec.visit = { date: want.date, part: want.part, label: OCQ.visitLabel(PRICES, want.date, want.part), held: got === 'ok' };
       rec.subject = (rec.subject + ' — visit ' + rec.visit.label + (rec.visit.held ? '' : ' (NOT HELD, confirm)')).slice(0, 260);
     } else return json({ ok: false, error: 'window closed', slots: await slotList(env, repo).catch(() => null) }, 409);
   }
-  const ok = await put(env, repo, `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Instant quote ${rec.ref} — ${rec.contact.name}`, rec, false);
+  const ok = await put(env, repo, file, `Instant quote ${rec.ref}`, rec, false);
   if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
   // a repeat send of a quote already filed never texts the customer a second time
-  const text = ok === true ? await textBack(env, request, rec, hp) : 'skipped';
-  return json({ ok: true, ref: rec.ref, text });
+  // A retry may have a fresh verification result. Only confirm a hold on the
+  // exact window saved by the original request. Never send a second text.
+  const text = ok === true && trusted && rec.visit?.held !== false ? await textBack(env, request, rec) : 'skipped';
+  const visitHeld = ok === 'dup' && rec.visit
+    ? (await findVisit(env, repo, file, rec, want).catch(() => false)) === true : rec.visit?.held;
+  return json({ ok: true, ref: rec.ref, text, visitHeld });
 }
 
-// Cloudflare Turnstile result for this send: 'off' (no secret), 'no token', 'passed' or 'failed <codes>'
-async function verifyBot(env, request, q) {
+// Cloudflare Turnstile result for this send: 'off' (no secret), 'no token', 'passed' or 'failed verification'. The token
+// must be for this host and for the page's own action ('quote' on the instant quote, 'commercial' on the strata page).
+async function verifyBot(env, request, q, host, action) {
   if (!env.TURNSTILE_SECRET) return 'off';
-  if (!q.ts) return 'no token';
+  if (typeof q.ts !== 'string' || !q.ts || q.ts.length > 2048) return 'no token';
   const fd = new FormData(); fd.append('secret', env.TURNSTILE_SECRET); fd.append('response', String(q.ts)); const ipx = request.headers.get('cf-connecting-ip'); if (ipx) fd.append('remoteip', ipx);
   const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
-  const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd, signal: ctl.signal }).then(r => r.json()).catch(() => ({ success: false, 'error-codes': ['verify unreachable'] }));
+  const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: fd, signal: ctl.signal }).then(r => r.ok ? r.json() : null).catch(() => null);
   clearTimeout(tm);
-  return v.success ? 'passed' : 'failed ' + ((v['error-codes'] || []).join(',') || '');
+  return v?.success === true && v.hostname === host && v.action === action ? 'passed' : 'failed verification';
 }
 
 // ---- strata, commercial and property-manager requests (quote/commercial.html): no prices, a site walk and a written
@@ -271,9 +300,9 @@ export function textBackMessage(rec, P = PRICES) {
 }
 export const mobileE164 = v => { const d = String(v || '').replace(/\D/g, ''); const n = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
   return /^[2-9]\d{2}[2-9]\d{6}$/.test(n) ? '+1' + n : ''; };
-async function textBack(env, request, rec, hp) {
+async function textBack(env, request, rec) {
   if (!env.QUO_API_KEY) return 'off';
-  if (hp || /^(failed|no token)/.test(rec.botCheck)) return 'skipped';
+  if (rec.botCheck !== 'passed') return 'skipped';
   const to = mobileE164(rec.contact.phone); if (!to) return 'skipped';
   if (typeof caches !== 'undefined' && await limited(request, 'text-all', 30, true)) return 'skipped';
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
@@ -355,13 +384,29 @@ export function verifyPrices(q, rec, P = PRICES) {
 // write one file to the leads repo; upsert replaces an existing file (needs its sha)
 // ---- site-visit windows: leads/slots.json = { "<date>|<window>": ["<quote ref>", …] }
 const GH = env => ({ Authorization: 'Bearer ' + String(env.GITHUB_TOKEN).trim(), Accept: 'application/vnd.github+json', 'User-Agent': 'oc-instant-quote', 'X-GitHub-Api-Version': '2022-11-28' });
+function readJsonFile(content) {
+  const buffer = Uint8Array.from(atob(content), c => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(buffer));
+}
+// null for a new reference, otherwise only return whether this customer's
+// original quote holds precisely the requested window. No contact data leaves the worker.
+async function findVisit(env, repo, file, rec, want) {
+  const res = await fetch(`https://api.github.com/repos/${repo}/contents/${file}`, { headers: GH(env) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('quote read failed');
+  const saved = readJsonFile((await res.json()).content);
+  return !!(saved.ref === rec.ref && saved.contact?.phone === rec.contact.phone && saved.contact?.email === rec.contact.email &&
+    saved.visit?.held === true && saved.visit.date === want.date && saved.visit.part === want.part);
+}
 async function readSlots(env, repo) {
   const r = await fetch(`https://api.github.com/repos/${repo}/contents/leads/slots.json`, { headers: GH(env) });
   if (r.status === 404) return { map: {}, sha: null };
   if (!r.ok) throw new Error('slots read ' + r.status);
   const j = await r.json();
-  let map = {}; try { map = JSON.parse(decodeURIComponent(escape(atob(String(j.content || '').replace(/\s/g, ''))))) || {}; } catch (x) { map = {}; }
-  return { map: map && typeof map === 'object' && !Array.isArray(map) ? map : {}, sha: j.sha || null };
+  // Never overwrite availability with an empty calendar after a damaged read.
+  const map = readJsonFile(j.content);
+  if (!j.sha || !map || typeof map !== 'object' || Array.isArray(map) || !Object.values(map).every(Array.isArray)) throw new Error('invalid calendar');
+  return { map, sha: j.sha };
 }
 const slotCount = (map, key) => Array.isArray(map[key]) ? map[key].length : 0;
 // "ok" = this quote holds a spot (also when it already did), "full" = no spot left, "error" = could not be recorded
@@ -371,6 +416,7 @@ export async function claimSlot(env, repo, date, part, ref, P = PRICES) {
     let cur; try { cur = await readSlots(env, repo); } catch (x) { return 'error'; }
     const list = Array.isArray(cur.map[key]) ? cur.map[key] : [];
     if (list.includes(ref)) return 'ok';
+    if (Object.values(cur.map).some(refs => refs.includes(ref))) return 'error';
     if (list.length >= cap) return 'full';
     const today = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10), next = {};
     Object.keys(cur.map).filter(k => k.slice(0, 10) >= today).sort().forEach(k => { next[k] = cur.map[k]; });   // drop past days
@@ -390,7 +436,10 @@ async function put(env, repo, path, message, rec, upsert) {
   if (upsert) { const g = await fetch(url, { headers }); if (g.ok) { const j = await g.json().catch(() => ({})); if (j.sha) body.sha = j.sha; } }
   const r = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
   // a repeat send of the same quote (already filed under this reference) counts as filed
-  if (!upsert && r.status === 422) { const g = await fetch(url, { headers }); if (g.ok) return 'dup'; }
+  if (!upsert && (r.status === 422 || r.status === 409)) {
+    const g = await fetch(url, { headers });
+    if (g.ok) return 'dup';
+  }
   return r.ok ? true : r.status;
 }
 // windows on offer with spots left (no personal data)
@@ -405,7 +454,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-17a', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-17b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

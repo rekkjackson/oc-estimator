@@ -4,6 +4,7 @@
    intake takes it from there). Same bot check (Turnstile, site key read from prices.json) and the same fallback as the
    instant quote: if the filer cannot be reached, the request opens in the visitor's own email app.
    OPTS must match COMMERCIAL in functions/api/quote.js (ops/quote/test_filer.mjs checks it). */
+const pageNonce = document.currentScript?.nonce;   // the quote host's security policy only runs scripts carrying it
 'use strict';
 (() => {
 const OPTS = {
@@ -43,13 +44,13 @@ let tsKey = '', tsWidget = null, tsTok = '', tsWait = null, tsErr = '', tsNeedsT
 function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
 function tsInit(key) {
   if (!key || !API || tsWidget != null) return; tsKey = key;
-  window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
+  window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, action: 'commercial', execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
     callback: t => { tsTok = t; tsErr = ''; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(t); } },
     'expired-callback': () => { tsTok = ''; },
     'before-interactive-callback': () => { tsNeedsTap = true; if (tsWait) tsShow(true); }, 'after-interactive-callback': () => { tsNeedsTap = false; tsShow(false); },
     'error-callback': () => { tsErr = 'bot check error'; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(''); } return true; } }); }
     catch (x) { tsWidget = null; tsErr = 'bot check did not start'; } };
-  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true;
+  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true; if (pageNonce) sc.nonce = pageNonce;
   sc.onerror = () => { tsErr = 'bot check did not load'; }; document.head.appendChild(sc);
 }
 function tsToken() {

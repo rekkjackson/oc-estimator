@@ -17,11 +17,64 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 `;
 const QUOTE_ONLY = [/^\/quote\//, /^\/api\//, /^\/engine\.js$/, /^\/icons\//, /^\/fonts\//, /^\/cdn-cgi\//, /^\/(favicon\.ico|robots\.txt)$/];
+// Keep other apps on the shared origin unchanged. Only the first-party
+// script tags shipped with the quote can receive this response's nonce.
+const quoteScript = /^(?:\.\.\/engine|quote|app|commercial)\.js\?v=\d+$/;
+function quotePage(response, preview) {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  const nonce = btoa(String.fromCharCode(...bytes));
+  // Only the quote scripts, Turnstile and the Pages production analytics tag
+  // may use this document's nonce. Keep preview page views out of analytics.
+  const policy = [
+    "default-src 'self'",
+    "script-src 'nonce-" + nonce + "'",
+    "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https://*.copilotcrm.com", "font-src 'self'",
+    "connect-src 'self' https://cloudflareinsights.com", "frame-src https://challenges.cloudflare.com",
+    "frame-ancestors 'self' https://outsideconcepts.ca https://*.outsideconcepts.ca",
+    "base-uri 'none'", "form-action 'self'", "object-src 'none'"
+  ].join('; ');
+  const h = response.headers;
+  h.set('Content-Security-Policy', policy);
+  h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  h.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  h.set('Cache-Control', 'private, no-store');
+  if (preview) h.set('X-Robots-Tag', 'noindex');
+  for (const name of ['ETag', 'Last-Modified', 'Content-Length']) h.delete(name);
+  if (!response.body) return response;
+  return new HTMLRewriter().on('script[src]', {
+    element(el) {
+      const src = el.getAttribute('src');
+      if (quoteScript.test(src)) el.setAttribute('nonce', nonce);
+      if (el.hasAttribute('data-cf-beacon') && /^https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js(?:\/[a-z0-9]+)?$/i.test(src)) {
+        if (preview) el.remove();
+        else el.setAttribute('nonce', nonce);
+      }
+    }
+  }).transform(response);
+}
+
 export async function onRequest({ request, next }) {
   const u = new URL(request.url);
   // the quote's own addresses: quote.<company domain> once it exists, and the Cloudflare address in use today
   const h = u.hostname;
   if (!(h.startsWith('quote.') || h === 'oc-quote.pages.dev' || h.endsWith('.oc-quote.pages.dev'))) return next();
+  const res = await serve(request, u, next);
+  const out = new Response(res.body, res);
+  out.headers.set('X-Content-Type-Options', 'nosniff');
+  // HTTPS-only quote hosts. Never change HSTS for sibling apps or subdomains.
+  if (u.protocol === 'https:') out.headers.set('Strict-Transport-Security', 'max-age=31536000');
+  if (u.pathname.startsWith('/quote/') && out.status === 200 &&
+      /^text\/html\b/i.test(out.headers.get('Content-Type') || '')) return quotePage(out, h.endsWith('.oc-quote.pages.dev'));
+  return out;
+}
+
+async function serve(request, u, next) {
+  // Return a real robots file on quote hosts instead of the estimator's HTML fallback.
+  if (u.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /api/\n', {
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }
+  });
   if (u.pathname === '/sw.js') return new Response(REMOVE_WORKER, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' } });
   if (u.pathname === '/' || u.pathname === '/index.html' || u.pathname === '/quote') return Response.redirect(u.origin + '/quote/' + u.search, 302);
   if (!QUOTE_ONLY.some(re => re.test(u.pathname))) {

@@ -36,7 +36,7 @@ def open_quote(p, query='', W=390, H=800, keep_pc=None, text=None):
         if req.method == 'POST':
             body = json.loads(req.post_data or '{}')
             sent.append(body)
-            return route.fulfill(status=200, content_type='application/json', body=json.dumps(dict({'ok': True, 'ref': body.get('ref', '')}, **({'text': text} if text and body.get('kind') == 'quote' else {}))))
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps(dict({'ok': True, 'ref': body.get('ref', ''), 'visitHeld': bool(body.get('visit'))}, **({'text': text} if text and body.get('kind') == 'quote' else {}))))
         return route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': False}))
     c.route('**/api/quote*', api)
     if keep_pc:
@@ -548,7 +548,7 @@ with sync_playwright() as p:
     # the hero promise and the postal-code privacy line
     b, pg, errs, sent = open_quote(p, '?s=fert')
     check('hero: see prices as you go (no one-minute promise)', 'about a minute' not in pg.content().lower())
-    check('postal code: says what is sent and when', 'only sent when you press Send' in pg.inner_text('#app'), pg.inner_text('#app')[:300])
+    check('postal code: says what is sent and when', 'only when you submit the request' in pg.inner_text('#app'), pg.inner_text('#app')[:300])
     b.close()
 
     # a level they lean toward moves the figure: Foundation = low end, Signature = high end, Premier = from the high end
