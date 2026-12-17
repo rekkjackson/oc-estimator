@@ -354,5 +354,14 @@ Set in the estimating master, so the field estimator and the website charge the 
 - **Drainage assessment is a plain site visit.** Offerings with `projectQs: false` (drainage) don't ask budget or
   planning stage and don't mention the design fee, though their group is a project group. Patios, walls, new lawns,
   garden beds and renovations still ask (`isProject` in app.js).
-- Still to do with Derek's photos, not code: a distinct photo for each irrigation service (four share two today) and
-  a commercial property photo for the strata banner.
+- Irrigation and strata photos: see the next section.
+
+## Irrigation and strata photos (Dec 17, 2026)
+- Each irrigation service has its own photo (800 x 600 WebP for details, 480 x 360 `-card.avif` for the service card via
+  `CARD_AVIF` in `tile()`): care plan `irrigation-yearly` (company job, `realPhoto: true`); spring startup
+  `irrigation-startup` (Q. Hưng Phạm), summer tune-up `irrigation-tuneup` (Sóc Năng Động) and fall winterization
+  `irrigation-winterize` (Lesya Kikh), all Pexels stock without the badge. The category tile keeps `sprinklers.webp`.
+  `valves.webp` (a company photo) is no longer used by any service.
+- Strata page banner: `img/commercial.avif` / `commercial-sm.avif` / `commercial.jpg`, a licensed courtyard by SHOX ART
+  (Pexels), credited in that page's footer. On phones the overlay is darker so the white text stays readable.
+  `test_headers.mjs` caps the strata banner (mobile 60 KB, desktop 80 KB with the logo) and the four irrigation cards (80 KB).

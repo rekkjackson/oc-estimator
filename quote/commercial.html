@@ -8,7 +8,9 @@
 <meta name="description" content="Grounds maintenance contracts, seasonal cleanups, pruning and irrigation for stratas, commercial properties and property managers from Nanaimo to Qualicum Beach. Request a free site walk and written proposal.">
 <link rel="icon" href="../icons/icon-192.png">
 <link rel="stylesheet" href="app.css?v=36">
-<link rel="stylesheet" href="commercial.css?v=3">
+<link rel="stylesheet" href="commercial.css?v=4">
+<link rel="preload" as="image" href="img/commercial-sm.avif" type="image/avif" media="(max-width:560px)" fetchpriority="high">
+<link rel="preload" as="image" href="img/commercial.avif" type="image/avif" media="(min-width:561px)" fetchpriority="high">
 <link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-semi-condensed-latin-700-normal.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-latin-400-normal.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-latin-600-normal.woff2" crossorigin>
@@ -21,6 +23,11 @@
 <main id="main">
   <nav class="aud" aria-label="Who the quote is for"><a href="./">Homes</a><a href="commercial" aria-current="page">Strata &amp; commercial</a></nav>
   <section class="hero">
+    <picture aria-hidden="true">
+      <source media="(max-width:560px)" type="image/avif" srcset="img/commercial-sm.avif">
+      <source type="image/avif" srcset="img/commercial.avif">
+      <img src="img/commercial.jpg" width="1400" height="525" fetchpriority="high" alt="">
+    </picture>
     <p class="eyebrow">Stratas · commercial · property managers</p>
     <h1>Grounds care you can report to council.</h1>
     <p>Tell us about your property. We’ll walk the site with you and send a written proposal you can take to your council, board or owner.</p>
@@ -93,6 +100,7 @@
   <details class="priv"><summary>How we use your information</summary>
     <p>We use what you enter here only to answer this request, arrange a site walk and prepare a proposal. Your details are stored with the service providers we use to run our business and are never sold or shared for anyone else's marketing. To see, correct or delete your information, email <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a>.</p>
   </details>
+  <p class="credit">Banner photo: licensed example by SHOX ART (Pexels).</p>
 </footer>
 <script src="commercial.js?v=6"></script>
 </body>

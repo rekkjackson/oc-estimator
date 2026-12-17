@@ -84,4 +84,10 @@ const cards = ['season', 'lawn', 'gardens', 'cleanup', 'sprinklers', 'project'];
 const shared = cards.reduce((n, name) => n + size('work/' + name + '-card.avif'), size('brand.webp'));
 const mobile = shared + size('intro-sm.avif'), desktop = shared + size('intro.avif');
 assert(mobile <= 140000 && desktop <= 165000, 'Check the landing image sizes');
-console.log('Quote headers and script coverage passed. Landing images in bytes', { mobile, desktop });
+// strata page banner: logo plus the photo for each screen size
+const strata = { mobile: size('brand.webp') + size('commercial-sm.avif'), desktop: size('brand.webp') + size('commercial.avif') };
+assert(strata.mobile <= 60000 && strata.desktop <= 80000, 'Check the strata banner sizes');
+// the four irrigation service cards: small AVIFs beside the 800 x 600 WebPs
+const irr = ['yearly', 'startup', 'tuneup', 'winterize'].reduce((n, k) => n + size('work/irrigation-' + k + '-card.avif'), 0);
+assert(irr <= 80000, 'Check the irrigation card sizes');
+console.log('Quote headers and script coverage passed. Landing images in bytes', { mobile, desktop, strata, irrigationCards: irr });

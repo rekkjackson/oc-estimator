@@ -18,3 +18,6 @@
 .cform details.more summary{list-style:none}.cform details.more summary::-webkit-details-marker{display:none}
 .cform details.more summary::before{content:"+";display:inline-grid;place-items:center;width:24px;height:24px;border:1.5px solid var(--fir2);border-radius:50%;font-size:18px;line-height:1}
 .cform details.more[open] summary::before{content:"−"}
+/* banner photo: on a phone the text covers most of the picture, so the whole overlay is darker */
+@media(max-width:560px){.hero picture::after{background:linear-gradient(180deg,rgba(15,40,14,.86) 0%,rgba(15,40,14,.74) 100%)}}
+.foot .credit{margin-top:8px;font-size:12.5px;color:var(--mut)}

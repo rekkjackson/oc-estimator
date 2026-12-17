@@ -295,10 +295,12 @@ function render() {
   const fsel = focusSel(); renderInner(); keep();
   if (fsel) { const el = document.querySelector(fsel); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); if (el.id === 'pc') el.setSelectionRange(el.value.length, el.value.length); } }
 }
+// service photos that have a small 480 x 360 AVIF beside the 800 x 600 WebP (the WebP stays for details and older browsers)
+const CARD_AVIF = /^img\/work\/irrigation-(yearly|startup|tuneup|winterize)\.webp$/;
 function tile(o) {
   const inc = !S.sel.some(s => s.id === o.id) && OCQ.covered(P, [...S.sel, { id: o.id }])[o.id];
   return `<button class="tile${isBook(o) ? ' bk' : ''}${inc ? ' inc' : ''}" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}"${inc ? ' disabled' : ''}>
-      <span class="ph">${o.img ? `<img src="${esc(sized(o.img, 480))}" alt="" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">` : ''}${o.realPhoto ? '<span class="ourwork">Our work</span>' : ''}<span class="ck" aria-hidden="true">✓</span></span>
+      <span class="ph">${o.img ? `${CARD_AVIF.test(o.img) ? `<picture><source type="image/avif" srcset="${esc(o.img.replace('.webp', '-card.avif'))}">` : ''}<img src="${esc(sized(o.img, 480))}" alt="" width="800" height="600" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">${CARD_AVIF.test(o.img) ? '</picture>' : ''}` : ''}${o.realPhoto ? '<span class="ourwork">Our work</span>' : ''}<span class="ck" aria-hidden="true">✓</span></span>
       <span class="nm">${esc(o.name)}</span><span class="fr">${inc ? '✓ Included in your plan' : fromPrice(o)}</span></button>`;
 }
 // progress and the step's own Back link (the browser's Back does the same)
