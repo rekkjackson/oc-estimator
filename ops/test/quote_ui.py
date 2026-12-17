@@ -36,7 +36,7 @@ def open_quote(p, query='', W=390, H=800, keep_pc=None, text=None):
         if req.method == 'POST':
             body = json.loads(req.post_data or '{}')
             sent.append(body)
-            return route.fulfill(status=200, content_type='application/json', body=json.dumps(dict({'ok': True, 'ref': body.get('ref', '')}, **({'text': text} if text and body.get('kind') == 'quote' else {}))))
+            return route.fulfill(status=200, content_type='application/json', body=json.dumps(dict({'ok': True, 'ref': body.get('ref', ''), 'visitHeld': bool(body.get('visit'))}, **({'text': text} if text and body.get('kind') == 'quote' else {}))))
         return route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': False}))
     c.route('**/api/quote*', api)
     if keep_pc:

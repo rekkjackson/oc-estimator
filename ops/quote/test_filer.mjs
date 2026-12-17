@@ -21,6 +21,12 @@ const texts = []; let textStatus = 202;   // fake Quo messages API
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), key = u.split('/contents/')[1];
   const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  if (u === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+    const token = opt.body.get('response');
+    if (token === 'unavailable') throw new Error('verification unavailable');
+    return res(200, { success: ['valid-test', 'wrong-host', 'wrong-action'].includes(token),
+      hostname: token === 'wrong-host' ? 'other.example' : 'quote.example', action: token === 'wrong-action' ? 'other' : 'quote' });
+  }
   if (u.startsWith('https://api.openphone.com/')) { texts.push({ auth: opt.headers.Authorization, body: JSON.parse(opt.body) }); return res(textStatus, {}); }
   if (!key) return res(404, {});
   if (slotsDown && key === 'leads/slots.json') return res(500, {});
@@ -33,7 +39,7 @@ globalThis.fetch = async (url, opt = {}) => {
   if (raceOnce && key === 'leads/slots.json') { raceOnce = false; const cur = JSON.parse(Buffer.from(b.content, 'base64').toString('utf8')); const k = Object.keys(cur).pop(); const old = store.get(key) || {}; store.set(key, Object.assign({}, old, { [k]: (old[k] || []).concat('OCQ-261205-OTHR') })); return res(409, { message: 'someone else wrote first' }); }
   puts++; store.set(key, JSON.parse(Buffer.from(b.content, 'base64').toString('utf8'))); return res(201, {});
 };
-const env = { GITHUB_TOKEN: 'test' };
+const env = { GITHUB_TOKEN: 'test', TURNSTILE_SECRET: 'mock' };
 const post = (body, headers = {}) => filer.onRequestPost({ env, request: new Request('https://quote.example/api/quote', { method: 'POST', headers: Object.assign({ origin: 'https://quote.example', 'content-type': 'application/json' }, headers), body: typeof body === 'string' ? body : JSON.stringify(body) }) });
 const filed = ref => [...store.entries()].find(([k]) => k.endsWith(ref + '.json'))[1];
 
@@ -47,11 +53,17 @@ function pageLine(id, tier, q, f, opt = {}) {
   return z;
 }
 let n = 0;
-const payload = (lines, over = {}) => Object.assign({ kind: 'quote', ref: 'OCQ-261205-T' + String(++n).padStart(3, '0'), subject: 'Instant quote', text: 'INSTANT QUOTE', contact: { nm: 'Test Person', ph: '250 555 0100', em: 't@example.com', ad: '1 Test Rd', pc: 'V9P 2M9' }, area: 'Parksville', local: true, marketing: false, lines, f: F0, book: [], outside: [], check: [], freeVisit: true, track: {}, page: '/quote/', priceList: P.built, elapsedMs: 60000, ts: '', botcheck: '' }, over);
+const payload = (lines, over = {}) => Object.assign({ kind: 'quote', ref: 'OCQ-261205-T' + String(++n).padStart(3, '0'), subject: 'Instant quote', text: 'INSTANT QUOTE', contact: { nm: 'Test Person', ph: '250 555 0100', em: 't@example.com', ad: '1 Test Rd', pc: 'V9P 2M9' }, area: 'Parksville', local: true, marketing: false, lines, f: F0, book: [], outside: [], check: [], freeVisit: true, track: {}, page: '/quote/', priceList: P.built, elapsedMs: 60000, ts: 'valid-test', botcheck: '' }, over);
 
 let fails = 0;
 const ok = (name, cond, extra) => { if (cond) console.log('ok   ' + name); else { fails++; console.error('FAIL ' + name, extra === undefined ? '' : JSON.stringify(extra)); } };
 const send = async p => { const r = await post(p); return { status: r.status, body: await r.json(), rec: r.ok ? filed(p.ref) : null }; };
+
+for (const [headers, status] of [[{ origin: 'http://quote.example' }, 403], [{ origin: '' }, 403], [{ 'content-type': 'text/plain' }, 415]]) {
+  ok('enforce request origin and JSON type ' + JSON.stringify(headers), (await post(payload([]), headers)).status === status && puts === 0);
+}
+ok('reject an oversized body without a length header', (await post(' '.repeat(500000))).status === 413 && puts === 0);
+ok('reject a non-object body', (await post('null')).status === 400 && puts === 0);
 
 // 1 honest weekly mowing, first cut: matches the page, totals include GST
 { const p = payload([pageLine('mow', 'X', 2500, F0, { first: true, freq: '1w' })]); const r = await send(p);
@@ -162,9 +174,31 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   const first = await get(), w = first.slots[0], cap = P.online.visits.perWindow;
   ok('windows on offer are listed with spots left', first.ok && first.slots.length >= 4 && first.slots.every(s => s.left === cap && /^\d{4}-\d{2}-\d{2}$/.test(s.date)) && [3, 6].includes(new Date(w.date + 'T12:00:00Z').getUTCDay()), first.slots && first.slots.slice(0, 3));
   const patio = () => ({ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: 'Signature', q: 300, unit: 'sq ft', per: 'once', t: 'S' });
+  env.QUO_API_KEY = 'mock';
+  for (const ts of ['', 'invalid', 'unavailable', 'wrong-host', 'wrong-action', 'hidden-field', 'no-secret']) {
+    if (ts === 'no-secret') delete env.TURNSTILE_SECRET;
+    const p = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part },
+      ts: ['hidden-field', 'no-secret'].includes(ts) ? 'valid-test' : ts, botcheck: ts === 'hidden-field' ? 'filled' : '' });
+    const r = await send(p);
+    env.TURNSTILE_SECRET = 'mock';
+    ok('unverified request saved for review without holding a slot or texting (' + (ts || 'missing') + ')',
+      r.status === 200 && r.rec.subject.startsWith('[REVIEW]') && r.rec.visit.held === false && r.body.visitHeld === false &&
+      r.body.text === 'skipped' && !texts.length && (await get()).slots[0].left === cap, r.body);
+  }
+  const pending = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part }, ts: '' });
+  await send(pending);
+  pending.ts = 'valid-test';
+  const retry = await send(pending);
+  ok('retry of a review request cannot create an unrecorded hold', retry.body.visitHeld === false &&
+    retry.body.text === 'skipped' && !texts.length && (await get()).slots[0].left === cap);
+  delete env.QUO_API_KEY;
   const a = payload([patio()], { book: ['patio'], visit: { date: w.date, part: w.part } }); const ra = await send(a);
-  ok('a quote can hold a window; the record names it', ra.status === 200 && ra.rec.visit.held === true && ra.rec.visit.date === w.date && /\((10 am–12 pm|1–3 pm|4–6 pm)\)$/.test(ra.rec.visit.label) && / — visit /.test(ra.rec.subject), ra.rec && ra.rec.visit);
-  const again = await send(a); ok('sending the same quote again does not take a second spot', again.status === 200 && (await get()).slots[0].left === cap - 1);
+  ok('a quote can hold a window; the record names it', ra.status === 200 && ra.body.visitHeld === true && ra.rec.visit.held === true && ra.rec.visit.date === w.date && /\((10 am–12 pm|1–3 pm|4–6 pm)\)$/.test(ra.rec.visit.label) && / — visit /.test(ra.rec.subject), ra.rec && ra.rec.visit);
+  const again = await send({ ...a, ts: '' });
+  ok('retry after verification token expired reports the original hold without a second spot',
+    again.status === 200 && again.body.visitHeld === true && again.body.text === 'skipped' && (await get()).slots[0].left === cap - 1);
+  const other = await send({ ...a, visit: { date: first.slots[2].date, part: first.slots[2].part } });
+  ok('a different time cannot be reserved with the same reference', other.body.visitHeld === false && (await get()).slots[2].left === cap);
   // the last spot of a window (with one visit per window, the next window) taken by someone else at the same moment
   const ri = cap === 1 ? 1 : 0, wr = first.slots[ri];
   raceOnce = true; const b2 = payload([patio()], { book: ['patio'], visit: { date: wr.date, part: wr.part } }); const rb = await send(b2);
@@ -175,6 +209,11 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   ok('a window that is not on offer is refused', rd.status === 409 && (await rd.json()).error === 'window closed');
   const e5 = payload([pageLine('mow', 'X', 5000, F0, { first: false })], { visit: { date: first.slots[2].date, part: first.slots[2].part } }); const re = await send(e5);
   ok('a quote with nothing to see on site ignores a window', re.status === 200 && !re.rec.visit && (await get()).slots[2].left === cap);
+  const calendar = store.get('leads/slots.json');
+  store.set('leads/slots.json', 'unreadable');
+  const invalid = await send(payload([patio()], { book: ['patio'], visit: { date: first.slots[2].date, part: first.slots[2].part } }));
+  ok('an invalid calendar is never overwritten or treated as empty', invalid.body.visitHeld === false && store.get('leads/slots.json') === 'unreadable');
+  store.set('leads/slots.json', calendar);
   slotsDown = true; const f6 = payload([patio()], { book: ['patio'], visit: { date: first.slots[2].date, part: first.slots[2].part } }); const rf = await send(f6); slotsDown = false;
   ok('if the window cannot be recorded the lead is still filed, marked not held', rf.status === 200 && rf.rec.visit.held === false && /NOT HELD/.test(rf.rec.subject), rf.rec && rf.rec.visit);
   ok('slot file holds references only', Object.values(store.get('leads/slots.json')).flat().every(x => /^OCQ-/.test(x)), store.get('leads/slots.json')); }

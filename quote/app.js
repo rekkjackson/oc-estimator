@@ -530,7 +530,7 @@ function nextSteps(T) {
   const st = [{ t: 'Request sent', d: 'Reference ' + S.ref, done: true }];
   st.push(S.sent.texted ? { t: 'We texted you', d: 'From ' + PHONE + '. Save the number: that’s us.', done: true } : { t: onlyOut ? 'We reply' : 'We get in touch', d: onlyOut ? 'Honestly: whether we can help, or who we’d recommend.' : 'Within one business day, by text or email.' });
   if (T.check.length) st.push({ t: 'Send 3–4 photos', d: S.sent.texted ? 'Just reply to our text.' : 'Text them to ' + PHONE + '.' }, { t: 'Your price', d: 'Within one business day of your photos.' });
-  if (visitIn) st.push({ t: 'Your site visit', d: S.sent.visit ? S.sent.visit + '. We confirm the arrival time.' : 'At a time that suits you.' }, { t: 'Your written price', d: 'Sent after the visit.' });
+  if (visitIn) st.push({ t: 'Your site visit', d: S.sent.pendingVisit ? 'We’ll check availability and confirm a time with you.' : S.sent.visit ? S.sent.visit + '. We confirm the arrival time.' : 'At a time that suits you.' }, { t: 'Your written price', d: 'Sent after the visit.' });
   if (!onlyOut) st.push(instant && !T.check.length && !visitIn ? { t: plan ? 'Your first visit' : 'Work day', d: plan ? 'Season visits run ' + SEASON().label + '.' : 'On a date we agree with you.' } : { t: 'Work begins', d: 'Once you’re happy with the price.' });
   const now = st.findIndex(x => !x.done);
   return `<div class="card nx"><h2>What happens next</h2><ol class="steps">${st.map((x, i) => `<li class="${x.done ? 'done' : i === now ? 'now' : ''}"><span class="n" aria-hidden="true">${x.done ? '✓' : i + 1}</span><span><b>${esc(x.t)}</b><small>${esc(x.d)}</small>${x.done ? '<span class="sr-only"> (done)</span>' : ''}</span></li>`).join('')}</ol></div>`;
@@ -949,10 +949,10 @@ let tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
 // If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
 function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
 function tsInit() {
-  dbg('bot check: ' + (ON().turnstileSiteKey ? 'starting' : 'off'));
   const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
+  dbg('bot check: starting');
   window.__tsLoading = true;
-  window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
+  window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, action: 'quote', execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
     callback: t => { dbg('bot check token ready'); tsTok = t; tsErr = ''; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(t); } },
     'expired-callback': () => { tsTok = ''; },
     // a tap is only asked for when they press Send, never while they're still choosing
@@ -989,8 +989,11 @@ async function submit(e) {
     err.textContent = ON().turnstileSiteKey && !tsTok ? 'Checking you’re a real person…' : 'Sending…';
     const ts = await tsToken(); err.textContent = 'Sending…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
     // same reference on every attempt, so a request that did arrive is never filed twice
-    const body = JSON.stringify({ kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' });
+    const payload = { kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' };
     for (let attempt = 1; attempt <= 2; attempt++) {
+      // Verification tokens are single-use, including after a failed storage attempt.
+      if (attempt > 1) payload.ts = await tsToken();
+      const body = JSON.stringify(payload);
       const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 12000);
       let again = false;
       try {
@@ -998,7 +1001,7 @@ async function submit(e) {
         clearTimeout(tmo);
         const j = await r.json().catch(() => ({}));
         dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
-        if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c, visit: visitLabel, vw: wantsVisit, texted: j.text === 'sent' }; render(); scrollTo(0, 0); step(); return; }
+        if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent' }; render(); scrollTo(0, 0); step(); return; }
         if (r.status === 409) {   // the window filled (or closed) while they were typing: nothing was sent, offer the others
           sending = false; S.visit = null; S.slots = Array.isArray(j.slots) ? j.slots : null; S.c.nm = c.nm; S.c.ph = c.ph; S.c.em = c.em; S.c.ad = c.ad; S.c.nt = c.nt;
           go('book'); const vb = $('#visit'); if (vb) { vb.insertAdjacentHTML('afterbegin', '<div class="err" role="alert">That site visit time was just taken. Please pick another time, or choose no preference, then send again.</div>'); vb.scrollIntoView({ block: 'center' }); }
@@ -1043,7 +1046,7 @@ function renderSent(T, L) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
   let h = S.sent.how === 'form'
-    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. We’ll confirm your exact arrival time by text or email.` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
+    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
   if (S.sent.how === 'form' && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
