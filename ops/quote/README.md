@@ -192,8 +192,8 @@ the logic shared by the page and the filer is in quote/quote.js (`covered`, `ask
 - **No paying twice.** `online.covers`: a yearly irrigation plan includes its visits by level (Foundation: start-up and
   winterizing; Signature and Premier: plus the tune-up). Picking the plan takes those visits off with a note, their tiles
   read "Included in your plan", and the filer flags (and does not total) a plan sent with its own visits. A Foundation
-  plan plus a tune-up is still allowed. The plan costs exactly the sum of its visits, so choosing single visits is never
-  cheaper; the page suggests the plan instead (same price, one booking).
+  plan plus a tune-up is still allowed. The plan is never dearer than its visits booked one at a time (each of those is
+  its own one-time job, with the $149.99 job minimum), so the page suggests the plan instead.
 - **Partial overlaps** (`online.overlap`): cleanup + leaf cleanup, cleanup + edging, garden care + shrubs, cleanup + mulch,
   lawn renovation + aeration show a "Good to know" note on the estimate with a one-tap Remove. The customer decides.
 - **Service questions** (`online.asks`, listed per service in `"ask"`; answers are shared, so a question answered once is
@@ -260,9 +260,8 @@ Owner decisions (Dec 16, 2026):
 - **Equipment access** is three answers: narrow gate (`tight`, the old value, so old follow-up links still work),
   steps (`stairs`), long carry (`carry`). All three still go to a photo quote until the master has an access price
   for mowing, aeration and fertilizing (owner decision above).
-- **Plan against single visits** (`"compare"` on irrcare, visits per level): under the levels, e.g. "Signature is 3 visits:
-  ... Booked one at a time that's $410.00. Same price on the plan, and we book every visit for you". It says "saves"
-  only if the plan ever costs less than the visits; today it costs the same, so no saving is claimed.
+- **Plan against single visits** (`"compare"` on irrcare, visits per level): under the levels. Corrected in the third
+  audit below: each separate visit carries the job minimum.
 - Not done here, by earlier owner decision: service minimums (in the estimating master, then `refresh.sh`), photo upload
   (photos come by text), a "Recommended" level badge (needs the owner's pick).
 
@@ -275,7 +274,26 @@ Set in the estimating master, so the field estimator and the website charge the 
   The engine's `jobFloor` (engine.js) makes the job minimum the service's `min_alone` when every priced item in the job is
   that service; `jobTotals` returns it as `floor` / `floorSvc`, and the estimator shows the top-up as "Minimum for … on its
   own". The website does the same in `OCQ.floorOf` (quote.js): any other service in the request, priced, photo or site
-  visit, brings it back to the usual $149.99 job minimum. The page says so where it applies, and the tile reads
-  "from $150 with other work".
+  visit, brings it back to the usual $149.99 job minimum. Changed in the third audit below: only priced work counts.
+  The page says so where it applies, and the tile reads "from $150 with other work".
 - Unchanged: the $149.99 job minimum on other one-time work, fertilizing ($45, so the job minimum applies on its own),
   storm debris cleanup ($160, not offered online).
+
+## Third audit (Dec 17, 2026)
+- **One price everywhere.** The contact screen's "You're sending" card now carries the same totals table as the estimate,
+  minimum top-up and GST included (aeration alone: $262.50, not "$150 + GST"). Removing a service there, or on the
+  estimate, says "Your price is now $X (was $Y)" beside Undo (`priceNow` in app.js).
+- **Only paid work lifts a standalone minimum.** `OCQ.floorOf` counts priced lines only: a free site visit (walkway) or a
+  photo estimate (hedge) in the same request doesn't bring aeration back to $150, because that work may never be booked.
+  The page says so, and when a site-visit or photo line is in the request the office copy gets a NOTE to take the
+  minimum off if that work is booked for the same visit. Filer tests cover aeration + walkway, + hedge, + fertilizing.
+- **Plan savings counted properly.** In the plan comparison each separate visit is `max(list price, $149.99)`, since
+  each is its own one-time job: 6 zones, Signature $410.00 against $459.98 → "The plan saves you $49.98 a year";
+  12 zones → "The plan is the same price". "Saves" only appears when the plan really costs less.
+- **Findings lead the suggestions.** `online.recommendIf` (`{ id, if: [question, value], t }`) puts work the answers
+  point to ahead of the usual pairings: standing water for a day or more (`wetlong`) suggests a **Lawn drainage
+  assessment** (new `drainage` offering, a free site visit, master service 474812, no published rates).
+- The property card says "Lawn area" on aeration-only requests (the yard's own label, not "lawn we mow"). The season
+  chart caption follows the irrigation level ("start-up, two summer tune-ups and winterizing" for Premier; `tierD`).
+- Not done, by owner decision: photo upload (photos come by text to the Quo number). Mobile layout is covered by the
+  390 px browser tests; Homeworks filing is covered by the filer tests, not by sending live leads.

@@ -318,7 +318,8 @@ function renderInner() {
   if (S.step === 'details') { const ds = detailSteps(); if (!ds.length) S.step = 'price'; else if (S.di >= ds.length) S.di = ds.length - 1; }
   if (['details', 'price', 'book', 'contact'].includes(S.step) && !pcNorm(S.pc)) S.step = 'where';
   let h = head(), bar = null;
-  if (S.undo) h += `<div class="note undo" role="status">Removed ${esc(off(S.undo.s.id).name)}. <button class="lnk sm" data-undo="1">Undo</button></div>`;
+  if (S.undo) { const now = priceNow(), moved = S.undo.before && now && now !== S.undo.before;
+    h += `<div class="note undo" role="status">Removed ${esc(off(S.undo.s.id).name)}.${moved ? ` <b>Your price is now ${esc(now)}</b> (was ${esc(S.undo.before)}).` : ''} <button class="lnk sm" data-undo="1">Undo</button></div>`; }
   if (S.covNote) h += `<div class="note cov" role="status">✓ ${esc(S.covNote)}</div>`;
   if (S.step === 'need') ({ h, bar } = screenNeed(h));
   else if (S.step === 'where') ({ h, bar } = screenWhere(h));
@@ -493,7 +494,7 @@ function baBlock(list, max, title) {
 }
 // the season at a glance: one bar per service, March to November
 function tlRows(ids) { const TL = SEASON().timeline; if (!TL) return [];
-  return TL.rows.filter(r => ids.includes(r.id)).map(r => { const x = S.sel.find(y => y.id === r.id); return Object.assign({}, r, { seg: (x && r.tierSeg && r.tierSeg[x.tier]) || r.seg }, x && off(x.id).twice && x.times !== 2 ? { d: 'spring or fall' } : {}); }); }
+  return TL.rows.filter(r => ids.includes(r.id)).map(r => { const x = S.sel.find(y => y.id === r.id); return Object.assign({}, r, { seg: (x && r.tierSeg && r.tierSeg[x.tier]) || r.seg, d: (x && r.tierD && r.tierD[x.tier]) || r.d }, x && off(x.id).twice && x.times !== 2 ? { d: 'spring or fall' } : {}); }); }
 function timeline(rows, title) {
   const TL = SEASON().timeline; if (!TL || !rows.length) return '';
   const pc = m => (Math.max(3, Math.min(12, m)) - 3) / 9 * 100;
@@ -572,7 +573,7 @@ function exampleOf(o) { const Z = P.sizes[o.size], pr = Z.presets[Math.min(o.fir
 function minNote(l, T) {
   if (l.book || l.check || l.o.per === 'visit' || !(P.online && P.online.jobMin && P.job_min)) return '';
   const T1 = OCQ.totals(P, [l]);
-  if (T.once.minTop && T.once.floorSvc) return `<p class="help mint"><b>${esc(l.o.name)} on its own has a ${money(T.once.floor)} minimum</b>, because the trip and setup are the same however small the lawn: <b>${money(T.once.total)} including GST</b>. Booked with mowing or any other service, it’s ${money(l.sell)} plus GST (our usual ${money(P.job_min)} minimum on one-time work).</p>`;
+  if (T.once.minTop && T.once.floorSvc) return `<p class="help mint"><b>${esc(l.o.name)} on its own has a ${money(T.once.floor)} minimum</b>, because the trip and setup are the same however small the lawn: <b>${money(T.once.total)} including GST</b>. Booked with mowing, fertilizing or other work priced here, it’s ${money(l.sell)} plus GST (our usual ${money(P.job_min)} minimum on one-time work). A free site visit or a photo estimate doesn’t count until that work is booked.</p>`;
   if (T.once.minTop) return `<p class="help mint"><b>One-time work has a ${money(P.job_min)} minimum.</b> Your one-time work comes to ${money(T.once.sub)}, so the minimum applies: <b>${money(T.once.total)} including GST</b>. Another one-time service would count toward the minimum.</p>`;
   if (T1.once.minTop) return `<p class="help mint">On its own this would be ${money(T1.once.total)} including GST (our ${money(T1.once.floor)} minimum${T1.once.floorSvc ? ' for ' + esc(l.o.name.toLowerCase()) + ' on its own' : ''}). With your other work that minimum doesn't apply.</p>`;
   return '';
@@ -631,12 +632,15 @@ function screenDetails(h, L) {
 // today's list prices for the same zones. Says "saves" only when the plan really costs less.
 function planCompare(o, s) {
   const C = o.compare && o.compare[s.tier]; if (!C) return '';
-  const parts = Object.entries(C).map(([id, n]) => { const v = off(id); return v ? { n, name: v.name.toLowerCase(), sell: OCQ.line(E, v, 'X', s.q, S.f).sell } : null; });
+  // each visit booked as its own request is one-time work, so it carries the one-time job minimum (and its own trip)
+  const jm = P.online && P.online.jobMin && P.job_min ? P.job_min : 0;
+  const parts = Object.entries(C).map(([id, n]) => { const v = off(id); if (!v) return null; const sell = OCQ.line(E, v, 'X', s.q, S.f).sell; return { n, name: v.name.toLowerCase(), sell, each: Math.max(sell, jm) }; });
   if (parts.some(x => !x)) return '';
-  const sep = Math.round(parts.reduce((t, x) => t + x.n * x.sell, 0) * 100) / 100, plan = OCQ.line(E, o, s.tier, s.q, S.f).sell, nv = parts.reduce((t, x) => t + x.n, 0);
-  const list = listOf(parts.map(x => (x.n > 1 ? x.n + ' × ' : '') + x.name + ' ' + money(x.sell)));
-  const tail = plan < sep - 0.004 ? `<b>The plan saves you ${money(sep - plan)}</b>, and we book every visit for you.` : 'Same price on the plan, and we book every visit for you, so nothing is missed.';
-  return `<p class="help cmp">${OCQ.TIER_NAME[s.tier]} is ${nv} visits: ${esc(list)}. Booked one at a time that’s ${money(sep)}. ${tail}</p>`;
+  const sep = Math.round(parts.reduce((t, x) => t + x.n * x.each, 0) * 100) / 100, plan = OCQ.line(E, o, s.tier, s.q, S.f).sell, nv = parts.reduce((t, x) => t + x.n, 0);
+  const list = listOf(parts.map(x => (x.n > 1 ? x.n + ' × ' : '') + x.name + ' ' + money(x.each)));
+  const minNote = parts.some(x => x.each > x.sell) ? ` (a visit on its own has our ${money(jm)} minimum)` : '';
+  const tail = plan < sep - 0.004 ? `<b>The plan saves you ${money(sep - plan)} a year</b>, and we book every visit for you, so nothing is missed.` : 'The plan is the same price, and we book every visit for you, so nothing is missed.';
+  return `<p class="help cmp"><b>${OCQ.TIER_NAME[s.tier]}: ${money(plan)} a year</b> for ${nv} visits. Booked as separate visits: ${esc(list)}, ${money(sep)}${esc(minNote)}. ${tail}</p>`;
 }
 // the Next button on a details screen names the screen it opens
 function nextName(id) { return id === 'yard' ? 'Next: about the yard' : id && off(id) ? 'Next: ' + off(id).name.toLowerCase() : 'Next'; }
@@ -686,7 +690,7 @@ function propertyCard(L) {
   const facts = [], seen = new Set();
   L.filter(l => !l.outside && asks(l) && asks(l).size).forEach(l => { const Z = P.sizes[l.o.size], key = l.o.size + ':' + (l.s.unsure ? '?' : l.q);
     if (seen.has(key)) return; seen.add(key);
-    facts.push(`${esc(Z.legend || Z.label)}: ${l.s.unsure ? 'not sure yet, we measure it' : 'about ' + esc(num(l.q)) + ' ' + esc(unitOf(Z, l.q))}`); });
+    facts.push(`${esc(Z.label || Z.legend)}: ${l.s.unsure ? 'not sure yet, we measure it' : 'about ' + esc(num(l.q)) + ' ' + esc(unitOf(Z, l.q))}`); });
   const fk = factorsNeeded();
   fk.forEach(k => { const F = P.factorLabels[k], o = F && F.opts.find(x => x[0] === S.f[k]); if (o) facts.push(`${esc({ slope: 'Slope', access: 'Access', condition: 'Work', ground: 'Digging' }[k] || F.label)}: ${esc(String(o[1]).split(' — ')[0])}`); });
   const said = new Set();
@@ -724,7 +728,7 @@ function screenPrice(h, L, T) {
   const grp = [['Your price now', L.filter(l => !l.book && !l.check)], [`Confirmed at your ${freeVisit() ? 'free ' : ''}site visit`, L.filter(l => l.book)], ['Priced from your photos', L.filter(l => l.check)]].filter(g => g[1].length);
   const rows = grp.length > 1 ? grp.map(([t, ls]) => `<h3 class="grp">${esc(t)}</h3>` + ls.map(priceRow).join('')).join('') : L.map(priceRow).join('');
   h += `<h2>${instant ? 'Your price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'Your estimate' : 'Your request'}</h2><div class="card">${rows}${totalsTable(T)}`;
-  if (T.once.minTop && T.once.floorSvc) h += `<p class="help">${esc(T.once.lines[0].name)} on its own has a ${money(T.once.floor)} minimum, so ${money(T.once.minTop)} is added. Add mowing or any other service and it’s back to ${money(T.once.sub)} plus GST.</p>`;
+  if (T.once.minTop && T.once.floorSvc) h += `<p class="help">${esc(T.once.lines[0].name)} on its own has a ${money(T.once.floor)} minimum, so ${money(T.once.minTop)} is added. Add mowing, fertilizing or other work priced here and it’s back to ${money(T.once.sub)} plus GST.${L.some(l => l.book || l.check) ? ' If the work from your site visit or photos is booked for the same visit, we take the minimum off.' : ''}</p>`;
   else if (T.once.minTop) h += `<p class="help">One-time work has a ${money(P.job_min)} minimum, so ${money(T.once.minTop)} is added to reach it. Another one-time service would count toward it.</p>`;
   if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</div>`;
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
@@ -755,6 +759,10 @@ function overlapNotes() {
 // "while we're there": at most two related services they haven't picked (online.recommend), each one tap to add
 function recBlock() {
   const R = ON().recommend || {}, seen = new Set(), out = [];
+  // what the answers found (standing water for days → a drainage look) comes before the usual pairings
+  const ans = cleanAns(S.ans);
+  (ON().recommendIf || []).forEach(r => { const o = off(r.id); if (!o || seen.has(r.id) || S.sel.some(x => x.id === r.id) || !OCQ.askOn({ if: r.if }, ans) || (isBook(o) && !projOK())) return;
+    seen.add(r.id); out.push({ o, t: r.t }); });
   S.sel.forEach(s => (R[s.id] || []).forEach(r => { const o = off(r.id);
     if (!o || seen.has(r.id) || S.sel.some(x => x.id === r.id) || OCQ.covered(P, [...S.sel, { id: r.id }])[r.id] || (isBook(o) && !projOK())) return;
     seen.add(r.id); out.push({ o, t: r.t }); }));
@@ -790,6 +798,7 @@ function screenContact(h, L, T) {
   const ar = areaOf(pcNorm(S.pc));
   h += `<h2>Your details</h2><div class="card mini" id="sending"><span class="l">You’re sending</span>${L.map(l => { const [big, small] = shown(l);
       return `<div class="mrow"><span><b>${esc(l.o.name)}</b> <small>${esc(big)}${small ? ' · ' + esc(small) : ''}</small></span><button class="lnk sm rm" data-rm="${l.o.id}" aria-label="Remove ${esc(l.o.name)}">Remove</button></div>`; }).join('')}
+    ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? esc(T.once.lines[0].name) + ' on its own has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
     <button class="lnk sm" data-addmore="1">+ Add another service</button></div><form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" required>
@@ -843,6 +852,7 @@ function quoteText(L, T, c) {
   out.push('', ...chosen(L));
   if (T.visit.total) out.push('Per visit incl. GST: ' + money(T.visit.total) + (T.visit.firstExtra ? ' (first visit ' + money(T.visit.firstTotal) + ')' : ''));
   if (T.once.total) out.push('One-time total incl. GST: ' + money(T.once.total) + (T.once.minTop ? ' (includes minimum charge)' : ''));
+  if (T.once.floorSvc && L.some(l => l.book || l.check)) out.push('NOTE: ' + T.once.lines[0].name + ' quoted at its ' + money(T.once.floor) + ' standalone minimum. If the site-visit or photo work is booked for the same visit, take the minimum off (' + money(T.once.sub) + ' + GST).');
   if (T.check.length) out.push('Price from photos (customer was asked to text photos to the office line): ' + T.check.map(l => l.name).join(', '));
   if (T.book.some(l => !l.outside)) out.push('Site visit: book ' + (freeVisit() ? 'FREE site visit' + (mode() === 'local' ? ' (V9P)' : '') : fee() + ' site assessment (credited)'));
   if (T.book.some(l => l.outside)) out.push('Projects outside Nanaimo–Qualicum: enquiry only, reply honestly');
@@ -865,6 +875,9 @@ function sysLines(L) {
     if (l.s.unsure && o.unsureZones && !l.book && !l.check) z.zonesUnsure = true;
     return z; });
 }
+// the customer's price in one line, from the same totals as every screen (for "your price is now …" after a removal)
+function priceNow() { if (!S.sel.length) return ''; const T = OCQ.totals(P, lines()), p = [];
+  if (T.once.total) p.push(money(T.once.total) + ' one-time incl. GST'); if (T.visit.total) p.push(money(T.visit.total) + ' a visit incl. GST'); return p.join(' + '); }
 const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'priced from photos' : 'site visit';
 
 // ---- abandoned quote: if the visitor gave an email and leaves without sending, save it once (max 3 updates)
@@ -1078,7 +1091,7 @@ function bind() {
   document.querySelectorAll('[data-addmore]').forEach(b => b.onclick = () => { S.view = 'all'; currentFrom = S.step; go('need'); });
   // remove a service from anywhere; Undo puts it back as it was
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const i = S.sel.findIndex(x => x.id === b.dataset.rm); if (i < 0) return;
-    const was = S.step === 'details' ? detailSteps()[S.di] : null, gone = { s: S.sel[i], i, step: S.step, di: S.di };
+    const was = S.step === 'details' ? detailSteps()[S.di] : null, gone = { s: S.sel[i], i, step: S.step, di: S.di, before: priceNow() };
     S.sel.splice(i, 1);
     if (!S.sel.length) { S.view = ''; go('need'); S.undo = gone; render(); return; }
     if (S.step === 'details' && was === gone.s.id) { const ds = detailSteps(); if (!ds.length) { go('price', 0, true); S.undo = gone; render(); return; } S.di = Math.min(S.di, ds.length - 1); }
