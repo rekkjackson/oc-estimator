@@ -312,6 +312,9 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
 { const fs = await import('node:fs');
   const js = fs.readFileSync(path.join(here, '../../quote/commercial.js'), 'utf8'), m = js.match(/const OPTS = (\{[\s\S]*?\n\});/);
   ok('commercial page options match the filer', !!m && JSON.stringify(JSON.parse(m[1])) === JSON.stringify(filer.COMMERCIAL), m && m[1].slice(0, 80));
+  { const html = fs.readFileSync(path.join(here, '../../quote/commercial.html'), 'utf8'), O = m ? JSON.parse(m[1]) : {}, dec = t => t.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    const groups = [...html.matchAll(/data-(?:one|many)="([a-z]+)">([\s\S]*?)<\/div>/g)].map(g => [g[1], [...g[2].matchAll(/data-v="([^"]*)">/g)].map(x => dec(x[1]))]);
+    ok('commercial page buttons in the HTML match its option lists (nothing built after load)', groups.length === Object.keys(O).length && groups.every(([k, v]) => JSON.stringify(v) === JSON.stringify(O[k])), groups.map(g => g[0] + ':' + g[1].length)); }
   const cp = (over = {}) => Object.assign({ kind: 'commercial', ref: 'OCQ-261217-C' + String(++n).padStart(3, '0'),
     contact: { nm: 'Pat Manager', role: 'Property manager', org: 'Strata Plan VIS1234', mgmt: 'Island Mgmt', ph: '250 555 0100', em: 'pat@example.com' },
     property: { ad: '100 Beach Rd, Parksville', pc: 'v9p2m9', units: '48', type: 'Strata or HOA', grounds: 'Large (1 to 3 acres)', count: '1 property', deadline: '2027-02-15' },

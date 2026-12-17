@@ -29,7 +29,8 @@ const sel = { role: '', type: '', grounds: '', count: '', timing: '', approval: 
 // option buttons: data-one = pick one (tap again to clear), data-many = pick several
 document.querySelectorAll('[data-one],[data-many]').forEach(g => {
   const k = g.dataset.one || g.dataset.many, many = !!g.dataset.many;
-  g.innerHTML = OPTS[k].map(v => `<button type="button" aria-pressed="false" data-v="${esc(v)}">${esc(v)}</button>`).join('');
+  // the buttons are in the page (so nothing moves as it loads); built here only if a copy of the page lacks them
+  if (!g.querySelector('button')) g.innerHTML = OPTS[k].map(v => `<button type="button" aria-pressed="false" data-v="${esc(v)}">${esc(v)}</button>`).join('');
   g.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const v = b.dataset.v;
