@@ -11,6 +11,7 @@ const WEB3FORMS_KEY = '';
 // On Cloudflare Pages (quote.outsideconcepts.ca / *.pages.dev) requests go to /api/quote, which files them for the office.
 const API = /\.github\.io$/.test(location.hostname) ? '' : '/api/quote';
 const T0 = Date.now();
+const pageNonce = document.currentScript?.nonce;
 const OFFICE = 'office@outsideconcepts.ca', PHONE = '(778) 909-1136', TEL = '+17789091136';
 // postal code area (first three characters). Served = in our regular area; others we confirm.
 const AREAS = { V9P: ['Parksville, Nanoose Bay and Fairwinds', true], V9K: ['Qualicum Beach', true], V9T: ['North Nanaimo and Lantzville', true], V9V: ['North Nanaimo and Lantzville', true],
@@ -152,8 +153,8 @@ const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w
 
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
-fetch('prices.json?v=' + Date.now().toString().slice(0, 7)).then(r => r.json()).then(d => {
-  P = d; E = OCE.Engine(P); tsInit();
+fetch('prices.json').then(r => r.json()).then(d => {
+  P = d; E = OCE.Engine(P);
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
   let start = null;
@@ -310,6 +311,8 @@ function head() {
 }
 function renderInner() {
   if (S.sel.length) tidy();
+  // Start verification on the first choice, including resumed and direct quotes.
+  if (!S.sent && (S.view || S.sel.length)) tsInit();
   const L = lines(), T = OCQ.totals(P, L);
   document.body.dataset.step = S.sent ? 'done' : S.step;
   document.body.dataset.hero = !S.sent && S.step === 'need' && !S.view && !S.sel.length ? '1' : '0';   // the banner only on the very first screen
@@ -347,6 +350,13 @@ function barSum(L, T) {
 }
 
 const pkText = pk => mode() === 'far' && pk.textFar ? pk.textFar : pk.text;
+// Keep original photos for detailed views and for browsers without AVIF.
+function needPicture(n) {
+  if (!n.img) return '';
+  const thumb = /^img\/work\/(season|lawn|gardens|cleanup|sprinklers|project)\.webp$/.test(n.img)
+    ? '<source type="image/avif" srcset="' + n.img.replace('.webp', '-card.avif') + '">' : '';
+  return `<picture>${thumb}<img src="${esc(sized(n.img, 480))}" alt="" width="512" height="384" decoding="async" fetchpriority="low" style="object-position:${esc(n.imgPos || 'center')}"></picture>`;
+}
 // ---- 1: what do you need? six problem tiles, each opens a short list of services; "browse all" keeps the full menu
 function screenNeed(h) {
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started.</div>`;
@@ -357,7 +367,7 @@ function screenNeed(h) {
   if (S.view === '') {
     // the opening question (the banner shows it on the first visit; the heading stays for screen readers and returning visitors)
     h += `<h2 class="needq">What’s your Outside Concept?</h2><p class="needlead">Tap what you’d love for your yard.</p>`;
-    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${n.img ? `<img src="${esc(sized(n.img, 480))}" alt="" decoding="async" style="object-position:${esc(n.imgPos || 'center')}">` : ''}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
+    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${needPicture(n)}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
     if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>` + proof();
   }
@@ -403,7 +413,7 @@ function screenWhere(h) {
   h += `<h2>Where is the property?</h2><div class="card">
     <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="10" placeholder="V9P 1A1" value="${esc(S.pc)}" enterkeyhint="next">
     <div id="area" class="help" aria-live="polite">${areaLine(pcN ? areaOf(pcN) : null, S.pc)}</div><div class="err small" id="pcerr" role="alert"></div>
-    <p class="help">We use it to show the right prices for your area. Your name, phone and address are only sent when you press Send at the end (or your email, if you ask us to email you the quote).</p></div>`;
+    <p class="help">We use this to show prices for your area. We send your name, phone and address only when you submit the request.</p></div>`;
   return { h, bar: { main: '', sub: pcN ? esc(areaOf(pcN).name || pcN) : 'Enter your postal code', btn: 'Next', off: !pcN } };
 }
 
@@ -800,7 +810,8 @@ function screenContact(h, L, T) {
     <button class="lnk sm" data-addmore="1">+ Add another service</button></div><form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" required>
-    <label class="l" for="em">Email <span class="muted small">(optional)</span></label><input class="f" id="em" type="email" autocomplete="email">
+    <label class="l" for="em">Email <span class="muted small">(optional)</span></label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="em-help">
+    <p class="help" id="em-help">If you enter your email and leave before sending, we may save your email, postal code and quote details and follow up once.</p>
     <label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required>
     ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We text to confirm the arrival time. <button type="button" class="lnk sm inl" data-gobook="1">Change</button></p>` : ''}
     <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1">Change</button></p>
@@ -934,7 +945,7 @@ const DEBUG = params.get('debug') === '1', T1 = Date.now();
 function dbg(m) { if (!DEBUG) return; let el = document.getElementById('dbg'); if (!el) { el = document.createElement('pre'); el.id = 'dbg'; el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;margin:0;padding:8px;background:#111;color:#9f9;font:12px monospace;z-index:99;white-space:pre-wrap'; document.body.appendChild(el); }
   el.textContent += ((Date.now() - T1) / 1000).toFixed(1) + 's ' + m + '\n'; }
 let tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
-// Turnstile runs in the background as soon as the page opens, so a token is usually ready before Send.
+// Warm up Turnstile while the visitor fills out their quote.
 // If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
 function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
 function tsInit() {
@@ -948,7 +959,7 @@ function tsInit() {
     'before-interactive-callback': () => { dbg('bot check wants a tap'); tsNeedsTap = true; if (tsWait) tsShow(true); }, 'after-interactive-callback': () => { tsNeedsTap = false; tsShow(false); },
     'error-callback': code => { dbg('bot check error ' + code); tsErr = 'bot check error ' + (code || ''); tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(''); } return true; } }); }
     catch (x) { tsWidget = null; tsErr = 'bot check did not start'; } };
-  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true;
+  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true; if (pageNonce) sc.nonce = pageNonce;
   sc.onerror = () => { tsErr = 'bot check did not load'; dbg(tsErr); }; document.head.appendChild(sc);
 }
 async function submit(e) {
@@ -1042,7 +1053,7 @@ function renderSent(T, L) {
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.em = ''; S.mk = false; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }

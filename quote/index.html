@@ -7,20 +7,38 @@
 <title>Instant Quote — Outside Concepts Landscaping</title>
 <meta name="description" content="See prices as you go: instant prices for lawn mowing and irrigation in Parksville, Nanoose Bay and Fairwinds, typical prices for cleanups, garden care and projects, and a free site visit from Nanaimo to Qualicum Beach.">
 <link rel="icon" href="../icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=32">
+<link rel="preload" as="image" href="img/intro-sm.avif" type="image/avif" media="(max-width:560px)" fetchpriority="high">
+<link rel="preload" as="image" href="img/intro.avif" type="image/avif" media="(min-width:561px)" fetchpriority="high">
+<link rel="stylesheet" href="app.css?v=33">
+<link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-semi-condensed-latin-700-normal.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-latin-400-normal.woff2" crossorigin>
+<link rel="preload" as="fetch" href="prices.json" crossorigin>
+<script defer src="../engine.js?v=3"></script>
+<script defer src="quote.js?v=16"></script>
+<script defer src="app.js?v=53"></script>
 </head>
-<body>
+<body data-hero="1">
 <header class="top">
-  <a class="brand" href="https://www.outsideconcepts.ca/"><img src="../icons/logo-white.png" alt="Outside Concepts Landscaping"></a>
+  <a class="brand" href="https://www.outsideconcepts.ca/"><img src="img/brand.webp" width="192" height="90" alt="Outside Concepts Landscaping"></a>
   <a class="call" href="tel:+17789091136">(778) 909-1136</a>
 </header>
 <main id="main">
   <section class="hero">
+    <picture aria-hidden="true">
+      <source type="image/avif" media="(max-width:560px)" srcset="img/intro-sm.avif">
+      <source type="image/avif" srcset="img/intro.avif">
+      <img src="img/hero.jpg" fetchpriority="high" width="1400" height="525" alt="">
+    </picture>
     <p class="eyebrow">Free estimate · see prices as you go</p>
     <h1>What’s your Outside Concept?</h1>
     <p>Tap what you’d love for your yard and see prices as you go. Bigger work starts with a free site visit.</p>
   </section>
-  <div id="app"><p class="muted">Loading prices…</p></div>
+  <div id="app">
+    <div class="needs pending" role="status" aria-label="Loading services and prices">
+      <span class="need"></span><span class="need"></span><span class="need"></span>
+      <span class="need"></span><span class="need"></span><span class="need"></span>
+    </div>
+  </div>
   <div id="ts" role="dialog" aria-modal="true" aria-label="Quick check" aria-hidden="true"><div class="tsin"><b>One quick check</b><p>Tap the box to confirm you’re a real person, then we’ll send your request.</p><div id="tsbox"></div></div></div>
   <noscript><p>This page needs JavaScript. Call <a href="tel:+17789091136">(778) 909-1136</a> or email <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a>.</p></noscript>
 </main>
@@ -34,8 +52,5 @@
     <p>Photos marked "Our work" and the top banner are Outside Concepts jobs. Other service photos are licensed illustrations: aeration <a href="https://commons.wikimedia.org/wiki/File:AIREADORA_07.JPG" rel="noopener">"AIREADORA 07.JPG"</a> by Guipozjim, <a href="https://creativecommons.org/licenses/by/3.0/" rel="noopener">CC BY 3.0</a> (cropped and resized); walkway by Ch Photography (Unsplash); raised beds by Caniceus (Pixabay).</p>
   </details>
 </footer>
-<script src="../engine.js?v=3"></script>
-<script src="quote.js?v=16"></script>
-<script src="app.js?v=52"></script>
 </body>
 </html>
