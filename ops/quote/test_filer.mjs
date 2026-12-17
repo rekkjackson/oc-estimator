@@ -302,6 +302,14 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const own = P.services.find(x => x.id === 474918).min_alone;
   ok('aeration alone: topped up to its own minimum', r.rec.priceCheck === 'ok' && r.rec.totals.oneTime === Math.round(own * 1.05 * 100) / 100 && r.rec.totals.minimumTopUp === Math.round((own - a.price) * 100) / 100, r.rec.totals);
   ok('aeration with mowing: no standalone minimum', r2.rec.priceCheck === 'ok' && r2.rec.totals.minimumTopUp === null && r2.rec.totals.oneTime === Math.round(a.price * 1.05 * 100) / 100, r2.rec.totals); }
+// adding a priced service never lowers the one-time total (third review, Dec 17): every instantly priced one-time offering,
+// every level and size, with and without core aeration
+{ const ln = (o, t, q) => { const l = OCQ.line(E, o, t, q, F0); l.o = o; return l; }, bad = [];
+  const aer = P.offerings.find(o => o.id === 'aerate'), sz = o => P.sizes[o.size].presets.map(x => x[1]);
+  P.offerings.filter(o => !o.book && !o.photo && o.per !== 'visit' && o.per !== 'year' && o.id !== 'aerate').forEach(o => (o.tiers ? Object.keys(o.tiers) : ['X']).forEach(t => sz(o).forEach(q => sz(aer).forEach(qa => {
+    const A = OCQ.totals(P, [ln(aer, 'X', qa)]).once.total, B = OCQ.totals(P, [ln(o, t, q)]).once.total, AB = OCQ.totals(P, [ln(aer, 'X', qa), ln(o, t, q)]).once.total;
+    if (AB < A - 0.004 || AB < B - 0.004) bad.push(`${o.id}.${t}.${q} + aerate.${qa}: ${AB} < ${Math.max(A, B)}`); }))));
+  ok('adding a priced service never lowers the one-time total (aeration with every offering, level and size)', !bad.length, bad.slice(0, 5)); }
 // only paid work priced in the request lifts the standalone minimum (Dec 17): a free site visit or a photo estimate doesn't
 { const a = pageLine('aerate', 'X', 3000, F0), own = P.services.find(x => x.id === 474918).min_alone, alone = Math.round(own * 1.05 * 100) / 100;
   const walk = { id: 'walkway', kind: 'siteVisit', name: 'x', tier: '', q: null, unit: 'sq ft', per: 'once', t: '' };
@@ -310,7 +318,7 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const r1 = await send(payload([a, walk], { book: ['walkway'] })), r2 = await send(payload([a, hedge], { check: ['hedge'] })), r3 = await send(payload([a, fert]));
   ok('aeration + free walkway visit: still the standalone minimum', r1.rec.totals.oneTime === alone, [r1.rec.priceCheck, r1.rec.totals]);
   ok('aeration + photo-priced hedge: still the standalone minimum', r2.rec.totals.oneTime === alone, [r2.rec.priceCheck, r2.rec.totals]);
-  ok('aeration + fertilizing: usual minimum, list prices', r3.rec.priceCheck === 'ok' && r3.rec.totals.minimumTopUp === null, r3.rec.totals); }
+  ok('aeration + fertilizing: never below aeration alone', r3.rec.priceCheck === 'ok' && r3.rec.totals.oneTime >= alone, r3.rec.totals); }
 // strata / commercial requests (quote/commercial.html, Dec 17): filed in leads/commercial, only the page's own options kept,
 // no prices, the office text built from checked fields, one text-back, and the page's option lists match the filer's
 { const fs = await import('node:fs');

@@ -52,10 +52,16 @@
   // fertilizing, another instant service) counts as other work: a free site visit or a photo estimate is not yet booked
   // work, so it doesn't lower the minimum (second audit, Dec 17, 2026). Same rule as the estimator's jobFloor (engine.js),
   // where every item on an estimate is priced work; ops/quote/parity.js checks the two agree.
+  // the minimum for one-time work: the highest standalone minimum (min_alone) among the priced services, so adding work never
+  // makes the price drop; recurring work (per visit or per year: mowing, garden care, a yearly plan) waives it. Free site
+  // visits and photo estimates are not priced work and change nothing. Same rule as the estimator's jobFloor (engine.js).
   function floorOf(P, lines) {
-    const ids = [...new Set((lines || []).filter(l => !l.book && !l.check).map(l => (l.o && l.o.svc) || 'other:' + l.id))];
-    const s = ids.length === 1 ? (P.services || []).find(x => x.id === ids[0]) : null;
-    return s && +s.min_alone > P.job_min ? { min: +s.min_alone, sid: s.id, name: (lines[0].o && lines[0].o.name) || s.name } : { min: P.job_min, sid: null };
+    const priced = (lines || []).filter(l => !l.book && !l.check);
+    if (priced.some(l => l.per === 'visit' || l.per === 'year' || (l.o && (l.o.per === 'visit' || l.o.per === 'year')))) return { min: P.job_min, sid: null };
+    let best = null, at = null;
+    priced.forEach(l => { const s = l.o && l.o.svc && (P.services || []).find(x => x.id === l.o.svc);
+      if (s && +s.min_alone > P.job_min && (!best || +s.min_alone > +best.min_alone)) { best = s; at = l; } });
+    return best ? { min: +best.min_alone, sid: best.id, name: (at.o && at.o.name) || best.name } : { min: P.job_min, sid: null };
   }
   function totals(P, lines) {
     const gst = P.gst, priced = lines.filter(l => !l.book && !l.check);

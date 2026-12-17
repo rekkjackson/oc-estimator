@@ -81,7 +81,7 @@ function showDone(c, how, texted) {
   const d = $('#done'); d.hidden = false;
   d.innerHTML = `<div class="ok"><h2>Thanks${first ? ', ' + esc(first) : ''}.</h2>` +
     (how === 'mail' ? `<p>Your email app should have opened with your request. Please press Send there. If it didn’t open, call <a href="tel:${TEL}">${PHONE}</a> or email <a href="mailto:${OFFICE}">${OFFICE}</a>.</p>`
-      : `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll call within one business day to set up a site walk, then send you a written proposal.</p>` + (texted ? `<p>We’ve also sent you a text. Reply to it with photos or questions anytime.</p>` : '')) +
+      : `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll contact you within one business day to set up a site walk, then send you a written proposal.</p>` + (texted ? `<p>We’ve also sent you a text. Reply to it with photos or questions anytime.</p>` : '')) +
     `<p>Need us sooner? Call <a href="tel:${TEL}">${PHONE}</a>.</p></div>`;
   scrollTo(0, 0);
 }

@@ -658,14 +658,14 @@ with sync_playwright() as p:
     b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
     pg.click('[data-pre=aerate][data-i="0"]')
     ans(pg, ('reach', 'yes'))
-    check('aeration alone: the details screen explains its own minimum', 'on its own has a $250.00 minimum' in pg.inner_text('#c-aerate') and '$262.50' in pg.inner_text('#bar'), [pg.inner_text('#c-aerate')[-500:], pg.inner_text('#bar')])
+    check('aeration alone: the details screen explains its own minimum', 'A visit with core aeration has a $250.00 minimum' in pg.inner_text('#c-aerate') and '$262.50' in pg.inner_text('#bar'), [pg.inner_text('#c-aerate')[-500:], pg.inner_text('#bar')])
     nxt(pg)
     if 'About the yard' in h2(pg):
         nxt(pg)
-    check('aeration alone: the estimate shows the top-up and how to avoid it', 'core aeration on its own: $250.00' in pg.inner_text('table.sum') and 'Add mowing, fertilizing or other work' in pg.inner_text('#app'), pg.inner_text('table.sum'))
+    check('aeration alone: the estimate shows the top-up and how to avoid it', 'a visit with core aeration: $250.00' in pg.inner_text('table.sum') and 'with mowing, garden care or a yearly plan' in pg.inner_text('#app'), pg.inner_text('table.sum'))
     pg.click('[data-addmore]')
     pg.wait_for_timeout(300)
-    check('tiles: aeration says its low price is with other work', 'with other work' in pg.inner_text('.tile[data-tog=aerate]'), pg.inner_text('.tile[data-tog=aerate]'))
+    check('tiles: aeration says its low price is with mowing', 'with mowing' in pg.inner_text('.tile[data-tog=aerate]'), pg.inner_text('.tile[data-tog=aerate]'))
     check('no page errors (standalone minimum)', not errs, '; '.join(errs))
     b.close()
 
@@ -713,6 +713,10 @@ with sync_playwright() as p:
     # photo review (Dec 17): aeration alone leads with its standalone price; follow-up only by choice; strata card on the landing page
     b, pg, errs, sent = open_quote(p, '', keep_pc='V9P 2M9')
     biz = pg.locator('a.biz')
+    aud = pg.locator('nav.aud')
+    check('landing: Homes / Strata & commercial selector above the banner', aud.count() == 1 and aud.is_visible() and pg.inner_text('nav.aud a[aria-current=page]') == 'Homes' and pg.get_attribute('nav.aud a:not([aria-current])', 'href') == 'commercial'
+          and pg.evaluate("() => !!(document.querySelector('nav.aud').compareDocumentPosition(document.querySelector('.hero')) & Node.DOCUMENT_POSITION_FOLLOWING)"), aud.inner_text() if aud.count() else '')
+    check('privacy: no automatic follow-up promised', 'may follow up once' not in pg.content() and 'only if you ask' in pg.content())
     check('landing: strata card, above the reviews', biz.count() == 1 and 'Strata, commercial or property manager?' in biz.inner_text() and pg.evaluate("() => { const b = document.querySelector('a.biz'), r = document.querySelector('.proof, .rev, .reviews'); return !r || !!(b.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING); }"), biz.inner_text() if biz.count() else '')
     b.close()
 
@@ -720,7 +724,7 @@ with sync_playwright() as p:
     pg.click('[data-pre=aerate][data-i="0"]')
     ans(pg, ('reach', 'yes'))
     pr = pg.inner_text('#c-aerate .price')
-    check('aeration alone: the price leads with $250 on its own and shows $150 with other work', pr.startswith('$250.00') and 'on its own' in pr and '$150.00 with other paid work' in pr, pr)
+    check('aeration alone: the price leads with $250 a visit and shows $150 with mowing', pr.startswith('$250.00') and 'a visit' in pr and '$150.00 with mowing or garden care' in pr, pr)
     nxt(pg)
     if 'About the yard' in h2(pg):
         nxt(pg)
@@ -728,7 +732,23 @@ with sync_playwright() as p:
     check('aeration alone: the estimate line matches the total ($250 on its own)', row.startswith('$250.00') and '$262.50' in pg.inner_text('table.sum'), [row, pg.inner_text('table.sum')])
     pg.click('[data-addmore]')
     pg.wait_for_timeout(300)
-    check('tiles: aeration leads with $250 on its own', '$250 on its own' in pg.inner_text('.tile[data-tog=aerate]'), pg.inner_text('.tile[data-tog=aerate]'))
+    check('tiles: aeration leads with $250 a visit', '$250 a visit' in pg.inner_text('.tile[data-tog=aerate]'), pg.inner_text('.tile[data-tog=aerate]'))
+    b.close()
+
+    # adding fertilizing never makes the visit cheaper: the $250 visit minimum covers both on a small lawn
+    b, pg, errs, sent = open_quote(p, '?s=aerate,fert', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    for _ in range(6):
+        if pg.locator('table.sum').count():
+            break
+        if pg.locator('[data-pre=fert][data-i="0"]').count() and pg.locator('[data-pre=fert][data-i="0"]').is_visible():
+            pg.click('[data-pre=fert][data-i="0"]')
+        nxt(pg)
+    tbl = pg.inner_text('table.sum') if pg.locator('table.sum').count() else ''
+    check('aeration + fertilizing on a small lawn: $262.50, the same as aeration alone, never less', '$262.50' in tbl and 'a visit with core aeration: $250.00' in tbl, tbl)
+    check('aeration + fertilizing: each line shows its own price, not $250', not pg.inner_text('#p-aerate .pp').startswith('$250.00'), pg.inner_text('#p-aerate .pp'))
+    check('no page errors (aeration + fertilizing)', not errs, '; '.join(errs))
     b.close()
 
     def partials(sent):

@@ -363,3 +363,9 @@ body[data-hero="1"] .stages{display:none}
 .help.cmp{background:var(--sky);border-radius:10px;padding:10px 12px}
 .biz{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 0;padding:12px 16px;background:#fff;border:1.5px solid var(--line);border-left:4px solid var(--fir2);border-radius:12px;color:var(--ink);text-decoration:none;box-shadow:var(--sh)}
 .biz b{display:block;font-weight:600}.biz small{display:block;color:var(--mut);font-size:14px}.biz .go{font-size:26px;color:var(--fir2);line-height:1}.biz:hover b{text-decoration:underline}
+/* who the quote is for: homes or stratas and commercial (both pages, above the banner) */
+.aud{display:flex;gap:4px;margin:14px 0 0;padding:4px;background:#e3e9e2;border-radius:12px}
+.aud a{flex:1;text-align:center;padding:9px 8px;border-radius:9px;color:var(--fir);font-weight:600;font-size:15px;text-decoration:none;min-height:40px}
+.aud a[aria-current=page]{background:#fff;box-shadow:var(--sh)}
+.aud a:not([aria-current]):hover{text-decoration:underline}
+body[data-hero="0"] .aud{display:none}

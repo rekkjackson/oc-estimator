@@ -619,7 +619,7 @@ function totalsCard(t) {
   ${t.winter ? `<div class="kv"><span>Winter rate (${Math.round(WINTER_PCT * 100)}% off)</span><span class="money">${money(t.winter)}</span></div>` : ''}
   ${t.plan ? `<div class="kv"><span>${t.plan > 0 ? 'Design and detailed proposal' : 'Plan fee credit'}</span><span class="money">${money(t.plan)}</span></div>` : ''}
   <div class="kv"><span>Subtotal</span><span class="money">${money(t.sub)}</span></div>
-  ${t.top ? `<div class="kv"><span>${t.floorSvc ? 'Minimum for ' + esc((E.S[t.floorSvc] || {}).name || 'this service') + ' on its own' : 'Job minimum top-up'}</span><span class="money">${money(t.top)}</span></div>` : ''}
+  ${t.top ? `<div class="kv"><span>${t.floorSvc ? 'Minimum for a visit with ' + esc(((E.S[t.floorSvc] || {}).name || 'this service').toLowerCase()) : 'Job minimum top-up'}</span><span class="money">${money(t.top)}</span></div>` : ''}
   <div class="kv"><span>GST</span><span class="money">${money(t.gst)}</span></div>
   <div class="kv b"><span>Total</span><span class="money">${money(t.total)}</span></div>
   ${t.tm ? `<div class="kv"><span>T&amp;M deposit (50%)</span><span class="money">${money(t.deposit)}</span></div>` : ''}
@@ -1737,7 +1737,7 @@ function buildPayload() {
   if (tot.plan > 0) lines.push({ itemId: null, name: 'Design and detailed proposal', description: '<p>A measured plan and a detailed written proposal for your project, prepared after your free site visit. Credited in full to the project when you go ahead.</p>', price: +tot.plan.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   if (tot.plan < 0) lines.push({ itemId: null, name: 'Plan fee credit', description: '<p>The design and proposal fee you paid, credited in full to this project.</p>', price: +tot.plan.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   if (tot.winter < 0) lines.push({ itemId: null, name: `Winter rate: ${Math.round(WINTER_PCT * 100)}% off`, description: '<p>For flexible winter scheduling: we book the work between November and March on dry days that suit our crew, and confirm each day with you ahead of time.</p>', price: +tot.winter.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
-  if (tot.top > 0) lines.push({ itemId: null, name: 'Job minimum', description: tot.floorSvc ? '<p>Minimum charge when ' + esc(((E.S[tot.floorSvc] || {}).name || 'this service').toLowerCase()) + ' is booked on its own.</p>' : '<p>Minimum charge for a visit.</p>', price: +tot.top.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
+  if (tot.top > 0) lines.push({ itemId: null, name: 'Job minimum', description: tot.floorSvc ? '<p>Minimum charge for a visit with ' + esc(((E.S[tot.floorSvc] || {}).name || 'this service').toLowerCase()) + ' (waived with regular mowing).</p>' : '<p>Minimum charge for a visit.</p>', price: +tot.top.toFixed(2), quantity: 1, taxPercent1: 5, budgetedHours: 0, include: true, area: '', tier: 'X', sortOrder: sort++ });
   const cf = confidence(job);
   const sum = [`Selected total ${money(tot.pre)} + GST ${money(tot.gst)} = ${money(tot.total)}`, `${num(tot.ph, 1)} person-hours · ${num(tot.crewDays, 1)} crew days (crew of ${job.settings.crew})`,
     `Pricing confidence ${Math.round(cf.score * 100)}%${cf.prov ? ' · ' + num(cf.prov, 1) + ' h on unchecked low-confidence rates' : ''}`];
@@ -1856,7 +1856,7 @@ function vSettings() {
     <label style="margin-top:12px">Crew size</label>${seg('crew', [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}
     <label style="margin-top:12px">Hour-built services priced at</label>${seg('hourly', [['flat', 'Base $80/h'], ['task', 'Task rate class'], ['matrix', 'Service matrix']])}
     <div class="mut sm" style="margin-top:4px">Task rate class charges Specialty work (hardscape, drainage, machine) at ${money(M.rates.Specialty)}/h. Flat and matrix charge ${money(M.rates.Standard)}/h.</div>
-    <label style="margin-top:12px">Job minimum (${money(M.job_min)} before GST${M.services.filter(x => +x.min_alone > M.job_min).map(x => '; ' + esc(x.name) + ' on its own ' + money(+x.min_alone)).join('')})</label>${seg('minOn', [[true, 'Apply'], [false, 'Off']])}
+    <label style="margin-top:12px">Job minimum (${money(M.job_min)} before GST${M.services.filter(x => +x.min_alone > M.job_min).map(x => '; a visit with ' + esc(x.name.toLowerCase()) + ' ' + money(+x.min_alone) + ' unless they have mowing').join('')})</label>${seg('minOn', [[true, 'Apply'], [false, 'Off']])}
     <div class="bar"><button class="s o" data-act="saveDefaults">Use these for new estimates</button></div></div>
   <div class="card"><h2>Client view</h2><div class="mut">Opening Present hides the tabs and settings so the client only sees the proposal. Tap Done in the corner and enter this PIN to get back.</div>
     <label>PIN (4 digits)<input data-exitpin inputmode="numeric" maxlength="4" pattern="[0-9]{4}" value="${esc(exitPin())}"></label></div>

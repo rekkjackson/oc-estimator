@@ -302,9 +302,8 @@ Set in the estimating master, so the field estimator and the website charge the 
 - **Photos available today:** Walkway now shows the brick walkway (`walkway.webp`, was the gravel path that Gravel refresh
   uses); Retaining wall shows the curved block wall (`wall.webp`, was the steps). The reviewer's shot list for new photos
   (lawn renovation, drainage, irrigation, new sod, soil top-up, "Something new", the banner) needs new pictures from jobs.
-- **One price at a time:** a service under its own standalone minimum (aeration alone) leads with that figure everywhere:
-  the service card and the estimate line read "$250.00 on its own, plus GST · $150.00 with other paid work", matching the
-  total; the tile reads "$250 on its own · from $150 with other work".
+- **One price at a time:** a service under its own visit minimum (aeration alone) leads with that figure on the service
+  card and the estimate line, matching the total (wording updated in the review after this one).
 - **Follow-up by choice:** an unfinished quote is saved only when the visitor asks: "Email it" on the estimate (a copy;
   plus one reminder only if "Also send me one reminder if I don't book" is ticked), or on the contact page the unticked
   "If I leave before sending, email me my estimate and one reminder". Typing an email and leaving saves nothing. The
@@ -316,3 +315,21 @@ Set in the estimating master, so the field estimator and the website charge the 
   date, who approves, insurance papers and notes are under "Add property details (optional)". The landing page's strata
   link is now a card above the reviews.
 - The lawn size help no longer says "the grass we mow" (it is shared with aeration, fertilizing and renovation).
+
+## Visit minimum and selector (fourth review, Dec 17, 2026)
+- **Adding work never lowers the price.** The reviewer found aeration + fertilizing on a small lawn cost less than aeration
+  alone ($224.70 against $262.50), because any second paid service dropped the $250 standalone minimum. The rule is now a
+  **visit minimum**: one-time work that includes a service with `min_alone` (core aeration) comes to at least that figure
+  (the highest one if several), whatever else is on the visit; **recurring work waives it** (mowing in the estimator,
+  `M.recurring`; on the website any per-visit or yearly line: mowing, garden care, the irrigation plan). Same rule in
+  `jobFloor` (engine.js) and `OCQ.floorOf` (quote.js); parity and the reference jobs are unchanged (none moved).
+  Aeration + fertilizing: $262.50 at 1,000 and 2,500 sq ft (the minimum covers both), $357.00 at 5,000. With mowing,
+  aeration is its list price. A filer test sweeps aeration with every instantly priced one-time offering, level and size
+  and fails if any combination costs less than either part alone (the old rule fails it).
+- Wording follows: "$250.00 a visit, plus GST · $150.00 with mowing or garden care" on the card when aeration is the only
+  one-time work; "Minimum charge (a visit with core aeration: $250.00)" in the totals; tile "$250 a visit · from $150 with
+  mowing". Estimator: "Minimum for a visit with core aeration"; the Homeworks line says it is waived with regular mowing.
+- **Homes / Strata & commercial selector** above the banner on both pages (`nav.aud`), shown on the residential page's
+  first screen only.
+- Privacy footer no longer mentions an automatic follow-up; strata page says "We'll contact you" (email-only requests
+  are allowed).

@@ -217,7 +217,7 @@ function fromPrice(o) {
     if (o.per !== 'visit' && P.online && P.online.jobMin && P.job_min) v = Math.max(v, P.job_min);
     const alone = (P.services || []).find(x => x.id === o.svc && +x.min_alone > v);
     // a service with its own standalone minimum leads with that figure, and shows the lower rate as what other work saves
-    FROM[o.id] = (alone ? money0(+alone.min_alone) + ' on its own · ' : '') + 'from ' + (Math.round(v) === v ? money0(v) : money(v)) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '') + (alone ? ' with other work' : '');
+    FROM[o.id] = (alone ? money0(+alone.min_alone) + ' a visit · ' : '') + 'from ' + (Math.round(v) === v ? money0(v) : money(v)) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '') + (alone ? ' with mowing' : '');
   }
   return FROM[o.id];
 }
@@ -575,20 +575,22 @@ function shown(l) {
     if (o.startsAt) return ['Most start around ' + money0(o.startsAt), 'plus GST · ' + visitShort().toLowerCase()];
     return l.book ? ['Priced on site', visitShort()] : ['Priced from photos', 'no charge'];
   }
-  // the only priced service, under its own standalone minimum: lead with what it costs on its own (the estimate's figure)
-  if (o.per !== 'visit' && o.per !== 'year') { const T = OCQ.totals(P, lines()); if (T.once.minTop && T.once.floorSvc && T.once.floorSvc === o.svc) return [money(T.once.floor), `on its own, plus GST · ${money(l.sell)} with other paid work`]; }
+  // the only one-time line, under its own visit minimum: lead with what the visit costs (the estimate's figure)
+  if (o.per !== 'visit' && o.per !== 'year') { const T = OCQ.totals(P, lines()); if (T.once.minTop && T.once.floorSvc && T.once.floorSvc === o.svc && T.once.lines.length === 1) return [money(T.once.floor), `a visit, plus GST · ${money(l.sell)} with mowing or garden care`]; }
   const zn = l.s.unsure && o.unsureZones ? `, for ${num(l.q)} zones (we count yours at the first visit)` : '';
   return [money(l.sell), (o.per === 'visit' ? 'per visit, plus GST' : o.per === 'year' ? 'per year, plus GST' : l.times === 2 ? '2 visits, plus GST' : 'plus GST') + zn];
 }
 // the size a "Not sure" range is worked out for, said plainly
 function exampleOf(o) { const Z = P.sizes[o.size], pr = Z.presets[Math.min(o.firstPreset ? 0 : 1, Z.presets.length - 1)]; return `example for about ${num(pr[1])} ${unitOf(Z, pr[1])}`; }
 // one-time work under the job minimum: what it actually comes to, on its own and with the rest of the order
+// the service whose visit minimum applies (the line carrying it)
+function floorName(T) { const l = T.once.lines.find(x => x.o && x.o.svc === T.once.floorSvc) || T.once.lines[0]; return (l && (l.name || (l.o && l.o.name))) || 'this service'; }
 function minNote(l, T) {
   if (l.book || l.check || l.o.per === 'visit' || !(P.online && P.online.jobMin && P.job_min)) return '';
   const T1 = OCQ.totals(P, [l]);
-  if (T.once.minTop && T.once.floorSvc) return `<p class="help mint"><b>${esc(l.o.name)} on its own has a ${money(T.once.floor)} minimum</b>, because the trip and setup are the same however small the lawn: <b>${money(T.once.total)} including GST</b>. Booked with mowing, fertilizing or other work priced here, it’s ${money(l.sell)} plus GST (our usual ${money(P.job_min)} minimum on one-time work). A free site visit or a photo estimate doesn’t count until that work is booked.</p>`;
+  if (T.once.minTop && T.once.floorSvc) return `<p class="help mint"><b>A visit with ${esc(floorName(T).toLowerCase())} has a ${money(T.once.floor)} minimum</b>, because the trip and setup are the same however small the lawn: <b>${money(T.once.total)} including GST</b>${T.once.lines.length > 1 ? ' for your one-time work' : ''}. Other one-time work on the same visit counts toward it. With mowing, garden care or a yearly plan, it’s the usual price${T.once.lines.length === 1 ? ' (' + money(l.sell) + ' plus GST)' : ''}. A free site visit or a photo estimate doesn’t count until that work is booked.</p>`;
   if (T.once.minTop) return `<p class="help mint"><b>One-time work has a ${money(P.job_min)} minimum.</b> Your one-time work comes to ${money(T.once.sub)}, so the minimum applies: <b>${money(T.once.total)} including GST</b>. Another one-time service would count toward the minimum.</p>`;
-  if (T1.once.minTop) return `<p class="help mint">On its own this would be ${money(T1.once.total)} including GST (our ${money(T1.once.floor)} minimum${T1.once.floorSvc ? ' for ' + esc(l.o.name.toLowerCase()) + ' on its own' : ''}). With your other work that minimum doesn't apply.</p>`;
+  if (T1.once.minTop) return `<p class="help mint">On its own this would be ${money(T1.once.total)} including GST (our ${money(T1.once.floor)} minimum${T1.once.floorSvc ? ' for a visit with ' + esc(l.o.name.toLowerCase()) : ''}). ${T.once.floor < T1.once.floor ? 'With your mowing, garden care or yearly plan, that minimum doesn’t apply.' : 'Your one-time work is already over that minimum.'}</p>`;
   return '';
 }
 function confirmHow(l) {
@@ -729,7 +731,7 @@ function totalsTable(T) {
   if (T.once.lines.length) {
     const k = onceKind(T), nm = k === 'yearly' ? 'Yearly plan' : k === 'one-time' ? 'One-time work' : 'One-time work and yearly plan';
     h += row(nm, money(T.once.sub), 's');
-    if (T.once.minTop) h += row(`Minimum charge <span class="muted small">(${T.once.floorSvc ? esc(T.once.lines[0].name.toLowerCase()) + ' on its own: ' + money(T.once.floor) : 'one-time work under ' + money(P.job_min)})</span>`, money(T.once.minTop), 's');
+    if (T.once.minTop) h += row(`Minimum charge <span class="muted small">(${T.once.floorSvc ? 'a visit with ' + esc(floorName(T).toLowerCase()) + ': ' + money(T.once.floor) : 'one-time work under ' + money(P.job_min)})</span>`, money(T.once.minTop), 's');
     h += row('GST (5%)', money(T.once.gst), 's') + row(nm === 'Yearly plan' ? 'Yearly total' : nm === 'One-time work' ? 'One-time total' : 'Total for the year', money(T.once.total), 't');
   }
   return h ? `<table class="sum">${h}</table>` : '';
@@ -741,7 +743,7 @@ function screenPrice(h, L, T) {
   const grp = [['Your price now', L.filter(l => !l.book && !l.check)], [`Confirmed at your ${freeVisit() ? 'free ' : ''}site visit`, L.filter(l => l.book)], ['Priced from your photos', L.filter(l => l.check)]].filter(g => g[1].length);
   const rows = grp.length > 1 ? grp.map(([t, ls]) => `<h3 class="grp">${esc(t)}</h3>` + ls.map(priceRow).join('')).join('') : L.map(priceRow).join('');
   h += `<h2>${instant ? 'Your price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'Your estimate' : 'Your request'}</h2><div class="card">${rows}${totalsTable(T)}`;
-  if (T.once.minTop && T.once.floorSvc) h += `<p class="help">${esc(T.once.lines[0].name)} on its own has a ${money(T.once.floor)} minimum, so ${money(T.once.minTop)} is added. Add mowing, fertilizing or other work priced here and it’s back to ${money(T.once.sub)} plus GST.${L.some(l => l.book || l.check) ? ' If the work from your site visit or photos is booked for the same visit, we take the minimum off.' : ''}</p>`;
+  if (T.once.minTop && T.once.floorSvc) h += `<p class="help">A visit with ${esc(floorName(T).toLowerCase())} has a ${money(T.once.floor)} minimum, so ${money(T.once.minTop)} is added. Other one-time work on the same visit counts toward it; with mowing, garden care or a yearly plan it’s ${money(T.once.sub)} plus GST.${L.some(l => l.book || l.check) ? ' If the work from your site visit or photos is booked for the same visit, it counts toward the minimum too.' : ''}</p>`;
   else if (T.once.minTop) h += `<p class="help">One-time work has a ${money(P.job_min)} minimum, so ${money(T.once.minTop)} is added to reach it. Another one-time service would count toward it.</p>`;
   if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</div>`;
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
@@ -812,7 +814,7 @@ function screenContact(h, L, T) {
   const ar = areaOf(pcNorm(S.pc));
   h += `<h2>Your details</h2><div class="card mini" id="sending"><span class="l">You’re sending</span>${L.map(l => { const [big, small] = shown(l);
       return `<div class="mrow"><span><b>${esc(l.o.name)}</b> <small>${esc(big)}${small ? ' · ' + esc(small) : ''}</small></span><button class="lnk sm rm" data-rm="${l.o.id}" aria-label="Remove ${esc(l.o.name)}">Remove</button></div>`; }).join('')}
-    ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? esc(T.once.lines[0].name) + ' on its own has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
+    ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? 'A visit with ' + esc(floorName(T).toLowerCase()) + ' has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
     <button class="lnk sm" data-addmore="1">+ Add another service</button></div><form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" required>
@@ -867,7 +869,7 @@ function quoteText(L, T, c) {
   out.push('', ...chosen(L));
   if (T.visit.total) out.push('Per visit incl. GST: ' + money(T.visit.total) + (T.visit.firstExtra ? ' (first visit ' + money(T.visit.firstTotal) + ')' : ''));
   if (T.once.total) out.push('One-time total incl. GST: ' + money(T.once.total) + (T.once.minTop ? ' (includes minimum charge)' : ''));
-  if (T.once.floorSvc && L.some(l => l.book || l.check)) out.push('NOTE: ' + T.once.lines[0].name + ' quoted at its ' + money(T.once.floor) + ' standalone minimum. If the site-visit or photo work is booked for the same visit, take the minimum off (' + money(T.once.sub) + ' + GST).');
+  if (T.once.floorSvc && L.some(l => l.book || l.check)) out.push('NOTE: quoted at the ' + money(T.once.floor) + ' minimum for a visit with ' + floorName(T).toLowerCase() + '. If the site-visit or photo work is booked for the same visit, it counts toward that minimum (one-time work now ' + money(T.once.sub) + ' + GST).');
   if (T.check.length) out.push('Price from photos (customer was asked to text photos to the office line): ' + T.check.map(l => l.name).join(', '));
   if (T.book.some(l => !l.outside)) out.push('Site visit: book ' + (freeVisit() ? 'FREE site visit' + (mode() === 'local' ? ' (V9P)' : '') : fee() + ' site assessment (credited)'));
   if (T.book.some(l => l.outside)) out.push('Projects outside Nanaimo–Qualicum: enquiry only, reply honestly');
