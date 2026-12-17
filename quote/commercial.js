@@ -18,6 +18,8 @@ const OPTS = {
 };
 const API = /\.github\.io$/.test(location.hostname) ? '' : '/api/quote';
 const OFFICE = 'office@outsideconcepts.ca', PHONE = '(778) 909-1136', TEL = '+17789091136';
+// a usable phone number: 10 digits (Canada and the US), optionally +1 first and an extension after
+const phoneOK = v => /^1?[2-9]\d{2}[2-9]\d{6}$/.test(String(v || '').replace(/\s*(?:ext\.?|x|#)\s*\d{1,6}\s*$/i, '').replace(/\D/g, ''));
 const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/, PC_RE = /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]) ?(\d[ABCEGHJ-NPRSTV-Z]\d)$/;
 const T0 = Date.now(), $ = q => document.querySelector(q);
 const params = new URLSearchParams(location.search);
@@ -58,7 +60,7 @@ function tsToken() {
   if (!tsKey) return Promise.resolve('');
   if (tsTok) { const t = tsTok; tsTok = ''; setTimeout(() => { try { turnstile.reset(tsWidget); } catch (x) { /* next token on its way */ } }, 50); return Promise.resolve(t); }
   if (tsWidget == null || tsErr) return Promise.resolve('');
-  return new Promise(res => { tsWait = t => { tsTok = ''; res(t); };
+  return new Promise(res => { tsWait = t => { tsTok = ''; setTimeout(() => { try { turnstile.reset(tsWidget); } catch (x) { /* ignore */ } }, 50); res(t); };
     if (tsNeedsTap) tsShow(true);
     const t0 = Date.now(), give = () => { if (tsWait) { if (tsNeedsTap && Date.now() - t0 < 90000) return setTimeout(give, 1000); tsWait = null; tsErr = 'bot check timed out'; tsShow(false); res(''); } };
     setTimeout(give, 3000); });
@@ -96,7 +98,8 @@ $('#cf').addEventListener('submit', async e => {
   document.querySelectorAll('.bad').forEach(x => x.classList.remove('bad'));
   const bad = (id, msg) => { $(id).classList.add('bad'); $(id).focus(); err.textContent = msg; };
   if (!c.nm) return bad('#nm', 'Please enter your name.');
-  if (!c.ph && !c.em) return bad('#ph', 'Please enter a phone number or an email.');
+  if (!c.ph && !c.em) return bad('#ph', 'Enter a phone number or email so we can reach you.');
+  if (c.ph && !phoneOK(c.ph)) return bad('#ph', 'That phone number looks incomplete. Include the area code, or leave it blank and use your email.');
   if (c.em && !EM_RE.test(c.em)) return bad('#em', 'That email doesn’t look right.');
   if (!p.ad) return bad('#ad', 'Please enter the property address.');
   if (v('#pc') && !PC_RE.test(v('#pc').toUpperCase())) return bad('#pc', 'That postal code doesn’t look right (for example V9P 1A1).');
@@ -105,16 +108,20 @@ $('#cf').addEventListener('submit', async e => {
   if (API) {
     err.textContent = 'Sending…';
     const ts = await tsToken();
-    const body = JSON.stringify({ kind: 'commercial', ref, contact: c, property: p, wants: sel.wants, timing: sel.timing, approval: sel.approval, insurance: $('#ins').checked,
-      notes: v('#nt').slice(0, 2000), track, page: location.pathname + location.search, elapsedMs: Date.now() - T0, ts, botcheck: v('#hp') });
+    // same reference on every attempt, so a request that did arrive is never filed twice
+    const payload = { kind: 'commercial', ref, contact: c, property: p, wants: sel.wants, timing: sel.timing, approval: sel.approval, insurance: $('#ins').checked,
+      notes: v('#nt').slice(0, 2000), track, page: location.pathname + location.search, elapsedMs: Date.now() - T0, ts, botcheck: v('#hp') };
     let apiErr = '';
     for (let attempt = 1; attempt <= 2; attempt++) {
+      // verification tokens are single-use, including after a failed storage attempt
+      if (attempt > 1) payload.ts = await tsToken();
+      const body = JSON.stringify(payload);
       const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 12000); let again = false;
       try {
         const r = await fetch(API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body });
         clearTimeout(tmo); const j = await r.json().catch(() => ({}));
         if (r.ok && j.ok) { sending = false; return showDone(c, 'form', j.text === 'sent'); }
-        if (r.status === 400 && j.error === 'missing contact') { sending = false; btn.disabled = false; return bad('#ph', 'Please enter a phone number or an email.'); }
+        if (r.status === 400 && j.error === 'missing contact') { sending = false; btn.disabled = false; return bad('#ph', 'Enter a phone number or email so we can reach you.'); }
         apiErr = r.status + ' ' + (j.error || ''); again = r.status >= 500;
       } catch (x) { clearTimeout(tmo); apiErr = x && x.name === 'AbortError' ? 'timed out' : 'network'; again = true; }
       if (!again || attempt === 2) break;

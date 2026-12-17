@@ -18,20 +18,22 @@ const AREAS = { V9P: ['Parksville, Nanoose Bay and Fairwinds', true], V9K: ['Qua
   V9R: ['Nanaimo', true], V9S: ['Nanaimo', true], V9X: ['South Nanaimo and Cedar', true], V0R: ['Errington, Coombs, Lantzville and rural areas', false] };
 const PC_RE = /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]) ?(\d[ABCEGHJ-NPRSTV-Z]\d)$/;
 const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+// a usable phone number: 10 digits (Canada and the US), optionally +1 first and an extension after
+const phoneOK = v => /^1?[2-9]\d{2}[2-9]\d{6}$/.test(String(v || '').replace(/\s*(?:ext\.?|x|#)\s*\d{1,6}\s*$/i, '').replace(/\D/g, ''));
 const STEPS = ['need', 'where', 'details', 'price', 'book', 'contact'];
 const STEP_NAME = { need: 'Services', where: 'Location', details: 'Details', price: 'Estimate', book: 'Timing', contact: 'Your details' };
 const STAGE_SHORT = { need: 'Services', where: 'Location', details: 'Details', price: 'Estimate', book: 'Timing', contact: 'Contact' };
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
-const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
+const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, remindTo: '', saved: null, pseq: 0, filed: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
   ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1';
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
 // its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
 try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
-function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, pseq: S.pseq, filed: S.filed, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit skips that step
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function selOf(x, tierPick) {
@@ -43,7 +45,10 @@ function selOf(x, tierPick) {
 function restore() {
   try { const d = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (!d || Date.now() - d.at > 12 * 3600e3) return false;
     S.sel = (Array.isArray(d.sel) ? d.sel : []).filter(x => x && off(x.id)).map(x => selOf(x, o => Object.keys(o.tiers)[0]));
-    S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true; S.remind = d.remind === true;
+    S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true;
+    // a reminder belongs to the address it was asked for; an older save without one is not a reminder
+    S.remindTo = typeof d.remindTo === 'string' && EM_RE.test(d.remindTo) ? d.remindTo.slice(0, 160) : ''; S.remind = d.remind === true && !!S.remindTo;
+    S.saved = typeof d.saved === 'string' && EM_RE.test(d.saved) ? d.saved.slice(0, 160) : null; S.pseq = Number.isInteger(d.pseq) && d.pseq > 0 ? d.pseq : 0; S.filed = d.filed === true;
     Object.keys(S.f).forEach(k => { if (d.f && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], d.f[k])) S.f[k] = d.f[k]; });
     if (d.ans && typeof d.ans === 'object') S.ans = cleanAns(d.ans);
     if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'hr', 'nt', 'bud', 'pst'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
@@ -761,7 +766,7 @@ function screenPrice(h, L, T) {
     : S.emOpen ? `<label class="l" for="em0">Your email</label>
       <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1"${S.emBusy ? ' disabled aria-busy="true"' : ''}>${S.emBusy ? 'Sending…' : 'Email it'}</button></div>
       <div class="err small" id="emerr" role="alert">${S.emErr ? `We couldn’t save that just now. Check your connection and try again, or call <a href="tel:${TEL}">${PHONE}</a>.` : ''}</div>
-      <label class="chk"><input type="checkbox" id="rm" ${S.remind ? 'checked' : ''}> <span>Also send me one reminder if I don’t book.</span></label>
+      <label class="chk"><input type="checkbox" id="rm" ${S.remind && S.remindTo === S.em ? 'checked' : ''}> <span>Also send one reminder to this email if I don’t book.</span></label>
       <label class="chk"><input type="checkbox" id="mk" ${S.mk ? 'checked' : ''}> <span>Also send me seasonal reminders and offers. Unsubscribe any time.</span></label>
       <p class="help">We keep your email with these choices only to send you this quote, and one reminder if you tick that box. We never share or sell it.</p>`
     : `<button class="lnk sm" data-emopen="1">Not ready? Email me this ${instant ? 'quote' : 'summary'}</button>`}</div>`;
@@ -822,9 +827,10 @@ function screenContact(h, L, T) {
     ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? 'A visit with ' + esc(floorName(T).toLowerCase()) + ' has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
     <button class="lnk sm" data-addmore="1">+ Add another service</button></div><form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
-    <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" required>
-    <label class="l" for="em">Email <span class="muted small">(optional)</span></label><input class="f" id="em" type="email" autocomplete="email">
-    <label class="chk"><input type="checkbox" id="rm2" ${S.remind ? 'checked' : ''}> <span>If I leave before sending, email me my estimate and one reminder.</span></label>
+    <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" aria-describedby="reachh">
+    <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="reachh">
+    <p class="help" id="reachh">Enter a phone number or email so we can reach you. Both is best.</p>
+    <label class="chk"><input type="checkbox" id="rm2" ${S.remind && S.remindTo === contactEm() ? 'checked' : ''}> <span id="rm2t">${rm2Text(contactEm())}</span></label>
     <label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required>
     ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We text to confirm the arrival time. <button type="button" class="lnk sm inl" data-gobook="1">Change</button></p>` : ''}
     <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1">Change</button></p>
@@ -903,17 +909,24 @@ function priceNow() { if (!S.sel.length) return ''; const T = OCQ.totals(P, line
 const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'priced from photos' : 'site visit';
 
 // ---- unfinished quote: saved only when the visitor asked for it ("Email it", or a reminder box ticked), at most 3 updates.
-// Typing an email and leaving saves nothing (the filer refuses a save without either too).
-// Resolves true only when the server says it stored the quote: "Email it" shows its ✓ on that alone.
-function savePartial(wantsCopy) {
-  const em = EM_RE.test(S.em) ? S.em : EM_RE.test((S.c.em || '').trim()) ? S.c.em.trim() : '';
-  if (!API || S.sent || !S.sel.length || S.partials >= 3 || !em || !(wantsCopy || S.saved || S.remind)) return Promise.resolve(false);
+// A copy goes only to the address confirmed with Email it; a reminder (with the estimate) only to the address shown beside
+// the box when it was ticked. Unticking is sent too, so the filed choice is always the latest: seq orders this browser's
+// saves and the server keeps the newest. Typing an email and leaving saves nothing.
+const remindAddr = () => S.remind && EM_RE.test(S.remindTo || '') ? S.remindTo : '';
+// Resolves true only when the server says it stored the choice: "Email it" shows its ✓ on that alone.
+function savePartial(opt) {
+  opt = opt || {};
+  const copyTo = opt.copyTo || S.saved || '', remindTo = remindAddr(), consent = !!(copyTo || remindTo);
+  if (!API || S.sent || (consent ? !S.sel.length : !S.filed)) return Promise.resolve(false);
   const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null;
-  const key = [em, pc, S.mk, S.remind, L.map(l => l.id + l.tier + l.q + (l.s.unsure ? 'u' : '') + l.s.times).join()].join('|');
-  if (key === S.partialKey && !wantsCopy) return Promise.resolve(false);
-  S.partialKey = key; S.partials++;
-  const body = { kind: 'partial', ref: S.ref, wantsCopy: !!(wantsCopy || S.saved || S.remind), reminder: !!S.remind, email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f,
-    text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
+  const key = [copyTo, remindTo, pc, S.mk, L.map(l => l.id + l.tier + l.q + (l.s.unsure ? 'u' : '') + l.s.times).join()].join('|');
+  if (key === S.partialKey && !opt.force) return Promise.resolve(false);
+  if (consent && S.partials >= 3 && !opt.force) return Promise.resolve(false);   // a withdrawal always goes
+  S.partialKey = key; if (consent) { S.partials++; S.filed = true; } S.pseq = (S.pseq || 0) + 1; keep();
+  const base = { kind: 'partial', ref: S.ref, seq: S.pseq, done: !!opt.done, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
+  const body = !consent ? Object.assign(base, { wantsCopy: false, reminder: false })
+    : Object.assign(base, { wantsCopy: true, copyEmail: copyTo || remindTo, reminder: !!remindTo, reminderEmail: remindTo, email: copyTo || remindTo, postal: pc, area: ar ? ar.name : '', marketing: S.mk,
+      total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f, text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built });
   const fail = () => { if (S.partialKey === key) S.partialKey = ''; return false; };   // a failed save is retried on the next change
   try {
     const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = ac && setTimeout(() => ac.abort(), 15000);
@@ -922,6 +935,18 @@ function savePartial(wantsCopy) {
       .finally(() => clearTimeout(tm));
   } catch (x) { return Promise.resolve(fail()); }
 }
+// the reminder box: asked for one address, the one shown beside it; a different address there later clears the choice
+function setRemind(on, addr) {
+  if (on && !EM_RE.test(addr || '')) return false;
+  S.remind = !!on; S.remindTo = on ? addr : ''; keep(); savePartial(); return true;
+}
+function addrChanged(v) {
+  if (!S.remind || v === S.remindTo) return;
+  S.remind = false; S.remindTo = ''; savePartial();
+  ['rm', 'rm2'].forEach(id => { const b = $('#' + id); if (b) b.checked = false; });
+}
+const contactEm = () => (S.c.em != null ? S.c.em : S.em || '').trim();
+const rm2Text = a => EM_RE.test(a) ? `If I leave before sending, email my estimate and one reminder to <b>${esc(a)}</b>.` : 'If I leave before sending, email me my estimate and one reminder (add your email above first).';
 // ---- anonymous step counter (no name, email, address or postal code): how far a visitor got, screen by screen
 const STAGES = ['service', 'postal', 'details', 'price', 'book', 'form', 'sent'];
 let stepSent = '', stepN = 0, stageMax = -1;
@@ -993,7 +1018,8 @@ async function submit(e) {
   dbg('send pressed');
   const bad = (id, msg) => { err.textContent = msg; const el = $('#' + id); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); } };
   if (!c.nm) return bad('nm', 'Please add your name.');
-  if (!/\d{3}.*\d{3}.*\d{4}/.test(c.ph) && !/@/.test(c.em)) return bad('ph', 'Please add a mobile number (or an email) so we can reach you.');
+  if (!c.ph && !c.em) return bad('ph', 'Enter a phone number or email so we can reach you.');
+  if (c.ph && !phoneOK(c.ph)) return bad('ph', 'That phone number looks incomplete. Include the area code, or leave it blank and use your email.');
   if (c.em && !EM_RE.test(c.em)) return bad('em', 'That email address doesn’t look right.');
   if (!c.ad) return bad('ad', 'Please add the property address.');
   if (!c.pc) { go('where'); return; }
@@ -1022,7 +1048,9 @@ async function submit(e) {
         clearTimeout(tmo);
         const j = await r.json().catch(() => ({}));
         dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
-        if (r.ok && j.ok) { sending = false; S.sent = { how: 'form', c, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent' }; render(); scrollTo(0, 0); step(); return; }
+        // sent: no reminder is needed any more (a copy already asked for still goes)
+        if (r.ok && j.ok) { if (S.filed && S.remind) { S.remind = false; S.remindTo = ''; savePartial({ force: true, done: true }); }
+          sending = false; S.sent = { how: 'form', c, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent' }; render(); scrollTo(0, 0); step(); return; }
         if (r.status === 409) {   // the window filled (or closed) while they were typing: nothing was sent, offer the others
           sending = false; S.visit = null; S.slots = Array.isArray(j.slots) ? j.slots : null; S.c.nm = c.nm; S.c.ph = c.ph; S.c.em = c.em; S.c.ad = c.ad; S.c.nt = c.nt;
           go('book'); const vb = $('#visit'); if (vb) { vb.insertAdjacentHTML('afterbegin', '<div class="err" role="alert">That site visit time was just taken. Please pick another time, or choose no preference, then send again.</div>'); vb.scrollIntoView({ block: 'center' }); }
@@ -1077,7 +1105,7 @@ function renderSent(T, L) {
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.em = ''; S.mk = false; S.remind = false; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.em = ''; S.mk = false; S.remind = false; S.remindTo = ''; S.filed = false; S.pseq = 0; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
@@ -1149,16 +1177,16 @@ function bind() {
   }
   const wh = $('#wh'); if (wh) { if (!S.c.wh) S.c.wh = wh.value; wh.onchange = () => { S.c.wh = wh.value; keep(); }; }
   ['bud', 'pst'].forEach(k => { const el = $('#' + k); if (el) el.onchange = () => { S.c[k] = el.value; keep(); }; });
-  const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); };
-  const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; if (S.saved) { S.partialKey = ''; savePartial(true); } };
+  const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); addrChanged(S.em); };
+  const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; keep(); if (S.filed) savePartial(); };
   const mk2 = $('#mk2'); if (mk2) mk2.onchange = () => { S.mk = mk2.checked; keep(); };
-  const rm = $('#rm'); if (rm) rm.onchange = () => { S.remind = rm.checked; if (S.saved) { S.partialKey = ''; savePartial(true); } };
-  const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { S.remind = rm2.checked; S.partialKey = ''; keep(); };
+  const rm = $('#rm'); if (rm) rm.onchange = () => { const ok = setRemind(rm.checked, (($('#em0') || {}).value || '').trim()); if (!ok) { rm.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
+  const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { const ok = setRemind(rm2.checked, contactEm()); if (!ok) { rm2.checked = false; const e = $('#em'); if (e) { e.setAttribute('aria-invalid', 'true'); e.focus(); } } };
   const sv = document.querySelector('[data-save]');
   if (sv) sv.onclick = async () => { const v = ($('#em0').value || '').trim(); if (S.emBusy) return; if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
     // the ✓ appears only after the server confirms it stored the quote; otherwise the visitor sees an error and can retry
-    S.em = v; S.partials = Math.min(S.partials, 2); S.partialKey = ''; S.emBusy = true; S.emErr = false; render();
-    const ok = await savePartial(true);
+    S.em = v; addrChanged(v); S.partials = Math.min(S.partials, 2); S.emBusy = true; S.emErr = false; render();
+    const ok = await savePartial({ copyTo: v, force: true });
     S.emBusy = false; if (ok) S.saved = v; else { S.emErr = true; S.emOpen = true; } if (S.sent) return; render(); if (!ok && $('#em0')) $('#em0').focus(); };
   if (em0) em0.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (sv) sv.click(); } };
   const f = $('#req');
@@ -1167,6 +1195,8 @@ function bind() {
     // the contact email follows the "email me this quote" box until the visitor changes it here
     ['nm', 'ph', 'em', 'ad', 'hr', 'nt'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, hr: heardFrom() }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;
-      el.oninput = el.onchange = () => { S.c[k] = el.value; el.removeAttribute('aria-invalid'); keep(); if (k !== 'hr' && k !== 'nt') step(); }; });
+      el.oninput = el.onchange = () => { S.c[k] = el.value; el.removeAttribute('aria-invalid');
+        if (k === 'em') { addrChanged(contactEm()); const t = $('#rm2t'); if (t) t.innerHTML = rm2Text(contactEm()); }
+        keep(); if (k !== 'hr' && k !== 'nt') step(); }; });
   }
 }

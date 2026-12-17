@@ -361,5 +361,55 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const rx = await post(cp({ property: { ad: '<script>alert(1)</script>', pc: 'V9K 1A1' }, notes: 'x'.repeat(5000) })), fx = [...store.values()].pop();
   ok('commercial: long notes capped; Qualicum is in the service area', rx.status === 200 && fx.notes.length === 2000 && fx.property.area === 'service area', [rx.status, fx.notes.length, fx.property.area]);
   if (key0 === undefined) delete env.QUO_API_KEY; else env.QUO_API_KEY = key0; }
+// ---- launch review (Dec 17, 2026): withdrawn reminders, the reminder's own address, usable contacts, strata retries
+{ const base = { kind: 'partial', postal: 'V9P 2M9', text: 'x', elapsedMs: 9000 };
+  // a reminder asked for on leaving, then withdrawn: both the estimate email and the reminder are cancelled, addresses dropped
+  await post(Object.assign({}, base, { ref: 'OCQ-261217-WDR1', seq: 1, wantsCopy: true, copyEmail: 'r@example.com', reminder: true, reminderEmail: 'r@example.com', email: 'r@example.com' }));
+  const a = filed('OCQ-261217-WDR1');
+  ok('reminder: filed with its own address', a.reminder === true && a.reminderEmail === 'r@example.com' && a.seq === 1, a);
+  const w = await post({ kind: 'partial', ref: 'OCQ-261217-WDR1', seq: 2, wantsCopy: false, reminder: false, elapsedMs: 9000 }), wj = await w.json(), b = filed('OCQ-261217-WDR1');
+  ok('reminder withdrawn: nothing left to send and no address kept', w.status === 200 && wj.withdrawn === true && b.reminder === false && b.wantsCopy === false && b.withdrawn === true && !b.email && !b.reminderEmail && !b.copyEmail, [wj, b]);
+  // the earlier save arriving after the withdrawal never brings the reminder back
+  const late = await (await post(Object.assign({}, base, { ref: 'OCQ-261217-WDR1', seq: 1, wantsCopy: true, copyEmail: 'r@example.com', reminder: true, reminderEmail: 'r@example.com', email: 'r@example.com' }))).json();
+  ok('an older save arriving late is ignored', late.ok === true && late.stale === true && filed('OCQ-261217-WDR1').reminder === false, [late, filed('OCQ-261217-WDR1')]);
+  // nothing filed before: a withdrawal stores nothing
+  const none = await (await post({ kind: 'partial', ref: 'OCQ-261217-WDR2', seq: 3, wantsCopy: false, reminder: false, elapsedMs: 9000 })).json();
+  ok('a withdrawal with nothing filed stores nothing', none.stored === false && ![...store.keys()].some(k => k.includes('OCQ-261217-WDR2')), none);
+  // copy to the first address, reminder to the corrected one; withdrawing the reminder keeps the copy
+  await post(Object.assign({}, base, { ref: 'OCQ-261217-TWO1', seq: 1, wantsCopy: true, copyEmail: 'first@example.com', reminder: false, email: 'first@example.com' }));
+  await post(Object.assign({}, base, { ref: 'OCQ-261217-TWO1', seq: 2, wantsCopy: true, copyEmail: 'first@example.com', reminder: true, reminderEmail: 'second@example.com', email: 'first@example.com' }));
+  const c = filed('OCQ-261217-TWO1');
+  ok('copy and reminder each keep their own address', c.copyEmail === 'first@example.com' && c.reminderEmail === 'second@example.com' && c.reminder === true && c.wantsCopy === true, c);
+  await post(Object.assign({}, base, { ref: 'OCQ-261217-TWO1', seq: 3, wantsCopy: true, copyEmail: 'first@example.com', reminder: false, email: 'first@example.com' }));
+  const d = filed('OCQ-261217-TWO1');
+  ok('withdrawing the reminder keeps the separately asked-for copy', d.wantsCopy === true && d.copyEmail === 'first@example.com' && d.reminder === false && !d.reminderEmail && d.reminderWithdrawnAt, d);
+  const bad = await post(Object.assign({}, base, { ref: 'OCQ-261217-TWO2', seq: 1, wantsCopy: false, reminder: true, reminderEmail: 'not-an-email', email: 'ok@example.com' }));
+  ok('a reminder never falls back to another address', bad.status === 400 && ![...store.keys()].some(k => k.includes('OCQ-261217-TWO2')), bad.status);
+  // the full request sent: the reminder is cancelled and the record says why
+  await post(Object.assign({}, base, { ref: 'OCQ-261217-DON1', seq: 1, wantsCopy: true, copyEmail: 'd@example.com', reminder: true, reminderEmail: 'd@example.com', email: 'd@example.com' }));
+  await post({ kind: 'partial', ref: 'OCQ-261217-DON1', seq: 2, done: true, wantsCopy: false, reminder: false, elapsedMs: 9000 });
+  ok('sending the request cancels the reminder', filed('OCQ-261217-DON1').reminder === false && filed('OCQ-261217-DON1').completed === true, filed('OCQ-261217-DON1'));
+  // a GitHub read failure is never treated as "nothing filed"
+  const k = 'leads/partial/2026-12/OCQ-261217-WDR1.json', keep = store.get(k); store.set(k, 'not json at all');
+  const rf = await post({ kind: 'partial', ref: 'OCQ-261217-WDR1', seq: 9, wantsCopy: false, reminder: false, elapsedMs: 9000 });
+  ok('an unreadable record is reported, not overwritten blindly', rf.status === 502 && store.get(k) === 'not json at all', rf.status); store.set(k, keep); }
+{ // usable contact: a ten-digit number (optionally +1) or a valid email, on both forms
+  const strata = (ph, em, ref) => ({ kind: 'commercial', ref, contact: { nm: 'Pat Manager', org: 'Strata Plan VIS9', ph, em }, property: { ad: '1 Beach Rd, Parksville', pc: 'V9P 2M9' }, wants: [], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' });
+  const st = async (ph, em, ref) => (await post(strata(ph, em, ref))).status;
+  const r = [await st('250-555-0123', '', 'OCQ-261217-CPH1'), await st('+1 (250) 555-0123', '', 'OCQ-261217-CPH2'), await st('', 'pm@example.com', 'OCQ-261217-CEM1'),
+    await st('', '', 'OCQ-261217-CNO1'), await st('250-555-012', '', 'OCQ-261217-CNO2'), await st('', 'pm@example', 'OCQ-261217-CNO3'), await st('555-0123', 'nope', 'OCQ-261217-CNO4')];
+  ok('strata: phone-only, +1 phone and email-only accepted; blank, nine digits and bad email refused', r.join() === '200,200,200,400,400,400,400', r);
+  ok('strata: refused requests are not filed', !['CNO1', 'CNO2', 'CNO3', 'CNO4'].some(x => [...store.keys()].some(k => k.includes('OCQ-261217-' + x))));
+  const h = await post(payload([pageLine('mow', 'X', 5000, F0, { first: false })], { contact: { nm: 'Short Number', ph: '250-555-012', em: '', ad: '1 Test Rd', pc: 'V9P 2M9' } }));
+  const h2 = await post(payload([pageLine('mow', 'X', 5000, F0, { first: false })], { contact: { nm: 'Email Only', ph: '', em: 'only@example.com', ad: '1 Test Rd', pc: 'V9P 2M9' } }));
+  ok('homes: a nine-digit number alone is refused; email only is accepted', h.status === 400 && h2.status === 200, [h.status, h2.status]); }
+{ // strata retry after a storage failure: a fresh token, the same reference, one record and at most one text
+  const key0 = env.QUO_API_KEY; env.QUO_API_KEY = 'quo-test-key'; const t0 = texts.length;
+  const q = { kind: 'commercial', ref: 'OCQ-261217-CRT1', contact: { nm: 'Retry Person', ph: '250 555 0199', em: '' }, property: { ad: '2 Beach Rd, Parksville', pc: 'V9P 2M9' }, wants: [], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' };
+  failNext = 1; const r1 = await post(q); const r2 = await post(Object.assign({}, q, { ts: 'valid-commercial' })); const r3 = await post(q);
+  const recs = [...store.keys()].filter(k => k.endsWith('OCQ-261217-CRT1.json'));
+  ok('strata retry: first attempt fails, the retry files once, a repeat is a duplicate', r1.status === 502 && r2.status === 200 && r3.status === 200 && recs.length === 1, [r1.status, r2.status, r3.status, recs]);
+  ok('strata retry: one confirmation text', texts.length - t0 === 1, texts.length - t0);
+  if (key0 === undefined) delete env.QUO_API_KEY; else env.QUO_API_KEY = key0; }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

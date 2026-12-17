@@ -365,3 +365,23 @@ Set in the estimating master, so the field estimator and the website charge the 
 - Strata page banner: `img/commercial.avif` / `commercial-sm.avif` / `commercial.jpg`, a licensed courtyard by SHOX ART
   (Pexels), credited in that page's footer. On phones the overlay is darker so the white text stays readable.
   `test_headers.mjs` caps the strata banner (mobile 60 KB, desktop 80 KB with the logo) and the four irrigation cards (80 KB).
+
+## Launch review fixes (Dec 17, 2026)
+- **Unfinished-quote records** (`leads/partial/<YYYY-MM from the ref>/<ref>.json`) now carry separate addresses:
+  `copyEmail` (the address confirmed with "Email it", or the reminder address when the reminder box asked for the
+  estimate too) and `reminderEmail` (only the address shown beside the reminder box when it was ticked). `email` stays
+  for older readers and equals `copyEmail`. A reminder never falls back to another address.
+- **Withdrawals are filed.** Unticking a reminder, or changing the email it was asked for, sends the new choice at once.
+  With neither a copy nor a reminder left, the record is replaced by `{ withdrawn: true, wantsCopy: false,
+  reminder: false }` and the addresses are dropped. A separately asked-for copy is kept. Every save carries `seq`; the
+  filer ignores a save older than the one on file (a late request never brings a reminder back) and refuses to write
+  when it can't read the existing record. The choice and `seq` survive a reload.
+- **Sending the request cancels the reminder** (`completed: true` on the record).
+- **The hourly lead intake must:** send a copy only to `copyEmail` when `wantsCopy` is true; send a reminder only to
+  `reminderEmail` when `reminder` is true; skip records with `withdrawn` or `completed`, and any ref that also has a sent
+  quote; and re-read the record immediately before sending.
+- **Usable contact required** on both pages and in the filer: a 10-digit number (optional +1, extension allowed) or a
+  valid email. Short numbers get "That phone number looks incomplete…" and the other answers stay. Homes no longer marks
+  the phone as required; one line under the two fields says "Enter a phone number or email so we can reach you."
+- **Strata retries** ask for a fresh verification token (same reference), as Homes does; the widget resets after every
+  token. A retry after a storage failure files one record and sends at most one text (filer test).

@@ -24,6 +24,9 @@ const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, 
 // the only answers kept for "How did you hear about us?" (same list as quote/app.js)
 const HEARD = ['Google search', 'A neighbour or friend', 'Door hanger', 'Mail flyer', 'Saw your truck or a job sign', 'Facebook', 'Other'];
 const clean = (v, n = 300) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, n);
+// a usable phone number: 10 digits (Canada and the US), optionally +1 first and an extension after
+const phoneOK = v => /^1?[2-9]\d{2}[2-9]\d{6}$/.test(String(v || '').replace(/\s*(?:ext\.?|x|#)\s*\d{1,6}\s*$/i, '').replace(/\D/g, ''));
+const emailOK = v => /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(String(v || ''));
 const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
 
 // one chosen service as filed for the office systems; numbers only where numbers belong
@@ -135,19 +138,39 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: ok === true });
   }
   if (partial) {
-    const email = clean(q.email, 160);
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return json({ ok: false, error: 'missing email' }, 400);
-    // kept only when the visitor asked: a copy of the quote ("Email it") and/or one reminder. Never a silent save.
-    if (q.wantsCopy !== true && q.reminder !== true) return json({ ok: true, ref, stored: false });
-    const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: q.wantsCopy === true, reminder: q.reminder === true, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
+    // Kept only when the visitor asked: a copy of the quote ("Email it") and/or one reminder, each with its own address.
+    // An unticked reminder is sent too and replaces the earlier save, so a withdrawn choice is never acted on.
+    // seq orders one browser's saves: an older save that arrives late never overwrites a newer choice.
+    const okEm = v => { const e = clean(v, 160); return /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e) ? e : ''; };
+    const copyEmail = q.wantsCopy === true ? okEm(q.copyEmail != null ? q.copyEmail : q.email) : '';
+    const reminderEmail = q.reminder === true ? okEm(q.reminderEmail != null ? q.reminderEmail : q.email) : '';
+    if ((q.wantsCopy === true && !copyEmail) || (q.reminder === true && !reminderEmail)) return json({ ok: false, error: 'missing email' }, 400);
+    const seq = Number.isInteger(q.seq) && q.seq > 0 ? Math.min(q.seq, 1e6) : 0;
+    const m = ref.match(/^OCQ-(\d\d)(\d\d)/), file = `leads/partial/${m ? '20' + m[1] + '-' + m[2] : new Date().toISOString().slice(0, 7)}/${ref}.json`;
+    const prev = await readRecord(env, repo, file);
+    if (prev === 'error') return json({ ok: false, error: 'store failed read' }, 502);
+    if (prev && +prev.rec.seq > seq) return json({ ok: true, ref, stale: true });
+    const now = new Date().toISOString();
+    if (!copyEmail && !reminderEmail) {
+      if (!prev) return json({ ok: true, ref, stored: false });
+      // withdrawn: nothing left to send, and the addresses are not kept
+      const rec = { kind: 'partial', ref, wantsCopy: false, reminder: false, withdrawn: true, completed: q.done === true, withdrawnAt: now, savedAt: prev.rec.savedAt || now, seq, email: '', copyEmail: '', reminderEmail: '' };
+      const ok = await put(env, repo, file, `Unfinished quote ${ref}: choices withdrawn`, rec, true);
+      return ok === true ? json({ ok: true, ref, withdrawn: true }) : json({ ok: false, error: 'store failed ' + ok }, 502);
+    }
+    // email is the address for the copy (or the reminder if no copy was asked for); the reminder only ever goes to reminderEmail
+    const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: !!copyEmail, reminder: !!reminderEmail, seq, savedAt: now, email: copyEmail || reminderEmail, copyEmail, reminderEmail,
+      postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
       total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
+    if (prev && prev.rec.reminder === true && !rec.reminder) rec.reminderWithdrawnAt = now;
+    if (q.done === true) rec.completed = true;   // the full request was sent: never a reminder
     // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
     if (Array.isArray(q.lines)) {
       rec.local = q.local === true; rec.lines = normalizeLines(q.lines.slice(0, 30).map(cleanLine));
       try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
       rec.resume = resumeLink(q, rec);
     }
-    const ok = await put(env, repo, `leads/partial/${rec.savedAt.slice(0, 7)}/${ref}.json`, `Unfinished quote ${ref}`, rec, true);
+    const ok = await put(env, repo, file, `Unfinished quote ${ref}`, rec, true);
     return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
   }
   // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
@@ -175,7 +198,7 @@ export async function onRequestPost({ request, env }) {
     page: clean(q.page, 200), priceList: clean(q.priceList, 20),
     country: (request.cf && request.cf.country) || '',
   };
-  if (!rec.contact.name || !(rec.contact.phone || rec.contact.email)) return json({ ok: false, error: 'missing contact' }, 400);
+  if (!rec.contact.name || !(phoneOK(rec.contact.phone) || emailOK(rec.contact.email))) return json({ ok: false, error: 'missing contact' }, 400);
   if (!trusted) rec.subject = '[REVIEW] ' + rec.subject;
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
   try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
@@ -266,7 +289,7 @@ export function commercialRecord(q, { ref, hp, botCheck, track, postal }, P = PR
 async function fileCommercial(env, request, q, ctx) {
   const rec = commercialRecord(q, ctx);
   rec.country = (request.cf && request.cf.country) || '';
-  if (!rec.contact.name || !(rec.contact.phone || rec.contact.email)) return json({ ok: false, error: 'missing contact' }, 400);
+  if (!rec.contact.name || !(phoneOK(rec.contact.phone) || emailOK(rec.contact.email))) return json({ ok: false, error: 'missing contact' }, 400);
   if (!rec.property.address && !rec.property.name) return json({ ok: false, error: 'missing property' }, 400);
   const ok = await put(env, ctx.repo, `leads/commercial/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Strata/commercial request ${rec.ref} — ${rec.contact.name}`, rec, false);
   if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
@@ -390,6 +413,16 @@ function readJsonFile(content) {
   const buffer = Uint8Array.from(atob(content), c => c.charCodeAt(0));
   return JSON.parse(new TextDecoder().decode(buffer));
 }
+// a filed record: null when there is none, 'error' when GitHub could not be read (never treated as "none")
+async function readRecord(env, repo, file) {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/contents/${file}`, { headers: GH(env) });
+    if (r.status === 404) return null;
+    if (!r.ok) return 'error';
+    const j = await r.json(); const rec = readJsonFile(String(j.content || '').replace(/\s/g, ''));
+    return rec && typeof rec === 'object' ? { rec } : 'error';
+  } catch (x) { return 'error'; }
+}
 // null for a new reference, otherwise only return whether this customer's
 // original quote holds precisely the requested window. No contact data leaves the worker.
 async function findVisit(env, repo, file, rec, want) {
@@ -456,7 +489,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-17d', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-17e', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
