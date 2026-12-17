@@ -12,7 +12,7 @@ const OPTS = {
   "type": ["Strata or HOA", "Apartment or rental building", "Commercial or retail", "Office or industrial", "Institution or non-profit", "Other"],
   "grounds": ["Small (under a quarter acre)", "Medium (a quarter acre to 1 acre)", "Large (1 to 3 acres)", "Very large (over 3 acres)", "Not sure"],
   "count": ["1 property", "2 to 5 properties", "6 or more properties"],
-  "wants": ["Regular grounds maintenance", "Spring and fall cleanups", "Hedge, shrub and tree pruning", "Irrigation", "Monthly property inspection and report", "Landscape improvements or a project", "Something else"],
+  "wants": ["Regular grounds maintenance", "Spring and fall cleanups", "Hedge, shrub and tree pruning", "Irrigation", "Landscape improvements or a project", "Something else"],
   "timing": ["Contract starting this spring", "As soon as possible", "Budgeting for next year", "Just gathering prices"],
   "approval": ["Council or board vote", "Property manager decides", "Owner decides", "Not sure"]
 };

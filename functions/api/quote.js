@@ -230,7 +230,7 @@ export const COMMERCIAL = {
   type: ['Strata or HOA', 'Apartment or rental building', 'Commercial or retail', 'Office or industrial', 'Institution or non-profit', 'Other'],
   grounds: ['Small (under a quarter acre)', 'Medium (a quarter acre to 1 acre)', 'Large (1 to 3 acres)', 'Very large (over 3 acres)', 'Not sure'],
   count: ['1 property', '2 to 5 properties', '6 or more properties'],
-  wants: ['Regular grounds maintenance', 'Spring and fall cleanups', 'Hedge, shrub and tree pruning', 'Irrigation', 'Monthly property inspection and report', 'Landscape improvements or a project', 'Something else'],
+  wants: ['Regular grounds maintenance', 'Spring and fall cleanups', 'Hedge, shrub and tree pruning', 'Irrigation', 'Landscape improvements or a project', 'Something else'],
   timing: ['Contract starting this spring', 'As soon as possible', 'Budgeting for next year', 'Just gathering prices'],
   approval: ['Council or board vote', 'Property manager decides', 'Owner decides', 'Not sure'],
 };
@@ -456,7 +456,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-17c', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-17d', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

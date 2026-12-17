@@ -84,7 +84,7 @@ Page: `/quote/commercial` (`quote/commercial.html`, `commercial.js`, `commercial
 quote ("Strata, commercial or property manager? Request a site walk"). No prices: they describe the property and what they need,
 and the office books a site walk and sends a written proposal. Asks: name, role, strata/business name, management company,
 phone or email, address, postal code, units, type of property, size of the grounds, number of properties, what they need
-(grounds maintenance, cleanups, pruning, irrigation, **monthly property inspection and report**, projects), timing, proposal
+(grounds maintenance, cleanups, pruning, irrigation, projects), timing, proposal
 due date, who approves, and whether they need a certificate of insurance and WorkSafeBC clearance.
 - Sent as kind `"commercial"` to `/api/quote`, filed as `leads/commercial/<YYYY-MM>/<ref>.json` (same OCQ- reference format,
   same guards, Turnstile and text-back; the text says we'll call within one business day to set up a site walk).

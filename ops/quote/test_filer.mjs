@@ -330,16 +330,16 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const cp = (over = {}) => Object.assign({ kind: 'commercial', ref: 'OCQ-261217-C' + String(++n).padStart(3, '0'),
     contact: { nm: 'Pat Manager', role: 'Property manager', org: 'Strata Plan VIS1234', mgmt: 'Island Mgmt', ph: '250 555 0100', em: 'pat@example.com' },
     property: { ad: '100 Beach Rd, Parksville', pc: 'v9p2m9', units: '48', type: 'Strata or HOA', grounds: 'Large (1 to 3 acres)', count: '1 property', deadline: '2027-02-15' },
-    wants: ['Regular grounds maintenance', 'Monthly property inspection and report', 'Free pizza', 'Regular grounds maintenance'], timing: 'Contract starting this spring', approval: 'Council or board vote',
+    wants: ['Regular grounds maintenance', 'Irrigation', 'Monthly property inspection and report', 'Free pizza', 'Regular grounds maintenance'], timing: 'Contract starting this spring', approval: 'Council or board vote',
     insurance: true, notes: 'Current contract ends March 31.', track: { src: 'web-strata' }, page: '/quote/commercial', elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' }, over);
   const key0 = env.QUO_API_KEY; env.QUO_API_KEY = 'quo-test-key'; const t0 = texts.length;
   const p = cp(), r = await post(p), j = await r.json(), path0 = [...store.keys()].find(k => k.endsWith(p.ref + '.json')), rec = path0 && store.get(path0);
   ok('commercial request is filed under leads/commercial', r.status === 200 && j.ok && /^leads\/commercial\/\d{4}-\d{2}\/OCQ-261217-C\d{3}\.json$/.test(path0 || ''), [r.status, j, path0]);
   ok('commercial: contact, property and choices kept; postal normalized; local area', rec.kind === 'commercial' && rec.contact.organization === 'Strata Plan VIS1234' && rec.contact.role === 'Property manager'
     && rec.property.postal === 'V9P 2M9' && rec.property.area === 'local' && rec.property.units === 48 && rec.property.type === 'Strata or HOA' && rec.proposalDue === '2027-02-15' && rec.needsInsuranceDocs === true && rec.approval === 'Council or board vote', rec);
-  ok('commercial: options not on the page are dropped, duplicates removed', rec.wants.join('|') === 'Regular grounds maintenance|Monthly property inspection and report', rec.wants);
+  ok('commercial: options not on the page are dropped, duplicates removed', rec.wants.join('|') === 'Regular grounds maintenance|Irrigation', rec.wants);
   ok('commercial: no prices or lines filed', !('lines' in rec) && !('totals' in rec) && !('priceCheck' in rec), Object.keys(rec));
-  ok('commercial: subject and office text', rec.subject === 'Strata / commercial request — Strata Plan VIS1234' && /^STRATA \/ COMMERCIAL REQUEST OCQ-/.test(rec.text) && /Wants: Regular grounds maintenance; Monthly property inspection and report/.test(rec.text) && /Proposal due: 2027-02-15/.test(rec.text) && !/\n\n\n/.test(rec.text), rec.text);
+  ok('commercial: subject and office text', rec.subject === 'Strata / commercial request — Strata Plan VIS1234' && /^STRATA \/ COMMERCIAL REQUEST OCQ-/.test(rec.text) && /Wants: Regular grounds maintenance; Irrigation$/m.test(rec.text) && /Proposal due: 2027-02-15/.test(rec.text) && !/\n\n\n/.test(rec.text), rec.text);
   const tx = texts.slice(t0);
   ok('commercial: one text-back about a site walk, nothing typed by the visitor except the first name', j.text === 'sent' && tx.length === 1 && /^Hi Pat, it's Outside Concepts Landscaping\. Thanks for your request \(OCQ-261217-C\d{3}\)\. We'll call within one business day to set up a site walk/.test(tx[0].body.content) && !/VIS1234|Beach/.test(tx[0].body.content), tx);
   const again = await (await post(p)).json();
