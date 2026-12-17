@@ -33,7 +33,7 @@ const taskIds = new Set(), matIds = new Set();
 const pubServices = services.map(s => {
   (s.tasks || []).forEach(t => taskIds.add(t));
   const slots = (s.slots || []).map(sl => { if (sl.def) matIds.add(sl.def); const o = { slot: sl.slot, label: sl.label, def: sl.def, on: sl.on, tasks: sl.tasks, depth: sl.depth }; if (sl.per1000 != null) o.per1000 = sl.per1000; return o; });
-  const keep = ['id', 'name', 'unit', 'kind', 'min', 'base', 'above', 'inc', 'inc_price', 'above2', 'inc2_price', 'tasks', 'on', 'custom_on', 'tm', 'tm_rate', 'fee'];
+  const keep = ['id', 'name', 'unit', 'kind', 'min', 'base', 'above', 'inc', 'inc_price', 'above2', 'inc2_price', 'tasks', 'on', 'custom_on', 'tm', 'tm_rate', 'fee', 'min_alone'];
   const o = {}; for (const k of keep) if (s[k] !== undefined) o[k] = s[k];
   for (const k of ['base_ph', 'inc_ph', 'inc2_ph', 'fee_hrs']) if (s[k] !== undefined) o[k] = s[k];  // budget hours: needed for crew-days (travel per appointment); never shown
   o.slots = slots;

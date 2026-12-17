@@ -467,10 +467,17 @@
     }
 
     // ---- job totals for a tier selection ('chosen' or a forced tier F/S/P) ----
+    // the job minimum: M.job_min, or a service's own standalone minimum (min_alone, e.g. core aeration on its own, Dec 2026)
+    // when it is the only priced service in the job. With any other work the usual job minimum applies.
+    function jobFloor(sidList) {
+      const ids = [...new Set(sidList || [])], s = ids.length === 1 ? S[ids[0]] : null;
+      return s && +s.min_alone > M.job_min ? { min: +s.min_alone, sid: s.id } : { min: M.job_min, sid: null };
+    }
     const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement/;
     function jobTotals(job, P, force, cal, mpx) {
       const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal, mp: mpx || null };
       let sub = 0, cost = 0, ph = 0, tm = 0, flags = [], issues = [];
+      const sids = new Set();   // services with a price in this job: one service alone can carry its own minimum (min_alone)
       const areas = job.areas.map(a => {
         const opts = Object.assign({ f: a.f }, opts0);
         let at = 0;
@@ -479,6 +486,7 @@
           const t = force ? (ts.includes(force) ? force : (ts.length === 1 ? ts[0] : chosenTier(it))) : chosenTier(it);
           const r = priceItem(it, t, opts, P);
           at += r.sell; cost += r.cost; ph += r.ph; if (r.tm) tm += r.sell;
+          if (r.sell > 0) sids.add(it.kind === 'svc' ? it.svc : 'other:' + (it.fam || it.kind));
           r.flags.forEach(x => flags.push(it.title ? it.title + ': ' + x : x));
           r.flags.forEach(x => issues.push({ aid: a.id, iid: it.id, t, msg: x }));
           // blocking problems on the other options show in the proposal too
@@ -488,13 +496,13 @@
         sub += at;
         return { a, total: at, items };
       });
-      const top = (job.settings.minOn !== false && sub > 0 && sub < M.job_min) ? M.job_min - sub : 0;
+      const fl = jobFloor([...sids]), top = (job.settings.minOn !== false && sub > 0 && sub < fl.min) ? fl.min - sub : 0;
       const pre = sub + top, gst = pre * M.gst;
-      return { areas, sub, top, pre, gst, total: pre + gst, cost, margin: pre - cost, mpct: pre ? (pre - cost) / pre : 0, ph,
+      return { areas, sub, top, floor: fl.min, floorSvc: fl.sid, pre, gst, total: pre + gst, cost, margin: pre - cost, mpct: pre ? (pre - cost) / pre : 0, ph,
         crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, assessFee, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, sizeFt, hedgeFloor, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, assessFee, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, sizeFt, hedgeFloor, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, jobFloor, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
   const api = { Engine, TIERS, TIER_NAME };

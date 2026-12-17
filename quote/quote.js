@@ -47,6 +47,14 @@
     return out;
   }
 
+  // the job minimum for this request: P.job_min, or a service's own standalone minimum (min_alone in the price list, e.g.
+  // core aeration on its own) when it is the only service asked for. Any other service, priced or not, makes it P.job_min:
+  // the same rule as the estimator's jobFloor (engine.js), checked by ops/quote/parity.js.
+  function floorOf(P, lines) {
+    const ids = [...new Set((lines || []).map(l => (!l.book && !l.check && l.o && l.o.svc) || 'other:' + l.id))];
+    const s = ids.length === 1 ? (P.services || []).find(x => x.id === ids[0]) : null;
+    return s && +s.min_alone > P.job_min ? { min: +s.min_alone, sid: s.id, name: (lines[0].o && lines[0].o.name) || s.name } : { min: P.job_min, sid: null };
+  }
   function totals(P, lines) {
     const gst = P.gst, priced = lines.filter(l => !l.book && !l.check);
     const sum = ls => r2(ls.reduce((a, l) => a + l.sell, 0));
@@ -56,8 +64,8 @@
     const extraFirst = r2(visit.reduce((a, l) => a + (l.first && l.firstSell ? l.firstSell - l.sell : 0), 0));
     const fSub = r2(vSub + extraFirst);
     return {
-      once: (() => { const minTop = P.online && P.online.jobMin && P.job_min && oSub > 0 && oSub < P.job_min ? r2(P.job_min - oSub) : 0, pre = r2(oSub + minTop);
-        return { lines: once, sub: oSub, minTop, pre, gst: r2(pre * gst), total: r2(pre * (1 + gst)) }; })(),
+      once: (() => { const fl = floorOf(P, lines), minTop = P.online && P.online.jobMin && P.job_min && oSub > 0 && oSub < fl.min ? r2(fl.min - oSub) : 0, pre = r2(oSub + minTop);
+        return { lines: once, sub: oSub, minTop, floor: fl.min, floorSvc: fl.sid, pre, gst: r2(pre * gst), total: r2(pre * (1 + gst)) }; })(),
       visit: { lines: visit, sub: vSub, gst: r2(vSub * gst), total: r2(vSub * (1 + gst)),
         firstExtra: extraFirst, firstSub: fSub, firstTotal: r2(fSub * (1 + gst)) },
       check: lines.filter(l => !l.book && l.check),
@@ -142,6 +150,6 @@
   // the yes/no of each required question
   const unanswered = (P, o, ans) => asksOf(P, o).filter(a => a.req && askOn(a, ans) && !(ans || {})[a.id]).map(a => a.id);
 
-  const api = { item, line, totals, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
+  const api = { item, line, totals, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);

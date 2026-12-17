@@ -628,5 +628,20 @@ with sync_playwright() as p:
     check('no page errors (plan comparison)', not errs, '; '.join(errs))
     b.close()
 
+    # standalone minimum: aeration on its own is $250 before GST, explained; with mowing it is the list price
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    check('aeration alone: the details screen explains its own minimum', 'on its own has a $250.00 minimum' in pg.inner_text('#c-aerate') and '$262.50' in pg.inner_text('#bar'), [pg.inner_text('#c-aerate')[-500:], pg.inner_text('#bar')])
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    check('aeration alone: the estimate shows the top-up and how to avoid it', 'core aeration on its own: $250.00' in pg.inner_text('table.sum') and 'Add mowing or any other service' in pg.inner_text('#app'), pg.inner_text('table.sum'))
+    pg.click('[data-addmore]')
+    pg.wait_for_timeout(300)
+    check('tiles: aeration says its low price is with other work', 'with other work' in pg.inner_text('.tile[data-tog=aerate]'), pg.inner_text('.tile[data-tog=aerate]'))
+    check('no page errors (standalone minimum)', not errs, '; '.join(errs))
+    b.close()
+
 print(f'quote page: {CHECKS[0]} checks, {len(FAILS)} failed')
 sys.exit(1 if FAILS else 0)

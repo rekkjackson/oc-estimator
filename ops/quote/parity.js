@@ -34,7 +34,7 @@ for (const f of F) for (const o of priced) for (const t of Q.tiersOf(o)) for (co
 const V9P = ['parksville', 'nanoose bay', 'nanoose', 'fairwinds'];
 for (const town of V9P) if ((M.travel || {})[town] !== 0) fail('SETUP', 'estimator travel for ' + town + ' is not 0; online prices promise no travel in V9P');
 const estTotal = (ls, town) => { const t = EF.jobTotals(job(ls, town), {}, null, null, null); const lg = ctx.logistics(job(ls, town), null).reduce((a, x) => a + x.sell, 0);
-  const sub = t.sub + lg, top = sub > 0 && sub < M.job_min ? M.job_min - sub : 0; return (sub + top) * (1 + M.gst); };
+  const fl = t.floor || M.job_min, sub = t.sub + lg, top = sub > 0 && sub < fl ? fl - sub : 0; return (sub + top) * (1 + M.gst); };
 // photo-quoted services carry a list price for the office but never count in a customer's online total
 const one = priced.filter(o => o.per !== 'visit' && !o.photo);
 const combos = [];

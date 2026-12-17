@@ -253,5 +253,11 @@ const send = async p => { const r = await post(p); return { status: r.status, bo
   for (const v of ['tight', 'stairs', 'carry']) { const pl = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w' }); pl.ans = { lawnlook: 'open', reach: v };
     const r3 = await send(payload([pl]));
     ok(`access "${v}" sent as an instant price is flagged: answers need photos`, /answers need photos/.test(r3.rec.priceCheck), r3.rec.priceCheck); } }
+// standalone minimum (Dec 16): core aeration booked on its own is topped up to its own minimum; with any other service the usual job minimum
+{ const a = pageLine('aerate', 'X', 3000, F0), m = pageLine('mow', 'X', 3000, F0, { first: false, freq: '1w' });
+  const r = await send(payload([a])), r2 = await send(payload([a, m]));
+  const own = P.services.find(x => x.id === 474918).min_alone;
+  ok('aeration alone: topped up to its own minimum', r.rec.priceCheck === 'ok' && r.rec.totals.oneTime === Math.round(own * 1.05 * 100) / 100 && r.rec.totals.minimumTopUp === Math.round((own - a.price) * 100) / 100, r.rec.totals);
+  ok('aeration with mowing: no standalone minimum', r2.rec.priceCheck === 'ok' && r2.rec.totals.minimumTopUp === null && r2.rec.totals.oneTime === Math.round(a.price * 1.05 * 100) / 100, r2.rec.totals); }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

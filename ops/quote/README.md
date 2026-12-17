@@ -251,3 +251,17 @@ Owner decisions (Dec 16, 2026):
   only if the plan ever costs less than the visits; today it costs the same, so no saving is claimed.
 - Not done here, by earlier owner decision: service minimums (in the estimating master, then `refresh.sh`), photo upload
   (photos come by text), a "Recommended" level badge (needs the owner's pick).
+
+## Minimums (Dec 16, 2026, master v7.21)
+Set in the estimating master, so the field estimator and the website charge the same (verify.js, parity.js, reference jobs re-recorded).
+- Seasonal cleanup: Foundation $250 (was $160), Signature $325 (was $240; kept above Foundation so the levels still differ),
+  Premier $400 (unchanged). Leaf & debris cleanup $250 (was $160). Online these move the smallest size's typical range to
+  $250–$330 and $250–$380.
+- Core aeration: $150 with any other work, **$250 when it is the only service** (new `min_alone` on a master service).
+  The engine's `jobFloor` (engine.js) makes the job minimum the service's `min_alone` when every priced item in the job is
+  that service; `jobTotals` returns it as `floor` / `floorSvc`, and the estimator shows the top-up as "Minimum for … on its
+  own". The website does the same in `OCQ.floorOf` (quote.js): any other service in the request, priced, photo or site
+  visit, brings it back to the usual $149.99 job minimum. The page says so where it applies, and the tile reads
+  "from $150 with other work".
+- Unchanged: the $149.99 job minimum on other one-time work, fertilizing ($45, so the job minimum applies on its own),
+  storm debris cleanup ($160, not offered online).
