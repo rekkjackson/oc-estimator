@@ -685,6 +685,25 @@
    "sizeLegend": "Lawn to renovate"
   },
   {
+   "id": "drainage",
+   "group": "Lawn & garden upgrades",
+   "name": "Lawn drainage assessment",
+   "svc": 474812,
+   "size": "lawn",
+   "m": "area",
+   "factors": [],
+   "lead": "Water that sits on the lawn for a day or more: we find where it collects and why, then price the fix.",
+   "scope": "",
+   "img": "img/work/lawn.webp",
+   "imgPos": "center",
+   "book": true,
+   "incl": [
+    "check|Where the water collects and where it can go",
+    "dig|A test hole to see the soil and how fast it drains",
+    "note|Options in writing: from aeration and topdressing to a French drain"
+   ]
+  },
+  {
    "id": "newbed",
    "group": "Lawn & garden upgrades",
    "name": "New garden bed",
@@ -1626,6 +1645,10 @@
          11
         ]
        ]
+      },
+      "tierD": {
+       "S": "start-up, a summer tune-up and winterizing",
+       "P": "start-up, two summer tune-ups and winterizing"
       }
      },
      {
@@ -1809,6 +1832,7 @@
      "fert",
      "mow",
      "lawnreno",
+     "drainage",
      "newlawn"
     ],
     "imgPos": "25% 30%"
@@ -2612,19 +2636,19 @@
    "startup": [
     {
      "id": "irrcare",
-     "t": "A yearly plan books start-up and winterizing together, at the same price as the visits on their own."
+     "t": "A yearly plan books start-up and winterizing together, and never costs more than booking the visits one at a time."
     }
    ],
    "winterize": [
     {
      "id": "irrcare",
-     "t": "A yearly plan books start-up and winterizing together, at the same price as the visits on their own."
+     "t": "A yearly plan books start-up and winterizing together, and never costs more than booking the visits one at a time."
     }
    ],
    "tuneup": [
     {
      "id": "irrcare",
-     "t": "The Signature yearly plan includes start-up, this tune-up and winterizing, at the same price as the three visits."
+     "t": "The Signature yearly plan includes start-up, this tune-up and winterizing, and never costs more than booking the three visits one at a time."
     }
    ],
    "gardencare": [
@@ -2673,6 +2697,24 @@
      "Exploring ideas"
     ]
    }
-  }
+  },
+  "recommendIf": [
+   {
+    "if": [
+     "wetlong",
+     "days"
+    ],
+    "id": "drainage",
+    "t": "Water that sits for days needs more than aeration. We look at where it collects and why on the same free visit."
+   },
+   {
+    "if": [
+     "wetlong",
+     "day"
+    ],
+    "id": "drainage",
+    "t": "A lawn that stays wet for a day can need more than aeration. We can check the drainage at the same time."
+   }
+  ]
  }
 }

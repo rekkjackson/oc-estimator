@@ -603,7 +603,20 @@ with sync_playwright() as p:
         mow = float(re.search(r'\$(\d+\.\d\d)', pg.inner_text('#p-mow .pp')).group(1))
         check('property: the slope figure adds up (steep is 1.4x flat)', abs(mow - float(m.group(1)) * 1.4 / 0.4) < 0.02, [mow, m.group(1)])
     check('price lines: say what the slope did', 'includes steep slope' in pg.inner_text('#p-mow') and 'includes steep slope' in pg.inner_text('#p-aerate'), pg.inner_text('#p-mow'))
+    rec = pg.inner_text('.recs') if pg.locator('.recs').count() else ''
+    check('findings: standing water for days recommends a drainage look', 'Lawn drainage assessment' in rec, rec)
     check('no page errors (property summary)', not errs, '; '.join(errs))
+    b.close()
+
+    # aeration-only requests: the yard size is the lawn area, not the lawn we mow
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    prop = pg.inner_text('#prop') if pg.locator('#prop').count() else ''
+    check('property: aeration alone says lawn area', 'Lawn area' in prop and 'we mow' not in prop, prop)
     b.close()
 
     b, pg, errs, sent = open_quote(p, '?s=mow', keep_pc='V9P 2M9')
@@ -621,10 +634,23 @@ with sync_playwright() as p:
     pg.click('[data-tier=irrcare][data-t=S]')
     pg.wait_for_timeout(200)
     cmp_ = pg.inner_text('.help.cmp') if pg.locator('.help.cmp').count() else ''
-    check('plan: Signature shown against its three visits booked one at a time, same price, no made-up saving', 'Signature is 3 visits' in cmp_ and 'that’s $410.00' in cmp_ and 'Same price' in cmp_ and 'saves' not in cmp_, cmp_)
+    check('plan: 6 zones Signature against three separate visits, each at the job minimum', 'Signature: $410.00 a year' in cmp_ and '$459.98' in cmp_ and 'The plan saves you $49.98 a year' in cmp_ and '$149.99 minimum' in cmp_, cmp_)
     pg.click('[data-tier=irrcare][data-t=P]')
     pg.wait_for_timeout(200)
-    check('plan: Premier counts two tune-ups', '2 × summer tune-up' in pg.inner_text('.help.cmp') and '$570.00' in pg.inner_text('.help.cmp'), pg.inner_text('.help.cmp'))
+    check('plan: Premier counts two tune-ups', '2 × summer tune-up' in pg.inner_text('.help.cmp'), pg.inner_text('.help.cmp'))
+    pg.click('[data-pre=irrcare][data-i="3"]')
+    pg.wait_for_timeout(200)
+    pg.click('[data-tier=irrcare][data-t=S]')
+    pg.wait_for_timeout(200)
+    cmp_ = pg.inner_text('.help.cmp') if pg.locator('.help.cmp').count() else ''
+    check('plan: 12 zones Signature is the same price, no made-up saving', 'The plan is the same price' in cmp_ and 'saves' not in cmp_, cmp_)
+    pg.click('[data-tier=irrcare][data-t=P]')
+    pg.wait_for_timeout(200)
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    tl = pg.inner_text('.tl') if pg.locator('.tl').count() else ''
+    check('schedule: Premier shows both summer tune-ups, by name and as bars', 'two summer tune-ups' in tl and pg.locator('.tl .tlr').first.locator('.tlb i').count() == 4, tl)
     check('no page errors (plan comparison)', not errs, '; '.join(errs))
     b.close()
 
@@ -636,11 +662,52 @@ with sync_playwright() as p:
     nxt(pg)
     if 'About the yard' in h2(pg):
         nxt(pg)
-    check('aeration alone: the estimate shows the top-up and how to avoid it', 'core aeration on its own: $250.00' in pg.inner_text('table.sum') and 'Add mowing or any other service' in pg.inner_text('#app'), pg.inner_text('table.sum'))
+    check('aeration alone: the estimate shows the top-up and how to avoid it', 'core aeration on its own: $250.00' in pg.inner_text('table.sum') and 'Add mowing, fertilizing or other work' in pg.inner_text('#app'), pg.inner_text('table.sum'))
     pg.click('[data-addmore]')
     pg.wait_for_timeout(300)
     check('tiles: aeration says its low price is with other work', 'with other work' in pg.inner_text('.tile[data-tog=aerate]'), pg.inner_text('.tile[data-tog=aerate]'))
     check('no page errors (standalone minimum)', not errs, '; '.join(errs))
+    b.close()
+
+    def to_contact(pg):
+        for _ in range(4):
+            if 'Your details' in h2(pg):
+                return
+            if pg.locator('#wh').count() and pg.locator('#wh').input_value() == '':
+                pg.select_option('#wh', index=1)
+            if pg.locator('.vbtn:not(.none)').count():
+                pg.locator('.vbtn:not(.none)').first.click()
+            pg.wait_for_timeout(200)
+            nxt(pg)
+
+    # the contact page shows the same total as the estimate, minimum included
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    to_contact(pg)
+    snd = pg.inner_text('#sending') if pg.locator('#sending').count() else ''
+    check('contact: aeration alone shows the total with its minimum', '$262.50' in snd and 'minimum' in snd, snd)
+    check('no page errors (contact totals)', not errs, '; '.join(errs))
+    b.close()
+
+    # removing a service on the contact page says what the price is now
+    b, pg, errs, sent = open_quote(p, '?s=mow,aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=mow][data-i="1"]')
+    pg.click('[data-first=mow][data-v="0"]')
+    ans(pg, ('lawnlook', 'open'), ('reach', 'yes'))
+    nxt(pg)
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    to_contact(pg)
+    pg.click('#sending [data-rm=mow]')
+    pg.wait_for_timeout(300)
+    note = pg.inner_text('.note.undo') if pg.locator('.note.undo').count() else ''
+    check('contact: removing mowing shows the new price with the aeration minimum', 'Your price is now' in note and '$262.50' in note and '$262.50' in pg.inner_text('#sending'), [note, pg.inner_text('#sending')[-300:]])
+    check('no page errors (contact removal)', not errs, '; '.join(errs))
     b.close()
 
 print(f'quote page: {CHECKS[0]} checks, {len(FAILS)} failed')

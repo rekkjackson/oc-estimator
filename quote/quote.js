@@ -48,10 +48,12 @@
   }
 
   // the job minimum for this request: P.job_min, or a service's own standalone minimum (min_alone in the price list, e.g.
-  // core aeration on its own) when it is the only service asked for. Any other service, priced or not, makes it P.job_min:
-  // the same rule as the estimator's jobFloor (engine.js), checked by ops/quote/parity.js.
+  // core aeration on its own) when it is the only service PRICED here. Only paid work priced in the request (mowing,
+  // fertilizing, another instant service) counts as other work: a free site visit or a photo estimate is not yet booked
+  // work, so it doesn't lower the minimum (second audit, Dec 17, 2026). Same rule as the estimator's jobFloor (engine.js),
+  // where every item on an estimate is priced work; ops/quote/parity.js checks the two agree.
   function floorOf(P, lines) {
-    const ids = [...new Set((lines || []).map(l => (!l.book && !l.check && l.o && l.o.svc) || 'other:' + l.id))];
+    const ids = [...new Set((lines || []).filter(l => !l.book && !l.check).map(l => (l.o && l.o.svc) || 'other:' + l.id))];
     const s = ids.length === 1 ? (P.services || []).find(x => x.id === ids[0]) : null;
     return s && +s.min_alone > P.job_min ? { min: +s.min_alone, sid: s.id, name: (lines[0].o && lines[0].o.name) || s.name } : { min: P.job_min, sid: null };
   }
