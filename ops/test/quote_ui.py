@@ -104,7 +104,7 @@ with sync_playwright() as p:
     check('step 3: one service at a time, counted by service (the yard screen is never counted)', h2(pg).startswith('Lawn mowing') and '1 of 3' in h2(pg), h2(pg))
     check('step 3: no size picked for them, no price until they pick', pg.locator('.sz').count() == 4 and pg.locator('.sz[aria-pressed=true]').count() == 0 and 'Pick a size' in pg.inner_text('#c-mow .price')
           and pg.locator('[data-freq]').count() == 0 and pg.locator('#nextb').get_attribute('aria-disabled') == 'true', pg.inner_text('#c-mow .price'))
-    check('step 3: the lawn size help says grass only', 'Only the grass we mow' in pg.inner_text('#c-mow'))
+    check('step 3: the lawn size help says grass only', 'Only the grass, not beds' in pg.inner_text('#c-mow'))
     nxt(pg)
     check('step 3: Next without a size explains what to do', 'Tap the picture closest' in pg.inner_text('#dterr') and h2(pg).startswith('Lawn mowing'), pg.inner_text('#dterr'))
     pg.click('.sz[data-pre=mow][data-i="2"]')
@@ -708,6 +708,68 @@ with sync_playwright() as p:
     note = pg.inner_text('.note.undo') if pg.locator('.note.undo').count() else ''
     check('contact: removing mowing shows the new price with the aeration minimum', 'Your price is now' in note and '$262.50' in note and '$262.50' in pg.inner_text('#sending'), [note, pg.inner_text('#sending')[-300:]])
     check('no page errors (contact removal)', not errs, '; '.join(errs))
+    b.close()
+
+    # photo review (Dec 17): aeration alone leads with its standalone price; follow-up only by choice; strata card on the landing page
+    b, pg, errs, sent = open_quote(p, '', keep_pc='V9P 2M9')
+    biz = pg.locator('a.biz')
+    check('landing: strata card, above the reviews', biz.count() == 1 and 'Strata, commercial or property manager?' in biz.inner_text() and pg.evaluate("() => { const b = document.querySelector('a.biz'), r = document.querySelector('.proof, .rev, .reviews'); return !r || !!(b.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING); }"), biz.inner_text() if biz.count() else '')
+    b.close()
+
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    pr = pg.inner_text('#c-aerate .price')
+    check('aeration alone: the price leads with $250 on its own and shows $150 with other work', pr.startswith('$250.00') and 'on its own' in pr and '$150.00 with other paid work' in pr, pr)
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    row = pg.inner_text('#p-aerate .pp')
+    check('aeration alone: the estimate line matches the total ($250 on its own)', row.startswith('$250.00') and '$262.50' in pg.inner_text('table.sum'), [row, pg.inner_text('table.sum')])
+    pg.click('[data-addmore]')
+    pg.wait_for_timeout(300)
+    check('tiles: aeration leads with $250 on its own', '$250 on its own' in pg.inner_text('.tile[data-tog=aerate]'), pg.inner_text('.tile[data-tog=aerate]'))
+    b.close()
+
+    def partials(sent):
+        return [x for x in sent if x.get('kind') == 'partial']
+    def leave(pg):
+        pg.evaluate("dispatchEvent(new Event('pagehide'))")
+        pg.wait_for_timeout(300)
+    # estimate screen: "Email it" sends a copy, no reminder unless ticked
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    pg.click('[data-emopen]')
+    pg.wait_for_timeout(200)
+    check('email it: the reminder box starts unticked', pg.locator('#rm').count() == 1 and not pg.locator('#rm').is_checked())
+    pg.fill('#em0', 'copy@example.com')
+    pg.click('[data-save]')
+    pg.wait_for_timeout(400)
+    pp = partials(sent)
+    check('email it: a copy, no reminder', len(pp) == 1 and pp[0]['wantsCopy'] is True and pp[0]['reminder'] is False, pp)
+    b.close()
+    # contact page: an email typed and the page left saves nothing; ticking the box saves it with a reminder
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    to_contact(pg)
+    check('contact: the reminder box starts unticked', pg.locator('#rm2').count() == 1 and not pg.locator('#rm2').is_checked())
+    pg.fill('#em', 'leaver@example.com')
+    pg.locator('#em').dispatch_event('change')
+    leave(pg)
+    check('contact: leaving with an email typed saves nothing', not partials(sent), partials(sent))
+    pg.check('#rm2')
+    leave(pg)
+    pp = partials(sent)
+    check('contact: with the box ticked, leaving saves the estimate with one reminder', len(pp) == 1 and pp[0]['reminder'] is True and pp[0]['email'] == 'leaver@example.com', pp)
+    check('no page errors (follow-up by choice)', not errs, '; '.join(errs))
     b.close()
 
 print(f'quote page: {CHECKS[0]} checks, {len(FAILS)} failed')

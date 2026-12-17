@@ -137,7 +137,9 @@ export async function onRequestPost({ request, env }) {
   if (partial) {
     const email = clean(q.email, 160);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return json({ ok: false, error: 'missing email' }, 400);
-    const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: q.wantsCopy === true, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
+    // kept only when the visitor asked: a copy of the quote ("Email it") and/or one reminder. Never a silent save.
+    if (q.wantsCopy !== true && q.reminder !== true) return json({ ok: true, ref, stored: false });
+    const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: q.wantsCopy === true, reminder: q.reminder === true, savedAt: new Date().toISOString(), email, postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
       total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
     // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
     if (Array.isArray(q.lines)) {
@@ -454,7 +456,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-17b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-17c', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

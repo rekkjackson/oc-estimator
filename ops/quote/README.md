@@ -297,3 +297,22 @@ Set in the estimating master, so the field estimator and the website charge the 
   chart caption follows the irrigation level ("start-up, two summer tune-ups and winterizing" for Premier; `tierD`).
 - Not done, by owner decision: photo upload (photos come by text to the Quo number). Mobile layout is covered by the
   390 px browser tests; Homeworks filing is covered by the filer tests, not by sending live leads.
+
+## Photo and customer review (Dec 17, 2026)
+- **Photos available today:** Walkway now shows the brick walkway (`walkway.webp`, was the gravel path that Gravel refresh
+  uses); Retaining wall shows the curved block wall (`wall.webp`, was the steps). The reviewer's shot list for new photos
+  (lawn renovation, drainage, irrigation, new sod, soil top-up, "Something new", the banner) needs new pictures from jobs.
+- **One price at a time:** a service under its own standalone minimum (aeration alone) leads with that figure everywhere:
+  the service card and the estimate line read "$250.00 on its own, plus GST · $150.00 with other paid work", matching the
+  total; the tile reads "$250 on its own · from $150 with other work".
+- **Follow-up by choice:** an unfinished quote is saved only when the visitor asks: "Email it" on the estimate (a copy;
+  plus one reminder only if "Also send me one reminder if I don't book" is ticked), or on the contact page the unticked
+  "If I leave before sending, email me my estimate and one reminder". Typing an email and leaving saves nothing. The
+  filer refuses (`stored: false`) a partial with neither `wantsCopy` nor `reminder`, so an old cached page can't save
+  silently either. Records carry `reminder: true|false`: **the hourly lead intake should send a reminder only when
+  `reminder` is true**, and only the copy otherwise.
+- **Strata page:** the form opens with name, strata or business name, property postal code and address, phone or
+  email, and what they need; role, management company, units, type, grounds, number of properties, timing, proposal
+  date, who approves, insurance papers and notes are under "Add property details (optional)". The landing page's strata
+  link is now a card above the reviews.
+- The lawn size help no longer says "the grass we mow" (it is shared with aeration, fertilizing and renovation).

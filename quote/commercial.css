@@ -12,3 +12,9 @@
 .hp{position:absolute;left:-5000px;width:1px;height:1px}
 .back{margin:8px 0 0;text-align:center}.back a{font-weight:600}
 #done .ok h2{font:700 24px var(--head);margin-bottom:6px}#done .ok p+p{margin-top:8px}
+.cform details.more{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+.cform details.more summary{cursor:pointer;font-weight:600;color:var(--fir2);padding:8px 0;min-height:44px;display:flex;align-items:center;gap:6px}
+.cform details.more summary small{font-weight:400;color:var(--mut)}
+.cform details.more summary{list-style:none}.cform details.more summary::-webkit-details-marker{display:none}
+.cform details.more summary::before{content:"+";display:inline-grid;place-items:center;width:24px;height:24px;border:1.5px solid var(--fir2);border-radius:50%;font-size:18px;line-height:1}
+.cform details.more[open] summary::before{content:"−"}

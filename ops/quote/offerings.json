@@ -840,8 +840,8 @@
    ],
    "lead": "A new garden path or front walk, in gravel, pavers or natural stone.",
    "scope": "",
-   "img": "img/work/gravel.webp",
-   "imgPos": "50% 60%",
+   "img": "img/work/walkway.webp",
+   "imgPos": "center",
    "lenRatio": 0.5,
    "book": true,
    "tiers": {
@@ -906,8 +906,8 @@
    "tierImg": {
     "S": "img/work/wall.webp"
    },
-   "img": "img/work/steps.webp",
-   "imgPos": "50% 50%",
+   "img": "img/work/wall.webp",
+   "imgPos": "center",
    "book": true,
    "realPhoto": true,
    "startsAt": 3500,
@@ -949,7 +949,7 @@
      15000
     ]
    ],
-   "help": "Only the grass we mow, not beds or driveway. A typical city lot has 3,000–6,000 sq ft of lawn.",
+   "help": "Only the grass, not beds or driveway. A typical city lot has 3,000–6,000 sq ft of lawn.",
    "look": [
     {
      "t": "Townhouse or small lot",

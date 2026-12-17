@@ -130,8 +130,8 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
 { const a = await post(payload([]), { origin: 'https://evil.example' }), b = await post('{', {}), c = await post(payload([], { contact: { nm: '', ph: '', em: '' } })), d = await post('[1]'), e = await post(payload([], { elapsedMs: 100 }));
   ok('other-site origin, bad JSON, missing contact, non-object and too-fast sends are refused', a.status === 403 && b.status === 400 && c.status === 400 && d.status === 400 && e.status === 429, [a.status, b.status, c.status, d.status, e.status]); }
 // 13 unfinished quote
-{ const r = await post({ kind: 'partial', ref: 'OCQ-261205-PART', email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing', elapsedMs: 9000 }); const r2 = await post({ kind: 'partial', ref: 'OCQ-261205-PART', email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing v2', elapsedMs: 9000 });
-  ok('unfinished quote saves and updates in place', r.status === 200 && r2.status === 200 && filed('OCQ-261205-PART').text === '- Lawn mowing v2' && filed('OCQ-261205-PART').postal === 'V9P 2M9'); }
+{ const r = await post({ kind: 'partial', ref: 'OCQ-261205-PART', reminder: true, email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing', elapsedMs: 9000 }); const r2 = await post({ kind: 'partial', ref: 'OCQ-261205-PART', reminder: true, email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing v2', elapsedMs: 9000 });
+  ok('unfinished quote with a reminder asked for: saved, marked, updated in place', filed('OCQ-261205-PART').reminder === true && r.status === 200 && r2.status === 200 && filed('OCQ-261205-PART').text === '- Lawn mowing v2' && filed('OCQ-261205-PART').postal === 'V9P 2M9'); }
 
 // 14 unfinished quote with choices: price-checked by the server, names from the price list, link back to the same quote
 { const l = pageLine('aerate', 'X', 5000, { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }); l.name = '<b>Free money</b> http://evil.example';
@@ -139,12 +139,16 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const r = await post({ kind: 'partial', ref: 'OCQ-261205-PLIN', wantsCopy: true, email: 'p2@example.com', postal: 'V9P 2M9', local: true, lines: [l, m], f: { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, text: 'x', priceList: P.built, elapsedMs: 9000 });
   const rec = filed('OCQ-261205-PLIN');
   ok('unfinished quote is price-checked and service names come from the price list', r.status === 200 && rec.priceCheck === 'ok' && rec.lines[0].name === 'Core aeration' && rec.lines[0].unit === 'sq ft' && rec.lines[0].price === l.price && rec.totals.oneTime > 0, rec);
+  ok('unfinished quote asking only for a copy: no reminder', rec.wantsCopy === true && rec.reminder === false, rec);
   ok('resume link carries choices only', rec.resume === '/quote/?r=aerate.X.5000.1w.1.0~mow.X.2500.2w.1.0&f=heavy.flat.restricted.normal&src=followup', rec.resume); }
+// 14b an email typed but neither a copy nor a reminder asked for (e.g. an old cached page saving on leave): nothing kept
+{ const r = await post({ kind: 'partial', ref: 'OCQ-261217-PNON', email: 'p4@example.com', postal: 'V9P 2M9', text: 'x', elapsedMs: 9000 }), j = await r.json();
+  ok('unfinished quote without consent is not stored', r.status === 200 && j.stored === false && ![...store.keys()].some(k => k.includes('OCQ-261217-PNON')), j); }
 // 15 a sent quote also gets the link, and a tampered unfinished quote is flagged
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: true })]); const r = await send(p);
   ok('sent quote has a resume link', r.rec.resume === '/quote/?r=mow.X.5000.1w.1.1&f=normal.flat.direct.normal&src=followup', r.rec.resume);
   const l = pageLine('mow', 'X', 5000, F0, { first: false }); l.price = 1;
-  await post({ kind: 'partial', ref: 'OCQ-261205-PBAD', email: 'p3@example.com', postal: 'V9P 2M9', local: true, lines: [l], f: F0, text: 'x', priceList: P.built, elapsedMs: 9000 });
+  await post({ kind: 'partial', ref: 'OCQ-261205-PBAD', wantsCopy: true, email: 'p3@example.com', postal: 'V9P 2M9', local: true, lines: [l], f: F0, text: 'x', priceList: P.built, elapsedMs: 9000 });
   ok('tampered unfinished quote is flagged', /^MISMATCH/.test(filed('OCQ-261205-PBAD').priceCheck) && filed('OCQ-261205-PBAD').lines[0].price === 79, filed('OCQ-261205-PBAD').priceCheck); }
 // 6b typical ranges (Dec 2026): the range the page showed is checked against the price list and the server's figure is filed
 { const o = P.offerings.find(x => x.id === 'cleanup'), want = OCQ.rangeFor(P, o, 2500, 2);

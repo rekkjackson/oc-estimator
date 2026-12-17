@@ -24,14 +24,14 @@ const STAGE_SHORT = { need: 'Services', where: 'Location', details: 'Details', p
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
-const S = { c: {}, sel: [], pc: '', em: '', mk: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
+const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
   ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1';
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
 // its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
 try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
-function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit skips that step
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function selOf(x, tierPick) {
@@ -43,7 +43,7 @@ function selOf(x, tierPick) {
 function restore() {
   try { const d = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (!d || Date.now() - d.at > 12 * 3600e3) return false;
     S.sel = (Array.isArray(d.sel) ? d.sel : []).filter(x => x && off(x.id)).map(x => selOf(x, o => Object.keys(o.tiers)[0]));
-    S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true;
+    S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true; S.remind = d.remind === true;
     Object.keys(S.f).forEach(k => { if (d.f && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], d.f[k])) S.f[k] = d.f[k]; });
     if (d.ans && typeof d.ans === 'object') S.ans = cleanAns(d.ans);
     if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'hr', 'nt', 'bud', 'pst'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
@@ -216,7 +216,8 @@ function fromPrice(o) {
     let v = OCQ.line(E, o, t, q, {}).sell;
     if (o.per !== 'visit' && P.online && P.online.jobMin && P.job_min) v = Math.max(v, P.job_min);
     const alone = (P.services || []).find(x => x.id === o.svc && +x.min_alone > v);
-    FROM[o.id] = 'from ' + (Math.round(v) === v ? money0(v) : money(v)) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '') + (alone ? ' with other work' : '');
+    // a service with its own standalone minimum leads with that figure, and shows the lower rate as what other work saves
+    FROM[o.id] = (alone ? money0(+alone.min_alone) + ' on its own · ' : '') + 'from ' + (Math.round(v) === v ? money0(v) : money(v)) + (o.per === 'visit' ? '/visit' : o.per === 'year' ? '/year' : '') + (alone ? ' with other work' : '');
   }
   return FROM[o.id];
 }
@@ -369,9 +370,9 @@ function screenNeed(h) {
     h += `<h2 class="needq">What’s your Outside Concept?</h2><p class="needlead">Tap what you’d love for your yard.</p>`;
     h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${needPicture(n)}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
     if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
-    h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>` + proof();
+    h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
     // stratas, commercial properties and property managers: no prices, a site walk and a written proposal (commercial.html)
-    h += `<p class="browse biz"><a class="lnk" href="commercial">Strata, commercial or property manager? Request a site walk ›</a></p>`;
+    h += `<a class="biz" href="commercial"><span><b>Strata, commercial or property manager?</b><small>A free site walk and a written proposal you can take to council.</small></span><span class="go" aria-hidden="true">›</span></a>` + proof();
   }
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
@@ -574,6 +575,8 @@ function shown(l) {
     if (o.startsAt) return ['Most start around ' + money0(o.startsAt), 'plus GST · ' + visitShort().toLowerCase()];
     return l.book ? ['Priced on site', visitShort()] : ['Priced from photos', 'no charge'];
   }
+  // the only priced service, under its own standalone minimum: lead with what it costs on its own (the estimate's figure)
+  if (o.per !== 'visit' && o.per !== 'year') { const T = OCQ.totals(P, lines()); if (T.once.minTop && T.once.floorSvc && T.once.floorSvc === o.svc) return [money(T.once.floor), `on its own, plus GST · ${money(l.sell)} with other paid work`]; }
   const zn = l.s.unsure && o.unsureZones ? `, for ${num(l.q)} zones (we count yours at the first visit)` : '';
   return [money(l.sell), (o.per === 'visit' ? 'per visit, plus GST' : o.per === 'year' ? 'per year, plus GST' : l.times === 2 ? '2 visits, plus GST' : 'plus GST') + zn];
 }
@@ -754,8 +757,9 @@ function screenPrice(h, L, T) {
     : S.emOpen ? `<label class="l" for="em0">Your email</label>
       <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1">Email it</button></div>
       <div class="err small" id="emerr" role="alert"></div>
+      <label class="chk"><input type="checkbox" id="rm" ${S.remind ? 'checked' : ''}> <span>Also send me one reminder if I don’t book.</span></label>
       <label class="chk"><input type="checkbox" id="mk" ${S.mk ? 'checked' : ''}> <span>Also send me seasonal reminders and offers. Unsubscribe any time.</span></label>
-      <p class="help">We keep your email with these choices to send you your quote, and may follow up once if you don't book. We never share or sell it.</p>`
+      <p class="help">We keep your email with these choices only to send you this quote, and one reminder if you tick that box. We never share or sell it.</p>`
     : `<button class="lnk sm" data-emopen="1">Not ready? Email me this ${instant ? 'quote' : 'summary'}</button>`}</div>`;
   const sum = barSum(L, T);
   return { h, bar: Object.assign(sum, { btn: T.book.some(l => !l.outside) ? 'Choose a visit time' : 'Next: timing' }) };
@@ -812,8 +816,8 @@ function screenContact(h, L, T) {
     <button class="lnk sm" data-addmore="1">+ Add another service</button></div><form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" required>
-    <label class="l" for="em">Email <span class="muted small">(optional)</span></label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="em-help">
-    <p class="help" id="em-help">If you enter your email and leave before sending, we may save your email, postal code and quote details and follow up once.</p>
+    <label class="l" for="em">Email <span class="muted small">(optional)</span></label><input class="f" id="em" type="email" autocomplete="email">
+    <label class="chk"><input type="checkbox" id="rm2" ${S.remind ? 'checked' : ''}> <span>If I leave before sending, email me my estimate and one reminder.</span></label>
     <label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required>
     ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We text to confirm the arrival time. <button type="button" class="lnk sm inl" data-gobook="1">Change</button></p>` : ''}
     <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1">Change</button></p>
@@ -891,15 +895,16 @@ function priceNow() { if (!S.sel.length) return ''; const T = OCQ.totals(P, line
   if (T.once.total) p.push(money(T.once.total) + ' one-time incl. GST'); if (T.visit.total) p.push(money(T.visit.total) + ' a visit incl. GST'); return p.join(' + '); }
 const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' + ' + money0(T.visit.total) + '/visit' : '') : T.visit.total ? money0(T.visit.total) + '/visit' : T.check.length ? 'priced from photos' : 'site visit';
 
-// ---- abandoned quote: if the visitor gave an email and leaves without sending, save it once (max 3 updates)
+// ---- unfinished quote: saved only when the visitor asked for it ("Email it", or a reminder box ticked), at most 3 updates.
+// Typing an email and leaving saves nothing (the filer refuses a save without either too).
 function savePartial(wantsCopy) {
   const em = EM_RE.test(S.em) ? S.em : EM_RE.test((S.c.em || '').trim()) ? S.c.em.trim() : '';
-  if (!API || S.sent || !S.sel.length || S.partials >= 3 || !em) return;
+  if (!API || S.sent || !S.sel.length || S.partials >= 3 || !em || !(wantsCopy || S.saved || S.remind)) return;
   const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null;
-  const key = [em, pc, S.mk, L.map(l => l.id + l.tier + l.q + (l.s.unsure ? 'u' : '') + l.s.times).join()].join('|');
+  const key = [em, pc, S.mk, S.remind, L.map(l => l.id + l.tier + l.q + (l.s.unsure ? 'u' : '') + l.s.times).join()].join('|');
   if (key === S.partialKey && !wantsCopy) return;
   S.partialKey = key; S.partials++;
-  const body = { kind: 'partial', ref: S.ref, wantsCopy: !!(wantsCopy || S.saved), email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f,
+  const body = { kind: 'partial', ref: S.ref, wantsCopy: !!(wantsCopy || S.saved || S.remind), reminder: !!S.remind, email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f,
     text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
   try { fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}); } catch (x) { /* best effort */ }
 }
@@ -1058,7 +1063,7 @@ function renderSent(T, L) {
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.em = ''; S.mk = false; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.em = ''; S.mk = false; S.remind = false; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
@@ -1133,6 +1138,8 @@ function bind() {
   const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); };
   const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; if (S.saved) { S.partialKey = ''; savePartial(true); } };
   const mk2 = $('#mk2'); if (mk2) mk2.onchange = () => { S.mk = mk2.checked; keep(); };
+  const rm = $('#rm'); if (rm) rm.onchange = () => { S.remind = rm.checked; if (S.saved) { S.partialKey = ''; savePartial(true); } };
+  const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { S.remind = rm2.checked; S.partialKey = ''; keep(); };
   const sv = document.querySelector('[data-save]');
   if (sv) sv.onclick = () => { const v = ($('#em0').value || '').trim(); if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
     S.em = v; S.partials = Math.min(S.partials, 2); S.partialKey = ''; savePartial(true); S.saved = v; render(); };
