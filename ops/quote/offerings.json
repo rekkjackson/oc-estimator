@@ -698,6 +698,7 @@
    "img": "img/work/lawn-drainage.webp",
    "imgPos": "center",
    "book": true,
+   "projectQs": false,
    "incl": [
     "check|Where the water collects and where it can go",
     "dig|A test hole to see the soil and how fast it drains",

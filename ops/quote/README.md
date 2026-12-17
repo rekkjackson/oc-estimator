@@ -345,3 +345,14 @@ Set in the estimating master, so the field estimator and the website charge the 
 - New lawn and sprinklers had been genuine job photos; they are stock now, so their badge is off. Swap in real job
   photos (same file names, `realPhoto: true`) when they exist. `newlawn.webp` and `aeration-plug.jpg` stay in the repo
   but no offering uses them.
+
+## Fifth review (Dec 17, 2026)
+- **"Email it" only confirms a real save.** It used to show its ✓ as soon as it was clicked, even when the request failed.
+  Now the button reads "Sending…" until the filer answers, and the ✓ appears only on `{ok: true}` with the quote stored.
+  A server error, a refusal (429), a network failure, a timeout (15 s) or `stored: false` leaves the box open with
+  "We couldn't save that just now…" and the phone number, and the visitor can try again. UI tests cover each case.
+- **Drainage assessment is a plain site visit.** Offerings with `projectQs: false` (drainage) don't ask budget or
+  planning stage and don't mention the design fee, though their group is a project group. Patios, walls, new lawns,
+  garden beds and renovations still ask (`isProject` in app.js).
+- Still to do with Derek's photos, not code: a distinct photo for each irrigation service (four share two today) and
+  a commercial property photo for the strata banner.

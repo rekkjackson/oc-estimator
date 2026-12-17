@@ -757,8 +757,8 @@ function screenPrice(h, L, T) {
   // emailing the quote is a small extra, not a second form
   h += `<div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> (usually within an hour or two).</div>`
     : S.emOpen ? `<label class="l" for="em0">Your email</label>
-      <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1">Email it</button></div>
-      <div class="err small" id="emerr" role="alert"></div>
+      <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1"${S.emBusy ? ' disabled aria-busy="true"' : ''}>${S.emBusy ? 'Sending…' : 'Email it'}</button></div>
+      <div class="err small" id="emerr" role="alert">${S.emErr ? `We couldn’t save that just now. Check your connection and try again, or call <a href="tel:${TEL}">${PHONE}</a>.` : ''}</div>
       <label class="chk"><input type="checkbox" id="rm" ${S.remind ? 'checked' : ''}> <span>Also send me one reminder if I don’t book.</span></label>
       <label class="chk"><input type="checkbox" id="mk" ${S.mk ? 'checked' : ''}> <span>Also send me seasonal reminders and offers. Unsubscribe any time.</span></label>
       <p class="help">We keep your email with these choices only to send you this quote, and one reminder if you tick that box. We never share or sell it.</p>`
@@ -785,6 +785,9 @@ function recBlock() {
   if (!out.length) return '';
   return `<div class="recs"><span class="l">While we’re there</span>${out.slice(0, 2).map(r => `<div class="rec"><div><b>${esc(r.o.name)}</b><small>${esc(r.t)}</small><span class="fr">${fromPrice(r.o)}</span></div><button class="btn ghost sm" data-recadd="${r.o.id}">Add</button></div>`).join('')}</div>`;
 }
+// a build project (patio, wall, new lawn, garden bed...): asks budget and planning stage, mentions the design fee.
+// A quick look such as the drainage assessment (projectQs: false) is a plain site visit.
+const isProject = o => !!o && (P.groupsBook || []).includes(o.group) && o.projectQs !== false;
 // ---- 5: book: a visit window, a start time, and what happens with photos
 function screenBook(h, L, T) {
   const visitIn = T.book.some(l => !l.outside), plan = L.some(l => l.o.per === 'visit' || l.o.per === 'year');
@@ -794,12 +797,12 @@ function screenBook(h, L, T) {
   const cur = W.includes(S.c.wh) ? S.c.wh : '';
   h += `<label class="l" for="wh">${plan ? 'When would you like your season plan to start?' : visitIn ? 'When would you like the work done?' : 'When would you like it done?'}</label>
     <select class="f" id="wh"><option value=""${cur ? '' : ' selected'}>Choose one (optional)</option>${W.map(w => `<option${w === cur ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select>`;
-  const PQ = ON().projectQs, projIn = T.book.some(l => !l.outside && (P.groupsBook || []).includes(l.o.group));
+  const PQ = ON().projectQs, projIn = T.book.some(l => !l.outside && isProject(l.o));
   if (PQ && projIn) h += [['bud', PQ.budget], ['pst', PQ.stage]].filter(x => x[1]).map(([k, Q]) => { const cur = Q.opts.includes(S.c[k]) ? S.c[k] : '';
     return `<label class="l" for="${k}">${esc(Q.q)} <span class="muted small">(optional)</span></label><select class="f" id="${k}"><option value=""${cur ? '' : ' selected'}>Choose one</option>${Q.opts.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`; }).join('')
     + `<p class="help">It helps us bring the right ideas and samples to the visit. Every budget is welcome.</p>`;
   if (T.check.length) h += `<div class="note"><b>📷 Photos:</b> ${esc(listOf(T.check.map(l => l.name)))} ${T.check.length > 1 ? 'are' : 'is'} priced from photos. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}${photoGuide(L)}</div>`;
-  if (visitIn) { const proj = T.book.some(l => !l.outside && (P.groupsBook || []).includes(l.o.group));
+  if (visitIn) { const proj = T.book.some(l => !l.outside && isProject(l.o));
     h += `<p class="help"><b>How site visits work:</b> we come by, ${proj ? 'measure and talk through options with you' : 'look at the work with you'}, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}${ON().planFee && proj ? ` A larger project that needs a full design gets a price range at the visit first; a detailed plan and proposal is then ${money0(ON().planFee)}, credited in full when you go ahead.` : ''}</p>`; }
   h += `</div>`;
   return { h, bar: Object.assign(barSum(L, T), { btn: 'Next: your details' }) };
@@ -899,16 +902,23 @@ const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' +
 
 // ---- unfinished quote: saved only when the visitor asked for it ("Email it", or a reminder box ticked), at most 3 updates.
 // Typing an email and leaving saves nothing (the filer refuses a save without either too).
+// Resolves true only when the server says it stored the quote: "Email it" shows its ✓ on that alone.
 function savePartial(wantsCopy) {
   const em = EM_RE.test(S.em) ? S.em : EM_RE.test((S.c.em || '').trim()) ? S.c.em.trim() : '';
-  if (!API || S.sent || !S.sel.length || S.partials >= 3 || !em || !(wantsCopy || S.saved || S.remind)) return;
+  if (!API || S.sent || !S.sel.length || S.partials >= 3 || !em || !(wantsCopy || S.saved || S.remind)) return Promise.resolve(false);
   const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null;
   const key = [em, pc, S.mk, S.remind, L.map(l => l.id + l.tier + l.q + (l.s.unsure ? 'u' : '') + l.s.times).join()].join('|');
-  if (key === S.partialKey && !wantsCopy) return;
+  if (key === S.partialKey && !wantsCopy) return Promise.resolve(false);
   S.partialKey = key; S.partials++;
   const body = { kind: 'partial', ref: S.ref, wantsCopy: !!(wantsCopy || S.saved || S.remind), reminder: !!S.remind, email: em, postal: pc, area: ar ? ar.name : '', marketing: S.mk, total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f,
     text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
-  try { fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}); } catch (x) { /* best effort */ }
+  const fail = () => { if (S.partialKey === key) S.partialKey = ''; return false; };   // a failed save is retried on the next change
+  try {
+    const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = ac && setTimeout(() => ac.abort(), 15000);
+    return fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac ? ac.signal : undefined })
+      .then(r => r.ok ? r.json() : null).then(j => !!(j && j.ok === true && j.stored !== false) || fail(), fail)
+      .finally(() => clearTimeout(tm));
+  } catch (x) { return Promise.resolve(fail()); }
 }
 // ---- anonymous step counter (no name, email, address or postal code): how far a visitor got, screen by screen
 const STAGES = ['service', 'postal', 'details', 'price', 'book', 'form', 'sent'];
@@ -974,7 +984,7 @@ function tsInit() {
 async function submit(e) {
   e.preventDefault();
   if (sending) return;
-  const PQ = ON().projectQs || {}, pq = (k, Q) => Q && Q.opts.includes(S.c[k]) && S.sel.some(x => (P.groupsBook || []).includes(off(x.id).group)) ? S.c[k] : '';
+  const PQ = ON().projectQs || {}, pq = (k, Q) => Q && Q.opts.includes(S.c[k]) && S.sel.some(x => isProject(off(x.id))) ? S.c[k] : '';
   const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: pcNorm(S.pc), wh: S.c.wh || '', hr: HEARD.includes($('#hr').value) ? $('#hr').value : '', nt: $('#nt').value.trim().slice(0, 1500),
     bud: pq('bud', PQ.budget), pst: pq('pst', PQ.stage) };
   const err = $('#err');
@@ -1122,7 +1132,7 @@ function bind() {
     if (u.step !== S.step) go(u.step, u.di, true); else { if (u.step === 'details') S.di = u.di; render(); } });
   document.querySelectorAll('[data-gobook]').forEach(b => b.onclick = () => { currentFrom = S.step; go('book'); });
   document.querySelectorAll('[data-gopc]').forEach(b => b.onclick = () => { currentFrom = S.step; go('where'); });
-  document.querySelectorAll('[data-emopen]').forEach(b => b.onclick = () => { S.emOpen = true; render(); const e = $('#em0'); if (e) e.focus(); });
+  document.querySelectorAll('[data-emopen]').forEach(b => b.onclick = () => { S.emOpen = true; S.emErr = false; render(); const e = $('#em0'); if (e) e.focus(); });
   const pj = $('#proj'); if (pj) pj.addEventListener('toggle', () => { S.projOpen = pj.open; });
   document.querySelectorAll('[data-vday]').forEach(b => b.onclick = () => { S.vday = b.dataset.vday; render(); });
   document.querySelectorAll('[data-visit]').forEach(b => b.onclick = () => { const [date, part] = b.dataset.visit.split('|'); S.visit = date ? { date, part } : null; render(); });
@@ -1143,8 +1153,11 @@ function bind() {
   const rm = $('#rm'); if (rm) rm.onchange = () => { S.remind = rm.checked; if (S.saved) { S.partialKey = ''; savePartial(true); } };
   const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { S.remind = rm2.checked; S.partialKey = ''; keep(); };
   const sv = document.querySelector('[data-save]');
-  if (sv) sv.onclick = () => { const v = ($('#em0').value || '').trim(); if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
-    S.em = v; S.partials = Math.min(S.partials, 2); S.partialKey = ''; savePartial(true); S.saved = v; render(); };
+  if (sv) sv.onclick = async () => { const v = ($('#em0').value || '').trim(); if (S.emBusy) return; if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
+    // the ✓ appears only after the server confirms it stored the quote; otherwise the visitor sees an error and can retry
+    S.em = v; S.partials = Math.min(S.partials, 2); S.partialKey = ''; S.emBusy = true; S.emErr = false; render();
+    const ok = await savePartial(true);
+    S.emBusy = false; if (ok) S.saved = v; else { S.emErr = true; S.emOpen = true; } if (S.sent) return; render(); if (!ok && $('#em0')) $('#em0').focus(); };
   if (em0) em0.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (sv) sv.click(); } };
   const f = $('#req');
   if (f) {

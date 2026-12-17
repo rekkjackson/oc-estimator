@@ -544,6 +544,17 @@ with sync_playwright() as p:
     check('projects: budget and stage sent', q and q[0]['contact'].get('bud') == '$5,000 to $10,000' and 'Planning stage: Comparing estimates' in q[0]['text'], q and q[0]['contact'])
     check('no page errors (project questions)', not errs, '; '.join(errs))
     b.close()
+    # a drainage assessment is a plain site visit: no budget, planning stage or design-fee wording
+    b, pg, errs, sent = open_quote(p, '?s=drainage', keep_pc='V9P 2M9')
+    for _ in range(5):
+        if pg.locator('#wh').count():
+            break
+        nxt(pg)
+    body = pg.inner_text('#app')
+    check('drainage: no budget or planning questions', pg.locator('#wh').count() == 1 and pg.locator('#bud').count() == 0 and pg.locator('#pst').count() == 0, body[:300])
+    check('drainage: no design fee, plain visit wording', 'detailed plan and proposal' not in body and 'look at the work with you' in body, body[-600:])
+    check('no page errors (drainage visit)', not errs, '; '.join(errs))
+    b.close()
 
     # the hero promise and the postal-code privacy line
     b, pg, errs, sent = open_quote(p, '?s=fert')
@@ -771,6 +782,65 @@ with sync_playwright() as p:
     pg.wait_for_timeout(400)
     pp = partials(sent)
     check('email it: a copy, no reminder', len(pp) == 1 and pp[0]['wantsCopy'] is True and pp[0]['reminder'] is False, pp)
+    check('email it: the tick shows once the server confirms', '✓' in pg.inner_text('#emq') and 'copy@example.com' in pg.inner_text('#emq'), pg.inner_text('#emq'))
+    b.close()
+    # "Email it" never claims success when the save failed: server error, refusal, network failure, not stored
+    def fail_with(kind):
+        def h(route):
+            if route.request.method == 'POST' and json.loads(route.request.post_data or '{}').get('kind') == 'partial':
+                if kind == 'network':
+                    return route.abort()
+                if kind == '500':
+                    return route.fulfill(status=500, body='oops')
+                if kind == '429':
+                    return route.fulfill(status=429, content_type='application/json', body=json.dumps({'ok': False, 'error': 'too many requests'}))
+                return route.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'stored': False}))
+            return route.fallback()
+        return h
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    pg.click('[data-emopen]')
+    pg.wait_for_timeout(200)
+    for kind in ('500', 'network', '429', 'not stored'):
+        pg.route('**/api/quote*', fail_with(kind))
+        pg.fill('#em0', 'fail@example.com')
+        pg.click('[data-save]')
+        pg.wait_for_timeout(500)
+        t = pg.inner_text('#emq')
+        check(f'email it ({kind}): no tick, an error and the box stays open', '✓' not in t and 'couldn’t save' in t and pg.locator('#em0').count() == 1
+              and pg.inner_text('[data-save]') == 'Email it' and pg.locator('[data-save]').is_enabled(), t)
+        pg.unroute('**/api/quote*')
+    pg.click('[data-save]')
+    pg.wait_for_timeout(500)
+    t = pg.inner_text('#emq')
+    check('email it: trying again after a failure works', '✓' in t and 'couldn’t save' not in t and 'fail@example.com' in t, t)
+    check('no page errors (email it failures)', not errs, '; '.join(errs))
+    b.close()
+    # a slow save shows it is working and can't be sent twice
+    b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
+    pg.click('[data-pre=aerate][data-i="0"]')
+    ans(pg, ('reach', 'yes'))
+    nxt(pg)
+    if 'About the yard' in h2(pg):
+        nxt(pg)
+    pg.click('[data-emopen]')
+    pg.wait_for_timeout(200)
+    held = []
+    pg.route('**/api/quote*', lambda route: held.append(route) if route.request.method == 'POST' and json.loads(route.request.post_data or '{}').get('kind') == 'partial' else route.fallback())
+    pg.fill('#em0', 'slow@example.com')
+    pg.click('[data-save]')
+    pg.wait_for_timeout(300)
+    pg.click('[data-save]', force=True)
+    pg.wait_for_timeout(200)
+    check('email it: sending… while it saves', pg.inner_text('[data-save]') == 'Sending…' and not pg.locator('[data-save]').is_enabled() and '✓' not in pg.inner_text('#emq'), pg.inner_text('#emq'))
+    check('email it: one save for two clicks', len(held) == 1, len(held))
+    for r in held:
+        r.fallback()
+    pg.wait_for_selector('#emq .ok', timeout=6000)
     b.close()
     # contact page: an email typed and the page left saves nothing; ticking the box saves it with a reminder
     b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9')
