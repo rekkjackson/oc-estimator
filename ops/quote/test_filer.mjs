@@ -543,6 +543,16 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   ok('OC-08 Foundation does not include the tune-up: a line marked included is flagged', /tuneup: shown as included, but no plan/.test(b.rec.priceCheck) && b.rec.lines[1].includedIn === null, b.rec.priceCheck);
   const c = await send(payload([plan('F'), pageLine('tuneup', 'X', 6, F0)]));
   ok('OC-08 Foundation plan + a separate tune-up: both priced', c.rec.priceCheck === 'ok' && c.rec.lines[1].kind === 'priced' && c.rec.lines[1].price > 0, [c.rec.priceCheck, c.rec.lines[1]]);
+  // A plan priced from photos includes the same visits as a locally priced one.
+  for (const t of ['F', 'S', 'P']) for (const id of ['startup', 'winterize', 'tuneup']) {
+    const p = { ...plan(t), kind: 'quickCheck' };
+    const valid = t !== 'F' || id !== 'tuneup';
+    const where = { local: false, contact: { nm: 'QA', ad: '1 Example Way', pc: 'V9K 1A1', em: 'qa@example.invalid' } };
+    const { rec } = await send(payload([inc(id), p], where));
+    const good = valid ? rec?.priceCheck === 'ok' && rec.lines[0].includedIn === 'irrcare' &&
+      rec.lines[0].price == null && !rec.totals.oneTime : /^MISMATCH/.test(rec?.priceCheck || '');
+    ok('OC-08 photo plan ' + t + ' checks coverage of ' + id, good, rec?.priceCheck);
+  }
   ok('OC-08 the follow-up link keeps the included visit', /tuneup\.X\.6\./.test(a.rec.resume || ''), a.rec.resume); }
 { // OC-17 strata/commercial: a service, "Not sure yet" or a description is required; uncertain locations are flagged, not promised
   const cq = (ref, prop, over = {}) => Object.assign({ kind: 'commercial', ref, contact: { nm: 'Pat Manager', org: 'Strata Plan VIS7', ph: '250 555 0100', em: '' }, property: prop, wants: ['Regular grounds maintenance'], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' }, over);

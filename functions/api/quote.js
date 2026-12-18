@@ -67,7 +67,10 @@ function normalizeLines(lines, P = PRICES) {
 export function normalizePairs(pairs, lines, P = PRICES) {
   const ids = new Set((lines || []).map(l => l.id)), sent = Array.isArray(pairs) ? pairs.slice(0, 20) : [];
   return ((P.online || {}).overlap || []).filter(x => ids.has(x.a) && ids.has(x.b)).map(x => {
-    const p = sent.find(y => y && y.k === x.k) || {}, o = (x.opts || []).find(y => y[0] === p.v);
+    const p = sent.find(y => y && y.k === x.k) || {};
+    const pref = x.prefOf && lines.find(l => l.id === x[x.prefOf])?.pref;
+    const value = x.prefOf ? (TIER_CODE[pref] || (p.v === 'unsure' ? p.v : '')) : p.v;
+    const o = (x.opts || []).find(y => y[0] === value);
     const name = id => (P.offerings.find(z => z.id === id) || {}).name || id;
     return { services: [x.a, x.b], names: name(x.a) + ' + ' + name(x.b), question: x.q || '', answer: o ? o[1] : '', answerCode: o ? o[0] : '', rule: x.office || '' }; });
 }
@@ -82,11 +85,11 @@ export function savedLines(q, base = {}) {
 // link back to the same quote: service ids, level, size, frequency, visits, first cut, preferred level and the site answers.
 // No personal data. Token: id.level.size.freq.visits.firstcut[.pref]; size "u" = not known (never an assumed measurement).
 // The same grammar is checked by the page (fromLink) and by Lead Intake before a link is put in an email (RESUME_RE).
-export const RESUME_RE = /^\/quote\/\?r=[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?(~[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?){0,19}(&f=[a-z.]+)?(&a=[a-z0-9._~]+)?&src=followup$/;
+export const RESUME_RE = /^\/quote\/\?r=[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?(~[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?){0,29}(&f=[a-z.]+)?(&a=[a-z0-9._~]+)?(&p=[a-z0-9]+\.[A-Za-z0-9]+(~[a-z0-9]+\.[A-Za-z0-9]+){0,19})?&src=followup$/;
 export function resumeLink(q, rec, P = PRICES) {
   const raw = Array.isArray(q.lines) ? q.lines : [], parts = [];
   rec.lines.forEach((l, i) => { const o = P.offerings.find(x => x.id === l.id), r = raw[i] || {}; if (!o) return;
-    const visitOnly = o.book && !o.photo, size = l.q >= 1 ? String(Math.round(l.q)) : 'u';
+    const visitOnly = o.book && !o.photo, size = !l.zonesUnsure && l.q >= 1 ? String(Math.round(l.q)) : 'u';
     // the level the page calculated with (site visits: the first, never shown); the customer's preference rides separately
     let t = o.tiers ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.tiers && !o.tiers[t]) t = o.tiers.S ? 'S' : Object.keys(o.tiers)[0];
     const pref = o.tiers && l.pref && TIER_CODE[l.pref] && o.tiers[TIER_CODE[l.pref]] ? TIER_CODE[l.pref] : '';
@@ -96,8 +99,14 @@ export function resumeLink(q, rec, P = PRICES) {
   // the answers to the services' own questions (already checked in normalizeLines): id.value, several values joined by _
   const ans = {}; rec.lines.forEach(l => Object.assign(ans, l.ans || {}));
   const a = Object.entries(ans).map(([k, v]) => k + '.' + (Array.isArray(v) ? v.join('_') : v)).filter(x => /^[a-z0-9]+\.[a-z0-9_]+$/.test(x)).join('~');
-  const link = '/quote/?r=' + parts.join('~') + (/[a-z]/.test(f) ? '&f=' + f : '') + (a ? '&a=' + a : '') + '&src=followup';
-  return RESUME_RE.test(link) && link.length < 900 ? link : '';
+  // Pass only catalogue identifiers and validated option codes, never customer text.
+  const paired = normalizePairs(q.pairs, rec.lines, P).flatMap(pair => {
+    const rule = P.online.overlap.find(x => x.a === pair.services[0] && x.b === pair.services[1]);
+    if (rule?.onlyTwice && !rec.lines.some(l => l.id === rule[rule.onlyTwice] && l.times === 2)) return [];
+    return rule && pair.answerCode ? [rule.k + '.' + pair.answerCode] : [];
+  }).join('~');
+  const link = '/quote/?r=' + parts.join('~') + (/[a-z]/.test(f) ? '&f=' + f : '') + (a ? '&a=' + a : '') + (paired ? '&p=' + paired : '') + '&src=followup';
+  return RESUME_RE.test(link) && link.length < 1800 ? link : '';
 }
 
 async function limited(request, bucket = 'quote', max = 8, all = false) {
@@ -422,7 +431,20 @@ export function verifyPrices(q, rec, P = PRICES) {
   if (clean(q.priceList, 20) !== P.built) issues.push('page used price list ' + (clean(q.priceList, 20) || '?') + ', current is ' + P.built);
   const lines = [];
   // a yearly plan already includes these visits (by level): never charged twice
-  const cov = OCQ.covered(P, rec.lines.filter(l => l.kind === 'priced' || l.kind === 'included').map(l => ({ id: l.id, tier: l.kind === 'priced' ? TIER_CODE[l.tier] || 'X' : 'X' })));
+  // A plan routed to photos covers the same visits without becoming an instant price.
+  // Never allow covered() to fall back to the first tier for a missing or inconsistent level.
+  const plans = (P.online || {}).covers || {};
+  const coverage = rec.lines.map((l, i) => {
+    if (!Object.hasOwn(plans, l.id)) return { id: l.id };
+    if (l.kind !== 'priced' && l.kind !== 'quickCheck') return null;
+    const tier = TIER_CODE[l.tier], input = raw[i] || {};
+    if (!tier || !Object.hasOwn(plans[l.id], tier) || (input.t && input.t !== tier)) {
+      issues.push(l.id + ': confirm plan level');
+      return null;
+    }
+    return { id: l.id, tier };
+  }).filter(Boolean);
+  const cov = OCQ.covered(P, coverage);
   // OC-08: a visit the page shows as included in a yearly plan must really be included by a plan on this request
   rec.lines.forEach(out => { if (out.kind !== 'included') return; Object.assign(out, { price: null, parts: [], tier: '' });
     if (cov[out.id]) out.includedIn = cov[out.id]; else { issues.push(out.id + ': shown as included, but no plan on this request includes it'); out.includedIn = null; } });
@@ -566,7 +588,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-18a', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-18b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

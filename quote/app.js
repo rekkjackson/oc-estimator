@@ -68,22 +68,30 @@ function restore() {
 const exampleQ = o => { const pre = P.sizes[o.size].presets; return pre[Math.min(o.firstPreset ? 0 : 1, pre.length - 1)][1]; };
 // the follow-up link grammar (the filer's RESUME_RE): id.level.size.freq.visits.firstcut[.pref], size "u" = not known
 const TOK_RE = /^[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?$/;
-function fromLink(r, f, a) {
+function fromLink(r, f, a, paired) {
   const sel = [], toks = String(r).split('~');
   // a foreign or damaged link restores nothing (the page starts a new quote and says so)
-  if (toks.length > 20 || !toks.every(t => TOK_RE.test(t)) || !/^[a-z.]*$/.test(f || '') || !/^[a-z0-9._~]*$/.test(a || '')) { S.linkFail = true; return false; }
+  if (toks.length > 30 || (paired && !/^[a-z0-9]+\.[A-Za-z0-9]+(~[a-z0-9]+\.[A-Za-z0-9]+){0,19}$/.test(paired)) || !toks.every(t => TOK_RE.test(t)) || !/^[a-z.]*$/.test(f || '') || !/^[a-z0-9._~]*$/.test(a || '')) { S.linkFail = true; return false; }
   toks.forEach(tok => { const [id, t, q, fr, tm, fi, pf] = tok.split('.'), o = off(id); if (!o || sel.some(x => x.id === id)) return;
     const unsure = q === 'u';
     sel.push(selOf({ id, tier: t, q: unsure ? exampleQ(o) : q, unsure, freq: fr, times: tm === '2' ? 2 : 1, first: fi !== '0', pref: pf || '' }, o2 => o2.tiers.S ? 'S' : Object.keys(o2.tiers)[0])); });
-  if (!sel.length) { S.linkFail = true; return false; }
+  if (!sel.length || sel.length !== toks.length) { S.linkFail = true; return false; }
   S.sel = sel; const fv = String(f || '').split('.');
   ['condition', 'slope', 'access', 'ground'].forEach((k, i) => { if (P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], fv[i])) S.f[k] = fv[i]; });
   // answers to the services' questions: id.value~id.value_value (only real choices are kept)
   const raw = {}; String(a || '').split('~').slice(0, 40).forEach(t => { const [k, v] = t.split('.'); if (k && v) raw[k] = v.includes('_') ? v.split('_') : v;
     const Q = (ON().asks || {})[k]; if (Q && Q.multi && !Array.isArray(raw[k])) raw[k] = [raw[k]]; });
   S.ans = cleanAns(raw);
+  S.pair = {};
+  const options = new Map(String(paired || '').split('~').map(tok => tok.split('.')));
+  for (const x of pairsOn()) {
+    const value = options.get(x.k);
+    if (!pairAsk(x) || !x.opts.some(([v]) => v === value)) continue;
+    // Edging levels already travel on the service. Only its explicit uncertainty is separate.
+    if (!x.prefOf || (value === 'unsure' && !pairVal(x))) S.pair[x.k] = value;
+  }
   S.back = true;
-  try { const u = new URL(location.href); u.searchParams.delete('r'); u.searchParams.delete('f'); u.searchParams.delete('a'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ }
+  try { const u = new URL(location.href); u.searchParams.delete('r'); u.searchParams.delete('f'); u.searchParams.delete('a'); u.searchParams.delete('p'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ }
   return true;
 }
 function cleanAns(raw) { const out = {}; P.offerings.forEach(o => Object.assign(out, OCQ.answers(P, o, raw))); return out; }
@@ -174,7 +182,7 @@ fetch('prices.json').then(r => r.json()).then(d => {
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
   let start = null;
-  if (params.get('r') && fromLink(params.get('r'), params.get('f'), params.get('a'))) start = 'price';   // quote reopened from a follow-up link
+  if (params.get('r') && fromLink(params.get('r'), params.get('f'), params.get('a'), params.get('p'))) start = 'price';   // quote reopened from a follow-up link
   else if (linked.length) { linked.forEach(id => add(id)); S.view = 'linked'; start = 'details';
     // applied once: a reload then picks up the choices made since (the source tag stays on the address)
     try { const u = new URL(location.href); u.searchParams.delete('s'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ } }
@@ -192,6 +200,8 @@ fetch('prices.json').then(r => r.json()).then(d => {
 function add(id, times) {
   S.dropped = (S.dropped || []).filter(x => x !== id);
   if (S.sel.some(s => s.id === id)) { if (times) S.sel.find(s => s.id === id).times = times; return; }
+  // A newly added service should not inherit an earlier pairing. Undo restores the original selection.
+  for (const x of ON().overlap || []) if (x.a === id || x.b === id) delete S.pair[x.k];
   const o = off(id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);  // most services start on the middle size; tree work starts at one tree
   S.sel.push({ id, tier: o.tiers ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[di][1], preset: di, first: false, freq: '1w', times: times || 1, unsure: false, todo: { size: true, first: true }, pref: '', shared: null, noShare: false });
 }
@@ -1043,7 +1053,7 @@ function savePartial(opt) {
   try {
     const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = ac && setTimeout(() => ac.abort(), 15000);
     return fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac ? ac.signal : undefined })
-      .then(r => r.ok ? r.json() : null).then(j => { if (j && j.ok === true && j.stored !== false) { S.sentChoice = choice; if (copyTo) S.savedKey = content; keep(); return true; } return fail(); }, fail)
+      .then(r => r.ok ? r.json() : null).then(j => { if (S.ref !== base.ref || S.pseq !== base.seq) return false; if (j && j.ok === true && j.stored !== false && !j.stale) { S.sentChoice = choice; if (copyTo) S.savedKey = content; keep(); return true; } return fail(); }, fail)
       .finally(() => clearTimeout(tm));
   } catch (x) { return Promise.resolve(fail()); }
 }
@@ -1253,7 +1263,9 @@ function bind() {
   document.querySelectorAll('[data-need]').forEach(b => b.onclick = () => { S.view = b.dataset.need; render(); scrollTo(0, 0); });
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.f[b.dataset.f] = b.dataset.v; render(); });
   document.querySelectorAll('[data-freq]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.freq).freq = b.dataset.v; render(); });
-  document.querySelectorAll('[data-times]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.times).times = +b.dataset.v; render(); });
+  document.querySelectorAll('[data-times]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.times).times = +b.dataset.v;
+    for (const x of pairsOn()) if (!pairAsk(x)) delete S.pair[x.k];
+    render(); });
   document.querySelectorAll('[data-pkg]').forEach(b => b.onclick = () => { const st = pkState(), before = JSON.parse(JSON.stringify(S.sel)); S.pkAsk = false; S.pkUndo = null;
     if (!st.full) { st.miss.forEach(id => { const x = S.sel.find(y => y.id === id); if (x) { x.times = 2; if (!x.byPkg) x.byPkg = 'times'; } else { add(id, off(id).twice ? 2 : 0); S.sel.find(y => y.id === id).byPkg = 'added'; } }); return render(); }
     const mine = S.sel.filter(x => st.pk.ids.includes(x.id) && x.byPkg);
@@ -1338,11 +1350,13 @@ function bind() {
   if (sv) sv.onclick = async () => { const v = ($('#em0').value || '').trim(); if (S.emBusy) return; if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
     // the ✓ appears only after the server confirms it stored the quote; otherwise the visitor sees an error and can retry
     S.em = v; addrChanged(v); S.partials = Math.min(S.partials, 2); S.emBusy = true; S.emErr = false; render();
-    const ok = await savePartial({ copyTo: v, force: true });
+    const ref = S.ref, ok = await savePartial({ copyTo: v, force: true });
+    if (S.ref !== ref) return;
     S.emBusy = false; if (ok) { S.saved = v; S.emUpd = false; S.emOpen = false; } else { S.emErr = true; S.emOpen = true; } if (S.sent) return; render(); if (!ok && $('#em0')) $('#em0').focus(); };
   const rs = document.querySelector('[data-resave]');
   if (rs) rs.onclick = async () => { if (S.emBusy || !S.saved) return; S.emBusy = true; S.emErr = false; render();
-    const ok = await savePartial({ copyTo: S.saved, force: true });
+    const ref = S.ref, ok = await savePartial({ copyTo: S.saved, force: true });
+    if (S.ref !== ref) return;
     S.emBusy = false; if (ok) S.emUpd = true; else S.emErr = true; if (S.sent) return; render(); const f = $(ok ? '#emq' : '[data-resave]'); if (f && !ok) f.focus(); };
   if (em0) em0.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (sv) sv.click(); } };
   const f = $('#req');

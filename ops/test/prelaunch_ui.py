@@ -297,6 +297,8 @@ with sync_playwright() as p:
                     pg2.fill('#pc', 'V9P 2M9'); pg2.press('#pc', 'Enter'); pg2.wait_for_timeout(350); continue
                 nxt(pg2)
             again = save(pg2, sent2, 'rt@example.com')
+            if first.get('pairs'):
+                check(f'OC-06 {name}: pairing answers survive the email link', first['pairs'] == again.get('pairs'), again.get('pairs'))
             a, z = lines_of(first), lines_of(again)
             check(f'OC-06 {name}: every line is the same after reopening on a fresh browser', a == z and h2(pg2).startswith(('Your price', 'Your estimate')), {'before': a, 'after': z, 'screen': h2(pg2)})
             check(f'OC-06 {name}: no personal details in the link', 'rt@example.com' not in fl['link'] and 'V9P' not in fl['link'], fl['link'])
@@ -317,6 +319,11 @@ with sync_playwright() as p:
         roundtrip('two-visit cleanup, size not known', pg, sent); b.close()
         b, pg, errs, sent = seeded([{'id': 'hedge', 'tier': 'X', 'q': 60, 'unsure': True}, {'id': 'mow', 'tier': 'X', 'q': 5000, 'first': False, 'freq': '2w'}])
         roundtrip('unsure mixed job', pg, sent); b.close()
+        b, pg, errs, sent = seeded([{'id': 'cleanup', 'tier': 'S', 'q': 5000, 'times': 2, 'pref': 'S'},
+                                     {'id': 'mulch', 'tier': 'S', 'q': 800, 'pref': 'F'}])
+        pg.click('[data-pair=mulchvisit][data-v=fall]')
+        roundtrip('fall mulch with two cleanups', pg, sent)
+        b.close()
         # a damaged or foreign link restores nothing and says so
         b, pg, errs, sent = open_quote(p, '?r=mow.X.5000.1w.1.1~<x>&src=followup', keep_pc='V9P 2M9')
         check('OC-06 a malformed link starts a new quote and says so', 'couldn’t reopen a saved quote' in pg.inner_text('#app') and pg.locator('.pline').count() == 0, pg.inner_text('#app')[:300])
