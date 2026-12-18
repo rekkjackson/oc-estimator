@@ -763,7 +763,7 @@ function screenPrice(h, L, T) {
   h += overlapNotes() + recBlock();
   h += `<p class="browse"><button class="lnk" data-addmore="1">+ Add another service</button></p>`;
   // emailing the quote is a small extra, not a second form
-  h += `<div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> (usually within an hour or two).</div>`
+  h += `<div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> within one business day.</div>`
     : S.emOpen ? `<label class="l" for="em0">Your email</label>
       <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1"${S.emBusy ? ' disabled aria-busy="true"' : ''}>${S.emBusy ? 'Sending…' : 'Email it'}</button></div>
       <div class="err small" id="emerr" role="alert">${S.emErr ? `We couldn’t save that just now. Check your connection and try again, or call <a href="tel:${TEL}">${PHONE}</a>.` : ''}</div>
@@ -1112,7 +1112,7 @@ function renderSent(T, L) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
   let h = S.sent.how === 'form'
-    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
+    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll also email a confirmation to <b>${esc(c.em)}</b>.` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
   if (S.sent.how === 'form' && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
