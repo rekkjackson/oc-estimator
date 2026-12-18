@@ -12,7 +12,7 @@ const OPTS = {
   "type": ["Strata or HOA", "Apartment or rental building", "Commercial or retail", "Office or industrial", "Institution or non-profit", "Other"],
   "grounds": ["Small (under a quarter acre)", "Medium (a quarter acre to 1 acre)", "Large (1 to 3 acres)", "Very large (over 3 acres)", "Not sure"],
   "count": ["1 property", "2 to 5 properties", "6 or more properties"],
-  "wants": ["Regular grounds maintenance", "Spring and fall cleanups", "Hedge, shrub and tree pruning", "Irrigation", "Landscape improvements or a project", "Something else"],
+  "wants": ["Regular grounds maintenance", "Spring and fall cleanups", "Hedge, shrub and tree pruning", "Irrigation", "Landscape improvements or a project", "Something else", "Not sure yet"],
   "timing": ["Contract starting this spring", "As soon as possible", "Budgeting for next year", "Just gathering prices"],
   "approval": ["Council or board vote", "Property manager decides", "Owner decides", "Not sure"]
 };
@@ -77,13 +77,16 @@ function summary(c, p) {
     .filter(x => x !== false && x !== undefined).join('\n');
 }
 const mailto = (subject, text) => 'mailto:' + OFFICE + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text.length > 1800 ? text.slice(0, 1800) + '\n…' : text);
-function showDone(c, how, texted) {
+// inArea: what the server worked out from the postal code. Outside the area, or with no postal code, we don't promise a
+// site walk: we check whether we can help first (OC-17)
+function showDone(c, how, texted, inArea) {
   const first = (c.nm.split(/\s+/)[0] || '').slice(0, 30);
   $('#cf').hidden = true;
   const d = $('#done'); d.hidden = false;
   d.innerHTML = `<div class="ok"><h2>Thanks${first ? ', ' + esc(first) : ''}.</h2>` +
     (how === 'mail' ? `<p>Your email app should have opened with your request. Please press Send there. If it didn’t open, call <a href="tel:${TEL}">${PHONE}</a> or email <a href="mailto:${OFFICE}">${OFFICE}</a>.</p>`
-      : `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll contact you within one business day to set up a site walk, then send you a written proposal.</p>` + (texted ? `<p>We’ve also sent you a text. Reply to it with photos or questions anytime.</p>` : '')) +
+      : (inArea === false ? `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll check whether we can help with this property and get back to you within one business day.</p>`
+        : `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll contact you within one business day to set up a site walk, then send you a written proposal.</p>`) + (texted ? `<p>We’ve also sent you a text. Reply to it with photos or questions anytime.</p>` : '')) +
     `<p>Need us sooner? Call <a href="tel:${TEL}">${PHONE}</a>.</p></div>`;
   scrollTo(0, 0);
 }
@@ -103,6 +106,7 @@ $('#cf').addEventListener('submit', async e => {
   if (c.em && !EM_RE.test(c.em)) return bad('#em', 'That email doesn’t look right.');
   if (!p.ad) return bad('#ad', 'Please enter the property address.');
   if (v('#pc') && !PC_RE.test(v('#pc').toUpperCase())) return bad('#pc', 'That postal code doesn’t look right (for example V9P 1A1).');
+  if (!sel.wants.length && !v('#nt')) { const w = document.querySelector('[data-many=wants] button'); if (w) w.focus(); err.textContent = 'Choose at least one service (Not sure yet is fine), or describe what you need in the notes.'; return; }
   const subject = 'Strata / commercial request — ' + (c.org || c.nm), text = summary(c, p);
   sending = true; const btn = $('#go'); btn.disabled = true;
   if (API) {
@@ -120,7 +124,8 @@ $('#cf').addEventListener('submit', async e => {
       try {
         const r = await fetch(API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body });
         clearTimeout(tmo); const j = await r.json().catch(() => ({}));
-        if (r.ok && j.ok) { sending = false; return showDone(c, 'form', j.text === 'sent'); }
+        if (r.ok && j.ok) { sending = false; return showDone(c, 'form', j.text === 'sent', j.inArea); }
+        if (r.status === 400 && j.error === 'missing scope') { sending = false; btn.disabled = false; return bad('#nt', 'Choose at least one service above (Not sure yet is fine), or describe what you need here.'); }
         if (r.status === 400 && j.error === 'missing contact') { sending = false; btn.disabled = false; return bad('#ph', 'Enter a phone number or email so we can reach you.'); }
         apiErr = r.status + ' ' + (j.error || ''); again = r.status >= 500;
       } catch (x) { clearTimeout(tmo); apiErr = x && x.name === 'AbortError' ? 'timed out' : 'network'; again = true; }

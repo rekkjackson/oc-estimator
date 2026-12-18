@@ -405,3 +405,44 @@ Set in the estimating master, so the field estimator and the website charge the 
      reference (keep processing the submitted request). Never send the same message type twice for one reference.
   4. Immediately before each send, re-read the record and check again for a submitted quote. If a read fails or the
      permission or address is unclear, hold the email for review.
+
+## Prelaunch repair brief (Dec 18, 2026, OC-01 to OC-18)
+Each ticket has a regression check: filer rules in `test_filer.mjs` (blocks named OC-..), browser behaviour in
+`ops/test/prelaunch_ui.py` (one section per ticket; `python3 ops/test/prelaunch_ui.py OC-04,OC-12` runs a few).
+- **OC-01 Minimum as a line.** A visit minimum is filed as its own taxable line in `adjustments`, with `billing` and an
+  `estimateCheck` (subtotal, GST, total) that the intake must reconcile before it drafts an estimate, or hold it.
+- **OC-02 "Not sure" sizes.** A quick-check line without a size is `needsMeasurement`, never a price mismatch.
+- **OC-03 Saved quotes follow changes.** The email panel ticks only while the saved copy matches the screen; after a
+  change it offers "Email updated quote".
+- **OC-04 Paired services.** `online.overlap` holds the five owner rules (mulch visit, leaf timing, edge type, shrub
+  scope, which lawn). Both services stay, the page asks one question, and the answer and the office rule travel with the
+  quote (`pairs`, "PAIRED:" lines). No second Remove button; a removed suggestion isn't offered again.
+- **OC-05 One level.** Photo and site-visit services file the customer's preferred level, or "no preference".
+- **OC-06 Follow-up links.** One grammar for page and intake, including `&a=` answers, unknown sizes (`u`) and the level
+  preference. A link that can't be restored starts a new quote and says so.
+- **OC-07 Separate choices.** Copy, reminder and offers each carry their own address; no `email` fallback; an older
+  record with one generic address is `held`.
+- **OC-08 Irrigation plans.** Visits a plan includes stay on the list as `included` (not charged, not deleted), so
+  changing or removing the plan brings them back with their zones.
+- **OC-09 Timing.** No default; unanswered is "not given". "Just getting prices for now" is a pricing-only request
+  (button "Send my pricing request"); with a visit picked as well, the page asks which they mean.
+- **OC-10 New quote.** "Start a new quote" clears answers, sizes, pairings, saved-copy state and offers.
+- **OC-11 Typed sizes.** One whole number (commas allowed). "25 x 40", "5k", negatives, text, blank and sizes over the
+  online limit are explained at the field and change nothing.
+- **OC-12 Same area.** A size is copied automatically only within `online.sameArea` groups (mowing, aeration, feeding;
+  the sprinkler visits). Other services measured in the same unit get a one-tap "Use the same … ?" offer beside the
+  normal controls.
+- **OC-13 Photos.** One explanation with the real reason; optional when a site visit is already planned.
+- **OC-14 Season package.** Ticked only with all three services and both cleanups; otherwise "Complete my package"
+  says what it adds. Taking it off removes only what it added; services picked one by one need a confirmation, and
+  Undo restores the list.
+- **OC-15 Savings.** The plan comparison shows the exact change on this request, and labels separate bookings on
+  other days as such (never "saves"). Recurring work still waiting for a site visit or photos doesn't waive the visit
+  minimum, and the page says so.
+- **OC-16 Wording.** "Within one business day"; no "Book it".
+- **OC-17 Strata/commercial.** A service, "Not sure yet" or a description is required. Requests carry `verify`
+  (no postal code, outside the area, no street number) and `inArea`; outside the area the page promises a check, not
+  a site walk, and the subject starts `[VERIFY]`.
+- **OC-18 Names and photos.** Change buttons say what they change ("Change Core aeration"). The patio tile uses the
+  company flagstone photo so it no longer shares the paver photo with paver cleaning (which still needs its own
+  cleaning or joint-sand photo).

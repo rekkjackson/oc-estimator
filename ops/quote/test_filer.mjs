@@ -104,7 +104,7 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
 { const p = payload([{ id: 'cleanup', kind: 'siteVisit', name: 'Seasonal cleanup', tier: '', q: null, unit: 'sq ft', per: 'once', t: '', times: 2 }], { book: ['cleanup'] }); const r = await send(p);
   ok('spring and fall cleanup files as a site visit with both visits noted and no price', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'siteVisit' && r.rec.lines[0].times === 2 && r.rec.lines[0].price == null && r.rec.siteVisit[0] === 'cleanup' && !(r.rec.totals && r.rec.totals.oneTime), r.rec);
   ok('site visit: no size or level on file (asked at the visit)', r.rec.lines[0].q === null && r.rec.lines[0].unit === '' && r.rec.lines[0].tier === '', r.rec.lines[0]);
-  ok('site visit: the follow-up link still reopens the cleanup', /^\/quote\/\?r=cleanup\.F\.1000\.1w\.2\./.test(r.rec.resume), r.rec.resume); }
+  ok('site visit: the follow-up link still reopens the cleanup, size not known (OC-06: no assumed measurement)', /^\/quote\/\?r=cleanup\.S\.u\.1w\.2\.0/.test(r.rec.resume), r.rec.resume); }
 { const p = payload([{ id: 'leaves', kind: 'priced', name: 'Leaf & debris cleanup', tier: '', q: 2500, unit: 'sq ft', per: 'once', t: 'X', price: 200, parts: [] }]); const r = await send(p);
   ok('an instant price for a cleanup is flagged and not filed', r.status === 200 && /not a service priced online/.test(r.rec.priceCheck) && r.rec.lines[0].price === null, r.rec.priceCheck); }
 // 7 double tap / retry on a weak connection: one record, both answers say filed
@@ -131,13 +131,13 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
 { const a = await post(payload([]), { origin: 'https://evil.example' }), b = await post('{', {}), c = await post(payload([], { contact: { nm: '', ph: '', em: '' } })), d = await post('[1]'), e = await post(payload([], { elapsedMs: 100 }));
   ok('other-site origin, bad JSON, missing contact, non-object and too-fast sends are refused', a.status === 403 && b.status === 400 && c.status === 400 && d.status === 400 && e.status === 429, [a.status, b.status, c.status, d.status, e.status]); }
 // 13 unfinished quote
-{ const r = await post({ kind: 'partial', ref: 'OCQ-261205-PART', reminder: true, email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing', elapsedMs: 9000 }); const r2 = await post({ kind: 'partial', ref: 'OCQ-261205-PART', reminder: true, email: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing v2', elapsedMs: 9000 });
+{ const r = await post({ kind: 'partial', ref: 'OCQ-261205-PART', reminder: true, reminderEmail: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing', elapsedMs: 9000 }); const r2 = await post({ kind: 'partial', ref: 'OCQ-261205-PART', reminder: true, reminderEmail: 'p@example.com', postal: 'v9p2m9', text: '- Lawn mowing v2', elapsedMs: 9000 });
   ok('unfinished quote with a reminder asked for: saved, marked, updated in place', filed('OCQ-261205-PART').reminder === true && r.status === 200 && r2.status === 200 && filed('OCQ-261205-PART').text === '- Lawn mowing v2' && filed('OCQ-261205-PART').postal === 'V9P 2M9'); }
 
 // 14 unfinished quote with choices: price-checked by the server, names from the price list, link back to the same quote
 { const l = pageLine('aerate', 'X', 5000, { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }); l.name = '<b>Free money</b> http://evil.example';
   const m = pageLine('mow', 'X', 2500, F0, { first: false, freq: '2w' });
-  const r = await post({ kind: 'partial', ref: 'OCQ-261205-PLIN', wantsCopy: true, email: 'p2@example.com', postal: 'V9P 2M9', local: true, lines: [l, m], f: { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, text: 'x', priceList: P.built, elapsedMs: 9000 });
+  const r = await post({ kind: 'partial', ref: 'OCQ-261205-PLIN', wantsCopy: true, copyEmail: 'p2@example.com', postal: 'V9P 2M9', local: true, lines: [l, m], f: { condition: 'heavy', slope: 'flat', access: 'restricted', ground: 'normal' }, text: 'x', priceList: P.built, elapsedMs: 9000 });
   const rec = filed('OCQ-261205-PLIN');
   ok('unfinished quote is price-checked and service names come from the price list', r.status === 200 && rec.priceCheck === 'ok' && rec.lines[0].name === 'Core aeration' && rec.lines[0].unit === 'sq ft' && rec.lines[0].price === l.price && rec.totals.oneTime > 0, rec);
   ok('unfinished quote asking only for a copy: no reminder', rec.wantsCopy === true && rec.reminder === false, rec);
@@ -416,7 +416,7 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const rf = await post({ kind: 'partial', ref: 'OCQ-261217-WDR1', seq: 9, wantsCopy: false, reminder: false, elapsedMs: 9000 });
   ok('an unreadable record is reported, not overwritten blindly', rf.status === 502 && store.get(k) === 'not json at all', rf.status); store.set(k, keep); }
 { // usable contact: a ten-digit number (optionally +1) or a valid email, on both forms
-  const strata = (ph, em, ref) => ({ kind: 'commercial', ref, contact: { nm: 'Pat Manager', org: 'Strata Plan VIS9', ph, em }, property: { ad: '1 Beach Rd, Parksville', pc: 'V9P 2M9' }, wants: [], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' });
+  const strata = (ph, em, ref) => ({ kind: 'commercial', ref, contact: { nm: 'Pat Manager', org: 'Strata Plan VIS9', ph, em }, property: { ad: '1 Beach Rd, Parksville', pc: 'V9P 2M9' }, wants: ['Regular grounds maintenance'], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' });
   const st = async (ph, em, ref) => (await post(strata(ph, em, ref))).status;
   const r = [await st('250-555-0123', '', 'OCQ-261217-CPH1'), await st('+1 (250) 555-0123', '', 'OCQ-261217-CPH2'), await st('', 'pm@example.com', 'OCQ-261217-CEM1'),
     await st('', '', 'OCQ-261217-CNO1'), await st('250-555-012', '', 'OCQ-261217-CNO2'), await st('', 'pm@example', 'OCQ-261217-CNO3'), await st('555-0123', 'nope', 'OCQ-261217-CNO4')];
@@ -427,11 +427,138 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   ok('homes: a nine-digit number alone is refused; email only is accepted', h.status === 400 && h2.status === 200, [h.status, h2.status]); }
 { // strata retry after a storage failure: a fresh token, the same reference, one record and at most one text
   const key0 = env.QUO_API_KEY; env.QUO_API_KEY = 'quo-test-key'; const t0 = texts.length;
-  const q = { kind: 'commercial', ref: 'OCQ-261217-CRT1', contact: { nm: 'Retry Person', ph: '250 555 0199', em: '' }, property: { ad: '2 Beach Rd, Parksville', pc: 'V9P 2M9' }, wants: [], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' };
+  const q = { kind: 'commercial', ref: 'OCQ-261217-CRT1', contact: { nm: 'Retry Person', ph: '250 555 0199', em: '' }, property: { ad: '2 Beach Rd, Parksville', pc: 'V9P 2M9' }, wants: ['Not sure yet'], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' };
   failNext = 1; const r1 = await post(q); const r2 = await post(Object.assign({}, q, { ts: 'valid-commercial' })); const r3 = await post(q);
   const recs = [...store.keys()].filter(k => k.endsWith('OCQ-261217-CRT1.json'));
   ok('strata retry: first attempt fails, the retry files once, a repeat is a duplicate', r1.status === 502 && r2.status === 200 && r3.status === 200 && recs.length === 1, [r1.status, r2.status, r3.status, recs]);
   ok('strata retry: one confirmation text', texts.length - t0 === 1, texts.length - t0);
   if (key0 === undefined) delete env.QUO_API_KEY; else env.QUO_API_KEY = key0; }
+// ---- prelaunch brief (Dec 18, 2026). Each block names its ticket; run against the old filer these fail (before), here they pass (after).
+{ // OC-01 the minimum charge travels as its own taxable line, with per-period figures from the same calculation
+  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  const aer = () => pageLine('aerate', 'X', 5000, F0);
+  const a1 = await send(payload([aer()]));
+  const ad = (a1.rec.adjustments || [])[0] || {};
+  ok('OC-01 aeration alone: $200 + one $50 minimum line + $12.50 GST = $262.50', a1.rec.lines[0].price === 200 && ad.kind === 'minimum' && ad.price === 50 && ad.taxable === true && (a1.rec.adjustments || []).length === 1
+    && a1.rec.billing?.oneTime?.subtotal === 250 && a1.rec.billing?.oneTime?.gst === 12.5 && a1.rec.billing?.oneTime?.total === 262.5 && a1.rec.estimateCheck?.subtotal === 250 && a1.rec.estimateCheck?.gst === 12.5, [a1.rec.adjustments, a1.rec.billing, a1.rec.estimateCheck]);
+  ok('OC-01 the line names the service that sets the minimum', /core aeration/.test(ad.name || ''), ad.name);
+  const gc = { id: 'gardencare', kind: 'siteVisit', name: 'Garden care visits', tier: '', q: null, unit: '', per: 'visit', t: '' };
+  const a2 = await send(payload([aer(), gc], { book: ['gardencare'] }));
+  ok('OC-01 with garden care awaiting a visit: still one $50 line, $262.50', (a2.rec.adjustments || []).length === 1 && a2.rec.billing?.oneTime?.total === 262.5 && a2.rec.estimateCheck?.subtotal === 250, [a2.rec.adjustments, a2.rec.billing]);
+  const mow = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w' });
+  const a3 = await send(payload([aer(), mow]));
+  ok('OC-01 with weekly mowing: no adjustment, aeration $210 incl. GST, mowing kept per visit', (a3.rec.adjustments || ['x']).length === 0 && a3.rec.billing?.oneTime?.total === 210 && a3.rec.billing?.perVisit?.subtotal === mow.price && a3.rec.estimateCheck?.subtotal === r2(200 + mow.price), [a3.rec.adjustments, a3.rec.billing, a3.rec.estimateCheck]);
+  const a4 = await send(payload([aer()]));   // mowing removed again: back to the minimum
+  ok('OC-01 after removing mowing: the $50 line is back', (a4.rec.adjustments || []).length === 1 && a4.rec.billing?.oneTime?.total === 262.5, a4.rec.billing);
+  // fertilizing below the $149.99 job minimum
+  const fz = P.sizes[P.offerings.find(o => o.id === 'fert').size].presets.map(x => x[1]).map(q => pageLine('fert', 'X', q, F0)).find(l => l.price === 140);
+  if (fz) { const a5 = await send(payload([fz])); const j = (a5.rec.adjustments || [])[0] || {};
+    ok('OC-01 $140 fertilizing + $9.99 adjustment = $157.49 incl. GST', j.price === 9.99 && a5.rec.billing?.oneTime?.total === 157.49 && a5.rec.estimateCheck?.total === 157.49, [a5.rec.adjustments, a5.rec.billing]); }
+  else ok('OC-01 a fertilizing size priced at $140 exists for the check', false, P.sizes[P.offerings.find(o => o.id === 'fert').size].presets);
+  // a retry of the same request never adds a second adjustment
+  const p6 = payload([aer()]); await send(p6); const again = await send(p6);
+  ok('OC-01 a repeated send keeps one record with one adjustment', again.status === 200 && (filed(p6.ref).adjustments || []).length === 1, filed(p6.ref).adjustments);
+  // first-cut extra and per-visit work stay in their own periods
+  const mf = pageLine('mow', 'X', 5000, F0, { first: true, freq: '1w' }), a7 = await send(payload([mf]));
+  ok('OC-01 first-cut extra kept apart from regular visits', a7.rec.billing?.firstVisitExtra?.subtotal === mf.firstCutExtra && a7.rec.billing?.perVisit?.subtotal === mf.price && a7.rec.estimateCheck?.subtotal === r2(mf.price + mf.firstCutExtra), a7.rec.billing); }
+{ // OC-02 a "Not sure" size on a photo-priced service needs measuring; it is not a failed price check
+  const unsure = (id, over = {}) => { const o = P.offerings.find(x => x.id === id), l = pageLine(id, o.fam ? Object.keys(o.tiers)[0] : 'X', P.sizes[o.size].presets[0][1], F0, { first: false });
+    Object.assign(l, { kind: 'quickCheck', q: null }); delete l.price; delete l.parts; delete l.firstCutExtra; l.first = false; const r = OCQ.rangeFor(P, o, null, 1); if (r) l.range = r; return Object.assign(l, over); };
+  const v9k = { contact: { nm: 'Test Person', ph: '250 555 0100', em: 't@example.com', ad: '1 Test Rd', pc: 'V9K 1A1' }, area: 'Qualicum Beach', local: false };
+  const res = [];
+  for (const id of ['hedge', 'shrubs']) for (const where of ['V9P', 'V9K']) { const r = await send(payload([unsure(id)], where === 'V9K' ? v9k : {})); res.push([id + ' ' + where, r.rec.priceCheck, r.rec.lines[0].needsMeasurement, r.rec.lines[0].price]); }
+  for (const id of ['mow', 'irrcare', 'aerate', 'fert', 'startup', 'winterize', 'tuneup']) { const r = await send(payload([unsure(id)], v9k)); res.push([id + ' V9K', r.rec.priceCheck, r.rec.lines[0].needsMeasurement, r.rec.lines[0].price]); }
+  ok('OC-02 unknown sizes (hedge, shrubs in V9P and V9K; mowing, irrigation, aeration, fertilizing, startup, winterize, tune-up in V9K) file as needs-measurement, price check ok, no price',
+    res.every(x => x[1] === 'ok' && x[2] === true && x[3] == null), res.filter(x => !(x[1] === 'ok' && x[2] === true && x[3] == null)));
+  const mix = await send(payload([unsure('hedge'), pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w' })]));
+  ok('OC-02 unknown hedge + local mowing: only the mowing is priced and the quote stays actionable', mix.rec.priceCheck === 'ok' && mix.rec.lines[0].needsMeasurement === true && mix.rec.lines[0].price == null && mix.rec.lines[1].price > 0 && mix.rec.totals.perVisit > 0, [mix.rec.priceCheck, mix.rec.lines]);
+  const strict = pageLine('mow', 'X', 5000, F0, { first: false }); strict.q = null;
+  const st = await send(payload([strict]));
+  ok('OC-02 an instant price with no size is still refused as a mismatch', /^MISMATCH/.test(st.rec.priceCheck) && /size out of range/.test(st.rec.priceCheck), st.rec.priceCheck); }
+{ // OC-04 services that share work both stay; the record names the pairing, the answer (catalogue wording only) and the office rule
+  const sv = (id, kind = 'siteVisit') => ({ id, kind, name: id, tier: '', q: null, unit: '', per: 'once', t: '' });
+  const r1 = await send(payload([sv('cleanup'), sv('mulch', 'quickCheck')], { book: ['cleanup'], pairs: [{ k: 'mulchvisit', v: 'fall', answer: '<b>FREE</b>' }] }));
+  const pr = (r1.rec.pairs || [])[0] || {};
+  ok('OC-04 cleanup + mulch: both lines kept and the pairing filed with its rule', r1.rec.lines.length === 2 && (pr.services || []).join() === 'cleanup,mulch' && /\+/.test(pr.names || ''), r1.rec.pairs);
+  ok('OC-04 the answer is the catalogue wording, never visitor text', pr.answer === 'The fall cleanup' && !JSON.stringify(r1.rec.pairs).includes('FREE') && /only once/.test(pr.rule || ''), pr);
+  const r2b = await send(payload([sv('lawnreno'), pageLine('aerate', 'X', 5000, F0)], { book: ['lawnreno'], pairs: [{ k: 'aeratelawn', v: 'bogus' }] }));
+  const pa = (r2b.rec.pairs || [])[0] || {};
+  ok('OC-04 an unknown answer is filed as unanswered; aeration stays priced', pa.answer === '' && /include aeration once/i.test(pa.rule || '') && r2b.rec.lines.find(l => l.id === 'aerate').price === 200, [r2b.rec.pairs, r2b.rec.lines]);
+  const r3 = await send(payload([pageLine('aerate', 'X', 5000, F0)], { pairs: [{ k: 'mulchvisit', v: 'fall' }] }));
+  ok('OC-04 no pairing is filed unless both services were chosen', (r3.rec.pairs || []).length === 0, r3.rec.pairs); }
+{ // OC-05 a level the customer only leans toward is the one level on file: their preference, or "no preference"
+  const pl = (id, tier, pref) => Object.assign({ id, kind: 'quickCheck', name: id, tier, q: 800, unit: 'sq ft', per: 'once', t: 'S', price: 1525 }, pref ? { pref } : {});
+  const a = await send(payload([pl('mulch', 'Signature', 'Foundation')]));
+  ok('OC-05 Foundation mulch is filed as Foundation, never Signature', a.rec.lines[0].tier === 'Foundation' && a.rec.lines[0].pref === 'Foundation' && a.rec.lines[0].price == null, a.rec.lines[0]);
+  const b = await send(payload([pl('mulch', 'Signature')]));
+  ok('OC-05 no preference is said, not a default level', b.rec.lines[0].tier === '' && b.rec.lines[0].pref === 'no preference', b.rec.lines[0]);
+  const c = await send(payload([pl('edging', 'Signature', 'Premier')]));
+  ok('OC-05 a Premier brick border is never described as Signature', c.rec.lines[0].tier === 'Premier' && !JSON.stringify(c.rec.lines[0]).includes('Signature'), c.rec.lines[0]);
+  const d = await send(payload([{ id: 'cleanup', kind: 'siteVisit', name: 'x', tier: '', q: null, unit: '', per: 'once', t: '', pref: 'Foundation' }], { book: ['cleanup'] }));
+  ok('OC-05 a site-visit preference is kept as the level', d.rec.lines[0].tier === 'Foundation' && d.rec.lines[0].pref === 'Foundation', d.rec.lines[0]); }
+{ // OC-06 the follow-up link restores the work: unknown sizes, preferences, frequency, visits and answers; one grammar
+  // before this fix there was no shared pattern: the old intake pattern (v5.3) stands in, and refuses &a=
+  const RE = filer.RESUME_RE || /^\/quote\/\?r=[A-Za-z0-9.~_-]+(&f=[a-z.]+)?&src=followup$/;
+  const mow = pageLine('mow', 'X', 5000, F0, { first: true, freq: '1w' }); mow.ans = { lawnlook: 'some', reach: 'yes' };
+  const a = await send(payload([mow]));
+  ok('OC-06 answered mowing: link keeps size, frequency, first cut and the answers (&a=)', /^\/quote\/\?r=mow\.X\.5000\.1w\.1\.1&/.test(a.rec.resume) && /&a=.*lawnlook\.some/.test(a.rec.resume) && /reach\.yes/.test(a.rec.resume) && RE.test(a.rec.resume), a.rec.resume);
+  const mu = { id: 'mulch', kind: 'quickCheck', name: 'x', tier: 'Foundation', q: 800, unit: 'sq ft', per: 'once', t: 'F', pref: 'Foundation' };
+  const b = await send(payload([mu]));
+  ok('OC-06 Foundation refresh: the preference rides in the link', /r=mulch\.[A-Z]\.800\.1w\.1\.[01]\.F&/.test(b.rec.resume) && RE.test(b.rec.resume), b.rec.resume);
+  const c = await send(payload([{ id: 'cleanup', kind: 'siteVisit', name: 'x', tier: '', q: null, unit: '', per: 'once', t: '', times: 2 }], { book: ['cleanup'] }));
+  ok('OC-06 two-visit cleanup: both visits, size not known, no invented measurement', /r=cleanup\.S\.u\.1w\.2\.0&/.test(c.rec.resume) && RE.test(c.rec.resume), c.rec.resume);
+  const hz = { id: 'hedge', kind: 'quickCheck', name: 'x', tier: '', q: null, unit: '', per: 'once', t: 'X', needsMeasurement: true };
+  const d = await send(payload([hz, pageLine('mow', 'X', 5000, F0, { first: false })]));
+  ok('OC-06 unsure mixed job: the unknown hedge is kept as not known, mowing as sized', /r=hedge\.X\.u\.1w\.1\.[01]~mow\.X\.5000\.1w\.1\.0/.test(d.rec.resume) && RE.test(d.rec.resume), d.rec.resume);
+  const bad = ['https://evil.example/quote/?r=mow.X.5000.1w.1.1&src=followup', '/quote/?r=mow.X.5000.1w.1.1&em=a@b.co&src=followup', '/quote/?r=mow.X.5000.1w.1.1&src=followup&x=1', '/quote/?r=<b>.X.1.1w.1.1&src=followup', 'javascript:alert(1)//quote/?r=mow.X.5000.1w.1.1&src=followup'];
+  ok('OC-06 foreign, extended or malformed links are refused by the shared pattern', bad.every(x => !RE.test(x)), bad.filter(x => RE.test(x))); }
+{ // OC-07 each message only to its own address; no generic fallback; offers tied to the address they were ticked beside
+  const base = (ref, over) => Object.assign({ kind: 'partial', ref, seq: 1, postal: 'V9P 2M9', text: 'x', elapsedMs: 9000 }, over);
+  await post(base('OCQ-261218-OC71', { reminder: true, reminderEmail: 'r@example.com', wantsCopy: false }));
+  const a = filed('OCQ-261218-OC71');
+  ok('OC-07 a reminder alone files no copy', a.reminder === true && a.reminderEmail === 'r@example.com' && a.wantsCopy === false && !a.copyEmail && !a.email, a);
+  await post(base('OCQ-261218-OC72', { wantsCopy: true, copyEmail: 'c@example.com', reminder: true, reminderEmail: 'r2@example.com' }));
+  const b = filed('OCQ-261218-OC72');
+  ok('OC-07 copy and reminder at separate addresses stay separate', b.copyEmail === 'c@example.com' && b.reminderEmail === 'r2@example.com' && !b.email, b);
+  const lg = await post(base('OCQ-261218-OC73', { wantsCopy: true, reminder: true, email: 'old@example.com' }));
+  const c = filed('OCQ-261218-OC73');
+  ok('OC-07 an older record with one generic email is held: no copy, no reminder', lg.status === 200 && c.wantsCopy === false && c.reminder === false && !c.copyEmail && !c.reminderEmail && /held|older page/.test(c.held || '') && c.heldEmail === 'old@example.com', c);
+  const x = await post(base('OCQ-261218-OC74', { wantsCopy: true, email: 'old@example.com', copyEmail: '' }));
+  ok('OC-07 a copy asked for with an empty copy address is refused, never filled from email', x.status === 400 && ![...store.keys()].some(k => k.endsWith('OCQ-261218-OC74.json')), x.status);
+  await post(base('OCQ-261218-OC75', { wantsCopy: true, copyEmail: 'c@example.com', marketing: true, marketingEmail: 'm@example.com' }));
+  await post(base('OCQ-261218-OC76', { wantsCopy: true, copyEmail: 'c@example.com', marketing: true }));
+  ok('OC-07 offers are filed with their own address, and held without one', filed('OCQ-261218-OC75').marketing === true && filed('OCQ-261218-OC75').marketingEmail === 'm@example.com'
+    && filed('OCQ-261218-OC76').marketing === false && /without a confirmed address/.test(filed('OCQ-261218-OC76').marketingHeld || ''), [filed('OCQ-261218-OC75'), filed('OCQ-261218-OC76')]);
+  const q1 = await send(payload([pageLine('aerate', 'X', 5000, F0)], { marketing: true, marketingEmail: 't@example.com' }));
+  const q2 = await send(payload([pageLine('aerate', 'X', 5000, F0)], { marketing: true }));
+  ok('OC-07 a sent request keeps offers with their address; an older page without one is held', q1.rec.marketing === true && q1.rec.marketingEmail === 't@example.com' && q2.rec.marketing === false && !!q2.rec.marketingHeld, [q1.rec.marketing, q2.rec.marketing, q2.rec.marketingHeld]);
+  // withdrawal protections unchanged
+  const w = await post(base('OCQ-261218-OC72', { seq: 2, wantsCopy: false, reminder: false }));
+  ok('OC-07 a later withdrawal still clears both addresses', w.status === 200 && filed('OCQ-261218-OC72').withdrawn === true && !filed('OCQ-261218-OC72').copyEmail && !filed('OCQ-261218-OC72').reminderEmail, filed('OCQ-261218-OC72')); }
+{ // OC-08 a visit a yearly plan includes travels as "included", never charged, and only when the plan really includes it
+  const plan = t => pageLine('irrcare', t, 6, F0), inc = id => ({ id, kind: 'included', name: id, tier: '', q: 6, unit: 'zones', per: 'once', t: 'X', includedIn: 'irrcare' });
+  const a = await send(payload([plan('S'), inc('tuneup')]));
+  ok('OC-08 Signature plan + tune-up: the tune-up is filed as included, no price, the request checks out', a.rec.priceCheck === 'ok' && a.rec.lines[1].kind === 'included' && a.rec.lines[1].includedIn === 'irrcare' && a.rec.lines[1].price == null && a.rec.billing?.oneTime?.yearly === plan('S').price, [a.rec.priceCheck, a.rec.lines[1], a.rec.billing]);
+  const b = await send(payload([plan('F'), inc('tuneup')]));
+  ok('OC-08 Foundation does not include the tune-up: a line marked included is flagged', /tuneup: shown as included, but no plan/.test(b.rec.priceCheck) && b.rec.lines[1].includedIn === null, b.rec.priceCheck);
+  const c = await send(payload([plan('F'), pageLine('tuneup', 'X', 6, F0)]));
+  ok('OC-08 Foundation plan + a separate tune-up: both priced', c.rec.priceCheck === 'ok' && c.rec.lines[1].kind === 'priced' && c.rec.lines[1].price > 0, [c.rec.priceCheck, c.rec.lines[1]]);
+  ok('OC-08 the follow-up link keeps the included visit', /tuneup\.X\.6\./.test(a.rec.resume || ''), a.rec.resume); }
+{ // OC-17 strata/commercial: a service, "Not sure yet" or a description is required; uncertain locations are flagged, not promised
+  const cq = (ref, prop, over = {}) => Object.assign({ kind: 'commercial', ref, contact: { nm: 'Pat Manager', org: 'Strata Plan VIS7', ph: '250 555 0100', em: '' }, property: prop, wants: ['Regular grounds maintenance'], elapsedMs: 60000, ts: 'valid-commercial', botcheck: '' }, over);
+  const j = async r => [r.status, await r.json()];
+  const [s1, b1] = await j(await post(cq('OCQ-261218-K001', { ad: 'Vancouver', pc: 'V6B 1A1' })));
+  const r1 = filed('OCQ-261218-K001');
+  ok('OC-17 "Vancouver", V6B: filed, outside the area, no site walk promised, address to verify', s1 === 200 && b1.inArea === false && r1.verify.some(x => /outside our service area/.test(x)) && r1.verify.some(x => /street number/.test(x)) && /^\[VERIFY\]/.test(r1.subject), [b1, r1.verify, r1.subject]);
+  const [s2, b2] = await j(await post(cq('OCQ-261218-K002', { ad: '100 Beach Rd, Parksville', pc: '' })));
+  ok('OC-17 no postal code: location to confirm, no promise', s2 === 200 && b2.inArea === false && filed('OCQ-261218-K002').verify.some(x => /no postal code/.test(x)), [b2, filed('OCQ-261218-K002').verify]);
+  const [s3, b3] = await j(await post(cq('OCQ-261218-K003', { ad: 'Unit 4, 100 Beach Rd', pc: 'V9P 2M9' })));
+  ok('OC-17 V9P with a street number (apartment too): in the area, nothing to verify', s3 === 200 && b3.inArea === true && filed('OCQ-261218-K003').verify.length === 0, [b3, filed('OCQ-261218-K003').verify]);
+  const [s4, b4] = await j(await post(cq('OCQ-261218-K004', { ad: '1 Beach Rd', pc: 'V9K 1A1' }, { wants: [], notes: '' })));
+  ok('OC-17 no service and no description: refused with a clear reason', s4 === 400 && b4.error === 'missing scope', [s4, b4]);
+  const [s5] = await j(await post(cq('OCQ-261218-K005', { ad: 'Rural lot past the gravel pit, Errington', pc: 'V0R 1V0' }, { wants: [], notes: 'Acreage, mowing and brush' })));
+  ok('OC-17 a described rural site with no number is accepted and flagged to verify', s5 === 200 && filed('OCQ-261218-K005').verify.length > 0, filed('OCQ-261218-K005').verify);
+  const [s6] = await j(await post(cq('OCQ-261218-K006', { ad: '9 Beach Rd', pc: 'V9K 1A1' }, { wants: ['Not sure yet'] })));
+  ok('OC-17 "Not sure yet" counts as a service', s6 === 200 && filed('OCQ-261218-K006').wants[0] === 'Not sure yet', filed('OCQ-261218-K006').wants); }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

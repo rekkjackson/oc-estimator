@@ -807,7 +807,7 @@
     "S": "img/work/pavers.webp",
     "P": "img/work/flagstone.webp"
    },
-   "img": "img/work/pavers.webp",
+   "img": "img/work/flagstone.webp",
    "imgPos": "50% 55%",
    "book": true,
    "realPhoto": true,
@@ -1778,7 +1778,7 @@
   },
   "photos": {
    "phone": "(778) 909-1136",
-   "text": "Text 3–4 photos of the work area to (778) 909-1136, or just reply to our text. We send your price within one business day of getting your photos.",
+   "text": "Please text 3–4 photos of the work area and access to (778) 909-1136. We send your price within one business day of getting your photos.",
    "guide": [
     {
      "k": "wide",
@@ -2569,30 +2569,149 @@
   "overlap": [
    {
     "a": "cleanup",
+    "b": "mulch",
+    "k": "mulchvisit",
+    "t": "Fresh mulch is separate from your cleanup. We’ll check which beds need both services and count shared preparation only once in your final quote.",
+    "q": "Which cleanup should the mulch follow?",
+    "onlyTwice": "a",
+    "opts": [
+     [
+      "spring",
+      "The spring cleanup"
+     ],
+     [
+      "fall",
+      "The fall cleanup"
+     ],
+     [
+      "unsure",
+      "Not sure yet"
+     ]
+    ],
+    "office": "New mulch is separate from the cleanup at every level. Count shared bed preparation (weeding, edging, debris) only once in the final quote."
+   },
+   {
+    "a": "cleanup",
     "b": "leaves",
-    "t": "A seasonal cleanup already collects leaves and debris. Keep the leaf cleanup only if you want a separate visit after the leaves are down."
+    "k": "leaftiming",
+    "t": "A cleanup collects the leaves and debris that are down on the day. Keep the leaf cleanup if you want a separate visit after the leaves fall.",
+    "q": "When should the leaves be done?",
+    "opts": [
+     [
+      "same",
+      "On the cleanup visit"
+     ],
+     [
+      "after",
+      "A separate visit after the leaves fall"
+     ],
+     [
+      "unsure",
+      "Not sure"
+     ]
+    ],
+    "office": "Leaves down on the cleanup visit may be included in the cleanup; a separate visit after leaf fall stays a separate leaf cleanup."
    },
    {
     "a": "cleanup",
     "b": "edging",
-    "t": "Signature and Premier cleanups recut natural bed edges. Keep Garden edging if you want installed edging or a brick border."
+    "k": "edgetype",
+    "prefOf": "b",
+    "t": {
+     "F": "A Foundation cleanup doesn’t recut bed edges, so garden edging stays separate.",
+     "S": "Your Signature cleanup recuts natural bed edges. Installed flexible edging and brick borders stay separate.",
+     "P": "Your Premier cleanup recuts natural bed edges. Installed flexible edging and brick borders stay separate.",
+     "": "Signature and Premier cleanups recut natural bed edges; Foundation doesn’t. Installed flexible edging and brick borders are always separate."
+    },
+    "levelOf": "a",
+    "q": "What kind of edge do you want?",
+    "opts": [
+     [
+      "F",
+      "Recut the natural edge"
+     ],
+     [
+      "S",
+      "Install flexible edging"
+     ],
+     [
+      "P",
+      "Brick or paver border"
+     ],
+     [
+      "unsure",
+      "Not sure"
+     ]
+    ],
+    "office": "Signature and Premier cleanups include recutting natural edges; Foundation does not. Installed flexible edging and brick borders are always separate."
    },
    {
     "a": "gardencare",
     "b": "shrubs",
-    "t": "Signature and Premier garden care include light shaping of accessible shrubs on your rotation. Keep shrub pruning for bigger or once-a-year work."
-   },
-   {
-    "a": "cleanup",
-    "b": "mulch",
-    "t": "The Signature bed refresh weeds and edges the beds before mulching, which overlaps a cleanup of the same beds. We plan them as one visit and don’t charge twice."
+    "k": "shrubscope",
+    "levelOf": "a",
+    "t": {
+     "F": "Foundation garden care doesn’t include shrub shaping, so shrub pruning stays separate.",
+     "S": "Your Signature garden care includes light shaping of accessible shrubs on your visits. Shrub pruning stays for heavier or once-a-year work.",
+     "P": "Your Premier garden care includes light shaping of accessible shrubs on your visits. Shrub pruning stays for heavier or once-a-year work.",
+     "": "Signature and Premier garden care include light shaping of accessible shrubs on your visits; Foundation doesn’t. Shrub pruning stays for heavier or once-a-year work."
+    },
+    "q": "What shrub work do you need?",
+    "opts": [
+     [
+      "light",
+      "Light shaping on regular visits"
+     ],
+     [
+      "heavy",
+      "Heavier or once-a-year pruning"
+     ],
+     [
+      "unsure",
+      "Not sure"
+     ]
+    ],
+    "office": "Routine light shaping may be included in Signature and Premier garden care. Keep heavier or occasional pruning, and any shrub work with Foundation, as shrub pruning."
    },
    {
     "a": "lawnreno",
     "b": "aerate",
-    "t": "A lawn renovation includes aeration, so you won’t need both on the same lawn at the same time."
+    "k": "aeratelawn",
+    "t": "Every lawn renovation includes aeration. For the same lawn at the same time we include it once in your final quote; a different lawn or date stays separate.",
+    "q": "Is the aeration for the same lawn as the renovation?",
+    "opts": [
+     [
+      "same",
+      "Same lawn, same time"
+     ],
+     [
+      "other",
+      "A different lawn or date"
+     ],
+     [
+      "unsure",
+      "Not sure"
+     ]
+    ],
+    "office": "All renovation levels include aeration. Same lawn and time: include aeration once. A different lawn or date: keep core aeration."
    }
   ],
+  "sameArea": {
+   "_note": "OC-12: only these are measured on the same area, so a size is copied between them automatically (with a Different area link). Any other two services measured in the same unit are only offered the other size, never filled in.",
+   "groups": [
+    [
+     "mow",
+     "aerate",
+     "fert"
+    ],
+    [
+     "irrcare",
+     "startup",
+     "tuneup",
+     "winterize"
+    ]
+   ]
+  },
   "recommend": {
    "mow": [
     {

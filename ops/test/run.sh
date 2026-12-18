@@ -40,6 +40,7 @@ step "payroll engine" python3 -m unittest -q ops/payroll/test_engine.py ops/payr
 [ "$UI" = 1 ] && step "browser tests (phone, tablet, desktop)" python3 ops/test/ui.py
 [ "$UI" = 1 ] && step "lockup and payroll apps (browser)" python3 ops/test/apps.py
 [ "$UI" = 1 ] && step "website quote service links (browser)" python3 ops/test/quote_ui.py
+[ "$UI" = 1 ] && step "prelaunch brief tickets (browser)" python3 ops/test/prelaunch_ui.py
 echo "Expected Homeworks catalogue: $(python3 ops/quote/catalogue_line.py "$T/master.json" | md5sum | cut -c1-12) (full line: ops/quote/refresh.sh)"
 [ "$FAIL" = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
 exit $FAIL

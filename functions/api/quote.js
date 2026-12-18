@@ -31,7 +31,7 @@ const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i
 
 // one chosen service as filed for the office systems; numbers only where numbers belong
 const num = (v, max = 1e6) => { const n = +v; return isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : null; };
-const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['priced', 'quickCheck', 'siteVisit', 'outside'].includes(l.kind) ? l.kind : 'unknown', name: clean(l.name, 80), tier: clean(l.tier, 20), q: l.q == null ? null : num(l.q), unit: clean(l.unit, 20), per: clean(l.per, 10) };
+const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['priced', 'quickCheck', 'siteVisit', 'outside', 'included'].includes(l.kind) ? l.kind : 'unknown', name: clean(l.name, 80), tier: clean(l.tier, 20), q: l.q == null ? null : num(l.q), unit: clean(l.unit, 20), per: clean(l.per, 10) };
   if (o.kind === 'priced' || o.kind === 'quickCheck') { o.freq = ['1w', '2w'].includes(l.freq) ? l.freq : null; o.times = l.times === 2 ? 2 : 1; o.price = num(l.price, 100000); o.firstCutExtra = num(l.firstCutExtra, 100000); o.seasonVisits = num(l.seasonVisits, 60);
     o.parts = Array.isArray(l.parts) ? l.parts.slice(0, 6).filter(p => p && typeof p === 'object').map(p => ({ itemId: Number.isInteger(+p.itemId) ? +p.itemId : null, price: num(p.price, 100000), hours: num(p.hours, 1000) })) : []; }
   else if (l.times === 2) o.times = 2;   // a cleanup booked as a site visit: spring and fall
@@ -44,6 +44,7 @@ const cleanLine = l => { l = l || {}; const o = { id: clean(l.id, 20), kind: ['p
   if (o.kind === 'priced' && l.zonesUnsure === true) o.zonesUnsure = true;
   return o; };
 
+const okMail = v => { const e = clean(v, 160); return /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e) ? e : ''; };
 // service names, units and billing period are taken from the price list by id: nothing the visitor typed can end up in a
 // service name (these lines are later shown to the office and used in customer emails)
 function normalizeLines(lines, P = PRICES) {
@@ -56,24 +57,47 @@ function normalizeLines(lines, P = PRICES) {
     const a = OCQ.answers(P, o, l._ans); delete l._ans; if (Object.keys(a).length) l.ans = a; else delete l.ans;
     const fx = OCQ.effect(P, o, l.ans); if (fx.visit && !(o.book && !o.photo)) l.answersNeed = 'site visit'; else if (fx.check) l.answersNeed = 'photos';
     if (!(l.pref && o.tiers && TIER_CODE[l.pref] && o.tiers[TIER_CODE[l.pref]])) delete l.pref;
+    // OC-05: a service whose level is a preference confirmed later (photos or a visit) has one level: the preference, or none
+    if (o.pref && o.tiers && l.kind !== 'priced') { l.tier = l.pref || ''; l.pref = l.pref || 'no preference'; }
     if (l.zonesUnsure && !o.unsureZones) delete l.zonesUnsure;
     return l; });
 }
-// link back to the same quote: service ids, level, size, frequency, visits, first cut, and the site answers. No personal data.
+// services chosen together that share some work (online.overlap): both stay on the quote. The record names the pairing,
+// the customer's answer (only a choice the price list offers) and the office rule for the final quote. No visitor text.
+export function normalizePairs(pairs, lines, P = PRICES) {
+  const ids = new Set((lines || []).map(l => l.id)), sent = Array.isArray(pairs) ? pairs.slice(0, 20) : [];
+  return ((P.online || {}).overlap || []).filter(x => ids.has(x.a) && ids.has(x.b)).map(x => {
+    const p = sent.find(y => y && y.k === x.k) || {}, o = (x.opts || []).find(y => y[0] === p.v);
+    const name = id => (P.offerings.find(z => z.id === id) || {}).name || id;
+    return { services: [x.a, x.b], names: name(x.a) + ' + ' + name(x.b), question: x.q || '', answer: o ? o[1] : '', answerCode: o ? o[0] : '', rule: x.office || '' }; });
+}
+// an unfinished quote's lines as filed: checked against the price list, pairings, and the link that reopens it
+export function savedLines(q, base = {}) {
+  const rec = Object.assign({}, base, { local: q.local === true, lines: normalizeLines(q.lines.slice(0, 30).map(cleanLine)) });
+  try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+  rec.pairs = normalizePairs(q.pairs, rec.lines);
+  rec.resume = resumeLink(q, rec);
+  return rec;
+}
+// link back to the same quote: service ids, level, size, frequency, visits, first cut, preferred level and the site answers.
+// No personal data. Token: id.level.size.freq.visits.firstcut[.pref]; size "u" = not known (never an assumed measurement).
+// The same grammar is checked by the page (fromLink) and by Lead Intake before a link is put in an email (RESUME_RE).
+export const RESUME_RE = /^\/quote\/\?r=[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?(~[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?){0,19}(&f=[a-z.]+)?(&a=[a-z0-9._~]+)?&src=followup$/;
 export function resumeLink(q, rec, P = PRICES) {
   const raw = Array.isArray(q.lines) ? q.lines : [], parts = [];
   rec.lines.forEach((l, i) => { const o = P.offerings.find(x => x.id === l.id), r = raw[i] || {}; if (!o) return;
-    // site-visit services carry no size or level (asked at the visit): the link uses the first of each, which the page never shows
-    const visitOnly = o.book && !o.photo, q = l.q >= 1 ? l.q : visitOnly ? ((P.sizes[o.size] || {}).presets || [[0, 0]])[0][1] : 0; if (!(q >= 1)) return;
-    let t = o.tiers ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.tiers && !o.tiers[t] && visitOnly) t = Object.keys(o.tiers)[0]; if (o.tiers && !o.tiers[t]) return;
-    parts.push([o.id, t, Math.round(q), l.freq === '2w' ? '2w' : '1w', l.times === 2 ? 2 : 1, r.first === false ? 0 : 1].join('.')); });
+    const visitOnly = o.book && !o.photo, size = l.q >= 1 ? String(Math.round(l.q)) : 'u';
+    // the level the page calculated with (site visits: the first, never shown); the customer's preference rides separately
+    let t = o.tiers ? (o.tiers[r.t] ? r.t : TIER_CODE[l.tier] || '') : 'X'; if (o.tiers && !o.tiers[t]) t = o.tiers.S ? 'S' : Object.keys(o.tiers)[0];
+    const pref = o.tiers && l.pref && TIER_CODE[l.pref] && o.tiers[TIER_CODE[l.pref]] ? TIER_CODE[l.pref] : '';
+    parts.push([o.id, t, size, l.freq === '2w' ? '2w' : '1w', l.times === 2 ? 2 : 1, r.first === false || visitOnly ? 0 : 1].concat(pref ? [pref] : []).join('.')); });
   if (!parts.length) return '';
   const f = ['condition', 'slope', 'access', 'ground'].map(k => q.f && typeof q.f[k] === 'string' && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k]) ? q.f[k] : '').join('.');
   // the answers to the services' own questions (already checked in normalizeLines): id.value, several values joined by _
   const ans = {}; rec.lines.forEach(l => Object.assign(ans, l.ans || {}));
   const a = Object.entries(ans).map(([k, v]) => k + '.' + (Array.isArray(v) ? v.join('_') : v)).filter(x => /^[a-z0-9]+\.[a-z0-9_]+$/.test(x)).join('~');
   const link = '/quote/?r=' + parts.join('~') + (/[a-z]/.test(f) ? '&f=' + f : '') + (a ? '&a=' + a : '') + '&src=followup';
-  return /^\/quote\/\?r=[A-Za-z0-9.~_-]+(&f=[a-z.]+)?(&a=[a-z0-9._~]+)?&src=followup$/.test(link) && link.length < 900 ? link : '';
+  return RESUME_RE.test(link) && link.length < 900 ? link : '';
 }
 
 async function limited(request, bucket = 'quote', max = 8, all = false) {
@@ -145,9 +169,14 @@ export async function onRequestPost({ request, env }) {
     // An unticked reminder is sent too and replaces the earlier save, so a withdrawn choice is never acted on.
     // seq orders one browser's saves: an older save that arrives late never overwrites a newer choice.
     const okEm = v => { const e = clean(v, 160); return /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e) ? e : ''; };
-    const copyEmail = q.wantsCopy === true ? okEm(q.copyEmail != null ? q.copyEmail : q.email) : '';
-    const reminderEmail = q.reminder === true ? okEm(q.reminderEmail != null ? q.reminderEmail : q.email) : '';
-    if ((q.wantsCopy === true && !copyEmail) || (q.reminder === true && !reminderEmail)) return json({ ok: false, error: 'missing email' }, 400);
+    // OC-07: each message only to the address given for it. An older page that sent one generic email for both is not
+    // guessed at: it is filed as held, with no copy and no reminder, for the office to confirm with the customer.
+    const legacy = (q.wantsCopy === true && q.copyEmail == null) || (q.reminder === true && q.reminderEmail == null);
+    const copyEmail = q.wantsCopy === true && !legacy ? okEm(q.copyEmail) : '';
+    const reminderEmail = q.reminder === true && !legacy ? okEm(q.reminderEmail) : '';
+    if (!legacy && ((q.wantsCopy === true && !copyEmail) || (q.reminder === true && !reminderEmail))) return json({ ok: false, error: 'missing email' }, 400);
+    // offers by email: only with the address they were ticked beside
+    const marketingEmail = q.marketing === true ? okEm(q.marketingEmail) : '';
     const seq = Number.isInteger(q.seq) && q.seq > 0 ? Math.min(q.seq, 1e6) : 0;
     const m = ref.match(/^OCQ-(\d\d)(\d\d)/), file = `leads/partial/${m ? '20' + m[1] + '-' + m[2] : new Date().toISOString().slice(0, 7)}/${ref}.json`;
     if (withdrawal && ref !== q.ref) return json({ ok: true, ref, stored: false });   // nothing of ours to withdraw
@@ -156,15 +185,15 @@ export async function onRequestPost({ request, env }) {
     let base = null;
     if (!withdrawal) {
       // email is the address for the copy (or the reminder if no copy was asked for); the reminder only ever goes to reminderEmail
-      base = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: !!copyEmail, reminder: !!reminderEmail, seq, savedAt: now, email: copyEmail || reminderEmail, copyEmail, reminderEmail,
-        postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
+      base = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: !!copyEmail, reminder: !!reminderEmail, seq, savedAt: now, copyEmail, reminderEmail,
+        postal: postal(q.postal), area: clean(q.area, 80), marketing: !!marketingEmail, marketingEmail,
         total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
       if (q.done === true) base.completed = true;   // the full request was sent: never a reminder
+      if (legacy) Object.assign(base, { held: 'older page: one address for both the copy and the reminder; confirm with the customer before sending anything', heldEmail: okEm(q.email) });
+      if (q.marketing === true && !marketingEmail) base.marketingHeld = 'offers ticked without a confirmed address';
       // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
       if (Array.isArray(q.lines)) {
-        base.local = q.local === true; base.lines = normalizeLines(q.lines.slice(0, 30).map(cleanLine));
-        try { verifyPrices(q, base); } catch (x) { base.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
-        base.resume = resumeLink(q, base);
+        Object.assign(base, savedLines(q, base));
       }
     }
     // compare and write against the same version of the record; if someone else wrote in between, read again and compare again
@@ -196,7 +225,9 @@ export async function onRequestPost({ request, env }) {
     subject: clean(q.subject, 200),
     contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), heard: HEARD.includes(clean(c.hr, 40)) ? clean(c.hr, 40) : '', notes: clean(c.nt, 2000),
       budget: pick(PQ.budget, c.bud), planning: pick(PQ.stage, c.pst) },
-    marketing: q.marketing === true,
+    // offers by email: bound to the address they were ticked beside (an older page sent none: held, not assumed)
+    marketing: q.marketing === true && !!okMail(q.marketingEmail), marketingEmail: q.marketing === true ? okMail(q.marketingEmail) : '',
+    ...(q.marketing === true && !okMail(q.marketingEmail) ? { marketingHeld: 'offers ticked on an older page without a confirmed address' } : {}),
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
     lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine)) : [],
     quickCheck: Array.isArray(q.check) ? q.check.slice(0, 20).map(x => clean(x, 20)) : [],
@@ -213,6 +244,7 @@ export async function onRequestPost({ request, env }) {
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
   try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
+  rec.pairs = normalizePairs(q.pairs, rec.lines);
   rec.resume = resumeLink(q, rec);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer
@@ -263,7 +295,7 @@ export const COMMERCIAL = {
   type: ['Strata or HOA', 'Apartment or rental building', 'Commercial or retail', 'Office or industrial', 'Institution or non-profit', 'Other'],
   grounds: ['Small (under a quarter acre)', 'Medium (a quarter acre to 1 acre)', 'Large (1 to 3 acres)', 'Very large (over 3 acres)', 'Not sure'],
   count: ['1 property', '2 to 5 properties', '6 or more properties'],
-  wants: ['Regular grounds maintenance', 'Spring and fall cleanups', 'Hedge, shrub and tree pruning', 'Irrigation', 'Landscape improvements or a project', 'Something else'],
+  wants: ['Regular grounds maintenance', 'Spring and fall cleanups', 'Hedge, shrub and tree pruning', 'Irrigation', 'Landscape improvements or a project', 'Something else', 'Not sure yet'],
   timing: ['Contract starting this spring', 'As soon as possible', 'Budgeting for next year', 'Just gathering prices'],
   approval: ['Council or board vote', 'Property manager decides', 'Owner decides', 'Not sure'],
 };
@@ -282,8 +314,13 @@ export function commercialRecord(q, { ref, hp, botCheck, track, postal }, P = PR
     notes: clean(q.notes, 2000), track, page: clean(q.page, 200), country: '',
   };
   if (rec.property.units === 0) rec.property.units = null;
+  // OC-17: what to check before a site walk or a permanent property record (the office verifies; nothing is refused for it)
+  rec.verify = [!pc && 'no postal code: confirm where the property is', area === 'outside service area' && 'outside our service area: check whether we can help before promising a walk',
+    rec.property.address && !/\d/.test(rec.property.address) && 'no street number: confirm the address before a visit or a property record',
+    !rec.property.address && 'no street address: confirm the address before a visit or a property record'].filter(Boolean);
+  rec.inArea = area === 'local' || area === 'service area';
   const who = rec.contact.organization || rec.property.name || rec.contact.name;
-  rec.subject = ('Strata / commercial request — ' + who + (rec.property.area === 'outside service area' ? ' (outside our area)' : '')).slice(0, 200);
+  rec.subject = ((rec.verify.length ? '[VERIFY] ' : '') + 'Strata / commercial request — ' + who + (rec.property.area === 'outside service area' ? ' (outside our area)' : '')).slice(0, 200);
   // plain-text copy for the office, in sections; empty fields are left out
   const sec = (...a) => a.filter(Boolean).join('\n');
   rec.text = [`STRATA / COMMERCIAL REQUEST ${ref}`,
@@ -293,7 +330,8 @@ export function commercialRecord(q, { ref, hp, botCheck, track, postal }, P = PR
     sec(`Property: ${[rec.property.name, rec.property.address, rec.property.postal].filter(Boolean).join(', ')}${area ? ' (' + area + ')' : ''}`,
       rec.property.type && `Type: ${rec.property.type}`, rec.property.units && `Units: ${rec.property.units}`, rec.property.grounds && `Grounds: ${rec.property.grounds}`, rec.property.count && `Properties: ${rec.property.count}`),
     sec(`Wants: ${rec.wants.join('; ') || 'not given'}`, rec.timing && `Timing: ${rec.timing}`, rec.proposalDue && `Proposal due: ${rec.proposalDue}`, rec.approval && `Who approves: ${rec.approval}`,
-      rec.needsInsuranceDocs && 'Needs a certificate of insurance and WorkSafeBC clearance with the proposal', rec.notes && `Notes: ${rec.notes}`)].join('\n\n').slice(0, 6000);
+      rec.needsInsuranceDocs && 'Needs a certificate of insurance and WorkSafeBC clearance with the proposal', rec.notes && `Notes: ${rec.notes}`),
+    rec.verify.length ? 'VERIFY FIRST: ' + rec.verify.join('; ') : ''].filter(Boolean).join('\n\n').slice(0, 6000);
   return rec;
 }
 async function fileCommercial(env, request, q, ctx) {
@@ -301,10 +339,11 @@ async function fileCommercial(env, request, q, ctx) {
   rec.country = (request.cf && request.cf.country) || '';
   if (!rec.contact.name || !(phoneOK(rec.contact.phone) || emailOK(rec.contact.email))) return json({ ok: false, error: 'missing contact' }, 400);
   if (!rec.property.address && !rec.property.name) return json({ ok: false, error: 'missing property' }, 400);
+  if (!rec.wants.length && !rec.notes) return json({ ok: false, error: 'missing scope' }, 400);   // a service, Not sure yet, or a description
   const ok = await put(env, ctx.repo, `leads/commercial/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`, `Strata/commercial request ${rec.ref} — ${rec.contact.name}`, rec, false);
   if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
   const text = ok === true ? await textBack(env, request, rec, ctx.hp) : 'skipped';
-  return json({ ok: true, ref: rec.ref, text });
+  return json({ ok: true, ref: rec.ref, text, inArea: rec.inArea });
 }
 
 // ---- text-back: right after a lead is filed, one text from the Quo business number (needs the secret QUO_API_KEY; optional
@@ -376,14 +415,17 @@ export function verifyPrices(q, rec, P = PRICES) {
     }
     if (out.kind === 'siteVisit') { if (o.startsAt) out.startsAt = o.startsAt; else delete out.startsAt; }
   });
-  if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
+  if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck' || l.kind === 'included'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
   if (!q.f || typeof q.f !== 'object') { rec.priceCheck = 'unverified: sent from an older copy of the page'; return rec; }
   const E = OCE.Engine(P), f = {};
   for (const k of Object.keys(P.factors || {})) if (typeof q.f[k] === 'string' && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k])) f[k] = q.f[k];
   if (clean(q.priceList, 20) !== P.built) issues.push('page used price list ' + (clean(q.priceList, 20) || '?') + ', current is ' + P.built);
   const lines = [];
   // a yearly plan already includes these visits (by level): never charged twice
-  const cov = OCQ.covered(P, rec.lines.filter(l => l.kind === 'priced').map(l => ({ id: l.id, tier: TIER_CODE[l.tier] || 'X' })));
+  const cov = OCQ.covered(P, rec.lines.filter(l => l.kind === 'priced' || l.kind === 'included').map(l => ({ id: l.id, tier: l.kind === 'priced' ? TIER_CODE[l.tier] || 'X' : 'X' })));
+  // OC-08: a visit the page shows as included in a yearly plan must really be included by a plan on this request
+  rec.lines.forEach(out => { if (out.kind !== 'included') return; Object.assign(out, { price: null, parts: [], tier: '' });
+    if (cov[out.id]) out.includedIn = cov[out.id]; else { issues.push(out.id + ': shown as included, but no plan on this request includes it'); out.includedIn = null; } });
   raw.forEach((l, i) => {
     const out = rec.lines[i]; l = l || {};
     if (out.kind === 'unknown' && (l.kind === 'priced' || l.kind === 'quickCheck')) { issues.push('a service the price list does not have was dropped'); return; }
@@ -395,6 +437,9 @@ export function verifyPrices(q, rec, P = PRICES) {
     if (!o || o.book) { issues.push(out.id + ': not a service priced online'); out.price = null; out.parts = []; return; }
     if (out.kind === 'priced' && !local) issues.push(o.id + ': instant price outside the local area');
     if (out.kind === 'priced' && out.answersNeed) issues.push(o.id + ': answers need ' + out.answersNeed + ', not an instant price');
+    // OC-02: priced from photos with the size not known ("Not sure"): nothing to verify and no price to file. It needs
+    // measuring, which is not a failed price check; the rest of the request stays actionable. Instant prices stay strict.
+    if (out.kind === 'quickCheck' && (l.q == null || l.q === '')) { Object.assign(out, { q: null, unit: '', price: null, parts: [], firstCutExtra: null, needsMeasurement: true }); return; }
     if (out.kind === 'priced' && cov[o.id]) { issues.push(o.id + ': included in the ' + cov[o.id] + ' plan, not charged twice'); out.price = null; out.parts = []; out.includedIn = cov[o.id]; return; }
     const t = o.fam ? (o.tiers[l.t] ? l.t : TIER_CODE[out.tier]) : 'X';
     if (o.fam && !o.tiers[t]) { issues.push(o.id + ': unknown level'); out.price = null; out.parts = []; return; }
@@ -412,6 +457,20 @@ export function verifyPrices(q, rec, P = PRICES) {
   const T = OCQ.totals(P, lines);
   // totals incl. GST as the customer saw them (only instant-priced lines count)
   rec.totals = { perVisit: T.visit.total || null, firstVisit: T.visit.firstExtra ? T.visit.firstTotal : null, oneTime: T.once.total || null, minimumTopUp: T.once.minTop || null };
+  // OC-01: the minimum charge as its own taxable line for the office estimate, and the figures to reconcile that estimate
+  // against, by billing period, from this same calculation (never re-added from the parts by whoever builds the estimate)
+  const fl = OCQ.floorOf(P, lines);
+  rec.adjustments = T.once.minTop ? [{ kind: 'minimum', name: 'Minimum charge adjustment' + (fl.sid && fl.name ? ' (a visit with ' + String(fl.name).toLowerCase() + ')' : ''),
+    price: T.once.minTop, quantity: 1, per: 'once', taxable: true }] : [];
+  const yearly = r2(T.once.lines.filter(l => l.per === 'year').reduce((a, l) => a + l.sell, 0));
+  rec.billing = {
+    oneTime: { services: r2(T.once.sub - yearly), minimumAdjustment: T.once.minTop || 0, yearly, subtotal: T.once.pre, gst: T.once.gst, total: T.once.total },
+    perVisit: { subtotal: T.visit.sub, gst: T.visit.gst, total: T.visit.total },
+    firstVisitExtra: { subtotal: T.visit.firstExtra || 0, gst: r2((T.visit.firstExtra || 0) * P.gst), total: r2((T.visit.firstExtra || 0) * (1 + P.gst)) },
+  };
+  // what the office's draft estimate must add up to: every priced line once (price x visits), the first-cut extra, the adjustment
+  const estSub = r2(T.once.pre + T.visit.sub + (T.visit.firstExtra || 0));
+  rec.estimateCheck = { subtotal: estSub, gst: r2(estSub * P.gst), total: r2(estSub * (1 + P.gst)), adjustmentLines: rec.adjustments.length };
   rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ').slice(0, 600) : 'ok';
   return rec;
 }

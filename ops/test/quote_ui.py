@@ -426,7 +426,7 @@ with sync_playwright() as p:
     # a yearly irrigation plan already includes its visits: they come off, the total is the plan alone
     b, pg, errs, sent = open_quote(p, '?s=irrcare,startup,tuneup,winterize', keep_pc='V9P 2M9')
     pg.wait_for_timeout(300)
-    check('plan overlap: start-up, tune-up and winterizing taken off a Signature plan, with a note', '1 of' not in h2(pg) and h2(pg).startswith('Irrigation care plan') and 'included in your Signature' in pg.inner_text('#app') and "don’t pay twice" in pg.inner_text('#app'), pg.inner_text('#app')[:300])
+    check('plan overlap: start-up, tune-up and winterizing included in a Signature plan (kept, not charged), with a note', '1 of' not in h2(pg) and h2(pg).startswith('Irrigation care plan') and 'included in your Signature' in pg.inner_text('#app') and "don’t pay twice" in pg.inner_text('#app'), pg.inner_text('#app')[:300])
     pg.click('[data-pre=irrcare][data-i="1"]')
     pg.wait_for_timeout(200)
     check('plan wording: the zones are the customer\'s own count', '6 zones' in pg.inner_text('#c-irrcare') and 'up to six zones' not in pg.inner_text('#c-irrcare'))
@@ -436,7 +436,7 @@ with sync_playwright() as p:
     check('plan wording follows 12 zones', '12 zones' in pg.inner_text('#c-irrcare .incl'), pg.inner_text('#c-irrcare .incl')[-300:])
     pg.click('[data-pre=irrcare][data-i="1"]')
     nxt(pg)
-    check('plan overlap: one line, the plan price alone', pg.locator('.pline').count() == 1 and '$430.50' in pg.inner_text('table.sum'), pg.inner_text('#app')[:400])
+    check('plan overlap (OC-08): the visits stay listed as included, the total is the plan price alone', pg.locator('.pline').count() == 4 and pg.inner_text('#app').count('in your Signature irrigation care plan') == 3 and '$430.50' in pg.inner_text('table.sum'), pg.inner_text('#app')[:400])
     pg.click('[data-addmore]')
     pg.wait_for_timeout(300)
     check('plan overlap: included visits shown as included, not addable', pg.locator('.tile.inc[data-tog=startup][disabled]').count() == 1 and 'Included in your plan' in pg.inner_text('.tile[data-tog=startup]'))
@@ -454,7 +454,7 @@ with sync_playwright() as p:
     pg.click('[data-recadd=irrcare]')
     pg.wait_for_timeout(400)
     page = pg.inner_text('#app')
-    check('suggestion: switching to the plan picks Foundation and drops the single visits, same price', pg.locator('.pline').count() == 1 and 'Foundation' in pg.inner_text('#p-irrcare') and '$262.50' in pg.inner_text('table.sum'), page[:500])
+    check('suggestion (OC-08): switching to the plan picks Foundation, keeps the single visits as included, same price', pg.locator('.pline').count() == 3 and 'Foundation' in pg.inner_text('#p-irrcare') and 'Included' in pg.inner_text('#p-startup') and 'Included' in pg.inner_text('#p-winterize') and '$262.50' in pg.inner_text('table.sum'), page[:500])
     check('no page errors (suggestion)', not errs, '; '.join(errs))
     b.close()
 
@@ -645,7 +645,7 @@ with sync_playwright() as p:
     pg.click('[data-tier=irrcare][data-t=S]')
     pg.wait_for_timeout(200)
     cmp_ = pg.inner_text('.help.cmp') if pg.locator('.help.cmp').count() else ''
-    check('plan: 6 zones Signature against three separate visits, each at the job minimum', 'Signature: $410.00 a year' in cmp_ and '$459.98' in cmp_ and 'The plan saves you $49.98 a year' in cmp_ and '$149.99 minimum' in cmp_, cmp_)
+    check('plan: 6 zones Signature against the same visits on this request, and separately (labelled as separate orders, no "saves")', 'Signature: $410.00 a year' in cmp_ and '$459.98' in cmp_ and 'On this request' in cmp_ and 'separate orders on different days' in cmp_ and 'saves' not in cmp_ and '$149.99 minimum' in cmp_, cmp_)
     pg.click('[data-tier=irrcare][data-t=P]')
     pg.wait_for_timeout(200)
     check('plan: Premier counts two tune-ups', '2 × summer tune-up' in pg.inner_text('.help.cmp'), pg.inner_text('.help.cmp'))
@@ -654,7 +654,7 @@ with sync_playwright() as p:
     pg.click('[data-tier=irrcare][data-t=S]')
     pg.wait_for_timeout(200)
     cmp_ = pg.inner_text('.help.cmp') if pg.locator('.help.cmp').count() else ''
-    check('plan: 12 zones Signature is the same price, no made-up saving', 'The plan is the same price' in cmp_ and 'saves' not in cmp_, cmp_)
+    check('plan: 12 zones Signature is the same price, no made-up saving', 'On this request' in cmp_ and 'saves' not in cmp_, cmp_)
     pg.click('[data-tier=irrcare][data-t=P]')
     pg.wait_for_timeout(200)
     nxt(pg)
@@ -858,7 +858,7 @@ with sync_playwright() as p:
     pg.check('#rm2')
     leave(pg)
     pp = partials(sent)
-    check('contact: with the box ticked, leaving saves the estimate with one reminder', len(pp) == 1 and pp[0]['reminder'] is True and pp[0]['email'] == 'leaver@example.com', pp)
+    check('contact: with the box ticked, leaving saves the estimate with one reminder', len(pp) == 1 and pp[0]['reminder'] is True and pp[0]['reminderEmail'] == 'leaver@example.com' and pp[0]['copyEmail'] == 'leaver@example.com' and 'email' not in pp[0], pp)
     check('no page errors (follow-up by choice)', not errs, '; '.join(errs))
     b.close()
 
@@ -1009,6 +1009,7 @@ with sync_playwright() as p:
     pg.fill('#nm', 'Pat Manager')
     pg.fill('#org', 'Strata Plan VIS9')
     pg.fill('#ad', '1 Beach Rd, Parksville')
+    pg.click('[data-v="Regular grounds maintenance"]')
     pg.click('#go')
     pg.wait_for_timeout(200)
     check('strata: no phone or email asks for one', 'Enter a phone number or email' in pg.inner_text('#err'), pg.inner_text('#err'))

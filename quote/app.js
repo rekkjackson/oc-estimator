@@ -27,28 +27,31 @@ const STAGE_SHORT = { need: 'Services', where: 'Location', details: 'Details', p
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
 const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, remindTo: '', saved: null, pseq: 0, filed: false, sentChoice: '', started: Date.now(), f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
-  ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false };
+  ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false, pair: {}, dropped: [], mkTo: '', mkBy: '', remindCopy: false };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1';
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
 // its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
 try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
-function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, pseq: S.pseq, filed: S.filed, sentChoice: S.sentChoice, started: S.started, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, savedKey: S.savedKey, pair: S.pair, dropped: S.dropped, mkTo: S.mkTo, mkBy: S.mkBy, remindCopy: S.remindCopy, pseq: S.pseq, filed: S.filed, sentChoice: S.sentChoice, started: S.started, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit skips that step
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function selOf(x, tierPick) {
   const o = off(x.id), pre = P.sizes[o.size].presets, q = Math.max(1, Math.min(LIMIT[o.m] || 100000, Math.round(+x.q) || pre[0][1]));
   const todo = x.todo && typeof x.todo === 'object' ? { size: x.todo.size === true, first: x.todo.first === true } : {};
   return { id: o.id, tier: o.tiers ? (o.tiers[x.tier] ? x.tier : tierPick(o)) : 'X', q, preset: pre.findIndex(p => p[1] === q), first: x.first !== false && !todo.first, freq: x.freq === '2w' ? '2w' : '1w', times: x.times === 2 ? 2 : 1, unsure: x.unsure === true, todo,
-    pref: o.tiers && o.tiers[x.pref] ? x.pref : '', shared: typeof x.shared === 'string' && off(x.shared) ? x.shared : null, noShare: x.noShare === true };
+    pref: o.tiers && o.tiers[x.pref] ? x.pref : '', shared: typeof x.shared === 'string' && off(x.shared) ? x.shared : null, noShare: x.noShare === true,
+    byPkg: x.byPkg === 'added' || x.byPkg === 'times' ? x.byPkg : '' };
 }
 function restore() {
   try { const d = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (!d || Date.now() - d.at > 12 * 3600e3) return false;
     S.sel = (Array.isArray(d.sel) ? d.sel : []).filter(x => x && off(x.id)).map(x => selOf(x, o => Object.keys(o.tiers)[0]));
     S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true;
     // a reminder belongs to the address it was asked for; an older save without one is not a reminder
-    S.remindTo = typeof d.remindTo === 'string' && EM_RE.test(d.remindTo) ? d.remindTo.slice(0, 160) : ''; S.remind = d.remind === true && !!S.remindTo;
-    S.saved = typeof d.saved === 'string' && EM_RE.test(d.saved) ? d.saved.slice(0, 160) : null; S.pseq = Number.isInteger(d.pseq) && d.pseq > 0 ? d.pseq : 0; S.filed = d.filed === true;
+    S.remindTo = typeof d.remindTo === 'string' && EM_RE.test(d.remindTo) ? d.remindTo.slice(0, 160) : ''; S.remind = d.remind === true && !!S.remindTo; S.remindCopy = S.remind && d.remindCopy === true;
+    // offers belong to the address they were ticked beside (an older save without one: not ticked)
+    S.mkBy = ['panel', 'contact'].includes(d.mkBy) ? d.mkBy : ''; S.mkTo = typeof d.mkTo === 'string' && EM_RE.test(d.mkTo) ? d.mkTo.slice(0, 160) : ''; if (S.mk && !S.mkBy) S.mk = false;
+    S.saved = typeof d.saved === 'string' && EM_RE.test(d.saved) ? d.saved.slice(0, 160) : null; S.pseq = Number.isInteger(d.pseq) && d.pseq > 0 ? d.pseq : 0; S.filed = d.filed === true; S.savedKey = typeof d.savedKey === 'string' ? d.savedKey.slice(0, 60000) : ''; S.pair = cleanPair(d.pair); S.dropped = Array.isArray(d.dropped) ? d.dropped.filter(x => typeof x === 'string' && off(x)).slice(0, 40) : [];
     S.sentChoice = typeof d.sentChoice === 'string' ? d.sentChoice.slice(0, 400) : ''; if (typeof d.started === 'number' && d.started <= Date.now() && Date.now() - d.started < 12 * 3600e3) S.started = d.started;
     Object.keys(S.f).forEach(k => { if (d.f && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], d.f[k])) S.f[k] = d.f[k]; });
     if (d.ans && typeof d.ans === 'object') S.ans = cleanAns(d.ans);
@@ -61,11 +64,18 @@ function restore() {
 }
 // a follow-up email links back to the same quote: ?r=<service.level.size.frequency.visits.firstcut>~…&f=<site answers>
 // (choices only, nothing personal). Applied once, then removed from the address so a reload keeps later edits.
+// "Not sure": the example size the page shows (never taken as the customer's measurement)
+const exampleQ = o => { const pre = P.sizes[o.size].presets; return pre[Math.min(o.firstPreset ? 0 : 1, pre.length - 1)][1]; };
+// the follow-up link grammar (the filer's RESUME_RE): id.level.size.freq.visits.firstcut[.pref], size "u" = not known
+const TOK_RE = /^[a-z0-9]+\.[A-Z]\.(u|\d{1,6})\.(1w|2w)\.[12]\.[01](\.[A-Z])?$/;
 function fromLink(r, f, a) {
-  const sel = [];
-  String(r).split('~').slice(0, 20).forEach(tok => { const [id, t, q, fr, tm, fi] = tok.split('.'), o = off(id); if (!o || sel.some(x => x.id === id)) return;
-    sel.push(selOf({ id, tier: t, q, freq: fr, times: tm === '2' ? 2 : 1, first: fi !== '0' }, o2 => o2.tiers.S ? 'S' : Object.keys(o2.tiers)[0])); });
-  if (!sel.length) return false;
+  const sel = [], toks = String(r).split('~');
+  // a foreign or damaged link restores nothing (the page starts a new quote and says so)
+  if (toks.length > 20 || !toks.every(t => TOK_RE.test(t)) || !/^[a-z.]*$/.test(f || '') || !/^[a-z0-9._~]*$/.test(a || '')) { S.linkFail = true; return false; }
+  toks.forEach(tok => { const [id, t, q, fr, tm, fi, pf] = tok.split('.'), o = off(id); if (!o || sel.some(x => x.id === id)) return;
+    const unsure = q === 'u';
+    sel.push(selOf({ id, tier: t, q: unsure ? exampleQ(o) : q, unsure, freq: fr, times: tm === '2' ? 2 : 1, first: fi !== '0', pref: pf || '' }, o2 => o2.tiers.S ? 'S' : Object.keys(o2.tiers)[0])); });
+  if (!sel.length) { S.linkFail = true; return false; }
   S.sel = sel; const fv = String(f || '').split('.');
   ['condition', 'slope', 'access', 'ground'].forEach((k, i) => { if (P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], fv[i])) S.f[k] = fv[i]; });
   // answers to the services' questions: id.value~id.value_value (only real choices are kept)
@@ -180,10 +190,16 @@ fetch('prices.json').then(r => r.json()).then(d => {
 }).catch(() => { $('#app').innerHTML = `<div class="note">Prices didn't load. Please call <a href="tel:${TEL}">${PHONE}</a> or email <a href="mailto:${OFFICE}">${OFFICE}</a>.</div>`; });
 
 function add(id, times) {
+  S.dropped = (S.dropped || []).filter(x => x !== id);
   if (S.sel.some(s => s.id === id)) { if (times) S.sel.find(s => s.id === id).times = times; return; }
   const o = off(id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);  // most services start on the middle size; tree work starts at one tree
   S.sel.push({ id, tier: o.tiers ? (o.tiers.S ? 'S' : Object.keys(o.tiers)[0]) : 'X', q: pre[di][1], preset: di, first: false, freq: '1w', times: times || 1, unsure: false, todo: { size: true, first: true }, pref: '', shared: null, noShare: false });
 }
+// another service already sized in the same unit, and whether the two are always the same area (mowing and aeration of
+// one lawn, the visits of one sprinkler system). Equal units alone don't make the same work area: rock and gravel, tree
+// pruning and removal, cleanup and leaves are offered the size with one tap instead (OC-12).
+const shareSrc = s => S.sel.find(x => x.id !== s.id && !x.shared && off(x.id).size === off(s.id).size && !(x.todo && x.todo.size) && !x.unsure);
+const sameArea = (a, b) => (((P.online || {}).sameArea || {}).groups || []).some(g => g.includes(a) && g.includes(b));
 // Before every screen: a yearly irrigation plan takes the visits it already includes off the list (no paying twice), and a
 // service measured like one already sized (aeration after mowing, mulch after garden care) uses that size until changed.
 function tidy() {
@@ -192,17 +208,12 @@ function tidy() {
     if (s.shared) { const src = S.sel.find(x => x.id === s.shared);
       if (src && !(src.todo && src.todo.size) && !src.unsure && P.sizes[off(src.id).size] === P.sizes[o.size]) { s.q = src.q; s.preset = src.preset; s.unsure = false; if (s.todo) s.todo.size = false; } else s.shared = null; }
     else if (s.todo && s.todo.size && !s.noShare) {
-      const src = S.sel.find(x => x.id !== s.id && !x.shared && off(x.id).size === o.size && !(x.todo && x.todo.size) && !x.unsure);
-      if (src) { s.shared = src.id; s.q = src.q; s.preset = src.preset; s.unsure = false; s.todo.size = false; }
+      // filled in only for services that are always the same area (OC-12); any other match is offered, never assumed
+      const src = shareSrc(s);
+      if (src && sameArea(s.id, src.id)) { s.shared = src.id; s.q = src.q; s.preset = src.preset; s.unsure = false; s.todo.size = false; }
     }
   });
-  const cov = OCQ.covered(P, S.sel), gone = S.sel.filter(s => cov[s.id]);
-  if (gone.length) {
-    const cur = S.step === 'details' ? detailSteps()[S.di] : null, plan = S.sel.find(s => s.id === cov[gone[0].id]);
-    S.sel = S.sel.filter(s => !cov[s.id]);
-    S.covNote = `${listOf(gone.map(s => off(s.id).name))} ${gone.length > 1 ? 'are' : 'is'} included in your ${OCQ.TIER_NAME[plan.tier] || ''} ${off(plan.id).name.replace(/ \(yearly\)$/, '').toLowerCase()}, so we took ${gone.length > 1 ? 'them' : 'it'} off. You don’t pay twice.`;
-    if (S.step === 'details') { const ds = detailSteps(), k = ds.indexOf(cur); S.di = k >= 0 ? k : Math.max(0, Math.min(S.di, ds.length - 1)); }
-  }
+  // a yearly irrigation plan's visits are no longer taken off the list here: lines() marks them included (OC-08)
 }
 // Homeworks' newer image host resizes on request: smaller files on phones
 const sized = (u, w) => /^https:\/\/files\.copilotcrm\.com\//.test(u || '') ? u.split('?')[0] + '?width=' + w + '&format=auto' : u;
@@ -229,13 +240,21 @@ function fromPrice(o) {
 }
 // one line per chosen service. The answers to its questions can move it: to photos (tight access, a lawn full of obstacles)
 // or to a site visit (a hedge over 8 ft, a hard cut back, a grade change). Both sides of a hedge double its length for the range.
-function lines() { const far = mode() === 'far'; return S.sel.map(s => { const o = off(s.id); const l = OCQ.line(E, o, s.tier, s.q, S.f, { first: s.first, freq: s.freq, times: s.times }); l.o = o; l.s = s;
+function lines() { const far = mode() === 'far', cov = OCQ.covered(P, S.sel); return S.sel.map(s => { const o = off(s.id); const l = OCQ.line(E, o, s.tier, s.q, S.f, { first: s.first, freq: s.freq, times: s.times }); l.o = o; l.s = s;
   l.ans = OCQ.answers(P, o, S.ans); l.fx = OCQ.effect(P, o, l.ans);
   if (far && !isBook(o)) l.check = true; if (isBook(o) && !projOK()) l.outside = true;
   if (!l.book && !l.check && l.fx.check) { l.check = true; l.byAns = 'check'; }
   if (l.fx.visit && !isBook(o)) { l.book = true; l.check = false; l.byAns = 'visit'; if (!projOK()) l.outside = true; }
   if (!l.outside && (l.book || l.check) && !(l.byAns === 'visit')) l.range = OCQ.rangeFor(P, o, s.unsure ? null : Math.round(s.q * l.fx.mult), o.twice ? s.times : 1);
+  // priced from photos or at a visit, with a level the customer only leans toward: the level is their preference or none.
+  // The default level the page calculates with (s.tier) is never shown or sent as theirs.
+  if ((l.book || l.check) && prefLevel(o)) { l.tierName = o.tiers[s.pref] ? OCQ.TIER_NAME[s.pref] : ''; l.noPref = !o.tiers[s.pref]; }
+  // OC-08: a visit the chosen yearly plan includes stays selected (with its zones) and is shown as included, never charged.
+  // Worked out from the plan as it is now, so a different level or removing the plan brings the visit back as it was.
+  if (cov[s.id]) { const pl = S.sel.find(x => x.id === cov[s.id]); l.included = cov[s.id]; l.planName = (OCQ.TIER_NAME[pl.tier] ? OCQ.TIER_NAME[pl.tier] + ' ' : '') + off(pl.id).name.replace(/ \(yearly\)$/, '').toLowerCase(); }
   return l; }); }
+// services whose level is a preference confirmed later (photos or a visit), not a level chosen and priced here
+const prefLevel = o => !!(o && o.pref && o.tiers);
 // the yard questions: only those that change the price of a service priced here (slope on mowing does; access on mowing doesn't)
 function factorsNeeded() {
   const k = new Set(); if (mode() === 'far') return [];
@@ -249,6 +268,7 @@ const listOf = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' an
 // ---- screen 3: which questions each service needs (nothing for projects, which are measured at the visit)
 function asks(l) {
   const o = l.o, qs = OCQ.asksOf(P, o);
+  if (l.included) return null;   // included in the plan: nothing to ask (its zones are kept as they were)
   if (l.outside && !l.byAns) return null;
   let a;
   if (l.book && !l.byAns) a = P.ranges && P.ranges[o.id] || o.twice ? { size: !!(P.ranges && P.ranges[o.id]), unsure: true, twice: !!o.twice } : qs.length ? {} : null;
@@ -266,7 +286,7 @@ function detailSteps() { const out = lines().filter(asks).map(l => l.id); if (fa
 
 // ---- navigation: each screen (and each details screen) is a history entry
 function go(st, di, replace) {
-  S.undo = null; S.covNote = null; S.step = st; S.di = di || 0; S.emOpen = false;
+  S.undo = null; S.pkUndo = null; S.pkAsk = false; S.covNote = null; S.step = st; S.di = di || 0; S.emOpen = false;
   if (S.step === 'details' && !detailSteps().length) { S.step = STEPS[STEPS.indexOf('details') + (STEPS.indexOf(st) >= STEPS.indexOf(currentFrom) ? 1 : -1)] || 'price'; S.di = 0; }
   try { history[replace ? 'replaceState' : 'pushState']({ st: S.step, di: S.di }, ''); } catch (x) { /* history not available */ }
   render(); scrollTo(0, 0); step();
@@ -304,7 +324,8 @@ function render() {
 // service photos that have a small 480 x 360 AVIF beside the 800 x 600 WebP (the WebP stays for details and older browsers)
 const CARD_AVIF = /^img\/work\/irrigation-(yearly|startup|tuneup|winterize)\.webp$/;
 function tile(o) {
-  const inc = !S.sel.some(s => s.id === o.id) && OCQ.covered(P, [...S.sel, { id: o.id }])[o.id];
+  // included in the chosen plan (picked already or not): shown as included; Remove on the price screen takes a picked one off
+  const inc = OCQ.covered(P, S.sel.some(s => s.id === o.id) ? S.sel : [...S.sel, { id: o.id }])[o.id];
   return `<button class="tile${isBook(o) ? ' bk' : ''}${inc ? ' inc' : ''}" data-tog="${o.id}" aria-pressed="${S.sel.some(s => s.id === o.id)}"${inc ? ' disabled' : ''}>
       <span class="ph">${o.img ? `${CARD_AVIF.test(o.img) ? `<picture><source type="image/avif" srcset="${esc(o.img.replace('.webp', '-card.avif'))}">` : ''}<img src="${esc(sized(o.img, 480))}" alt="" width="800" height="600" loading="lazy" decoding="async" style="object-position:${esc(o.imgPos || 'center')}">${CARD_AVIF.test(o.img) ? '</picture>' : ''}` : ''}${o.realPhoto ? '<span class="ourwork">Our work</span>' : ''}<span class="ck" aria-hidden="true">✓</span></span>
       <span class="nm">${esc(o.name)}</span><span class="fr">${inc ? '✓ Included in your plan' : fromPrice(o)}</span></button>`;
@@ -332,7 +353,9 @@ function renderInner() {
   let h = head(), bar = null;
   if (S.undo) { const now = priceNow(), moved = S.undo.before && now && now !== S.undo.before;
     h += `<div class="note undo" role="status">Removed ${esc(off(S.undo.s.id).name)}.${moved ? ` <b>Your price is now ${esc(now)}</b> (was ${esc(S.undo.before)}).` : ''} <button class="lnk sm" data-undo="1">Undo</button></div>`; }
-  if (S.covNote) h += `<div class="note cov" role="status">✓ ${esc(S.covNote)}</div>`;
+  // on the plan's own screen: the visits it includes, worked out from the level picked now (OC-08)
+  { const cur = S.step === 'details' ? detailSteps()[S.di] : null, inc = cur ? L.filter(l => l.included === cur) : [];
+    if (inc.length) h += `<div class="note cov" role="status">✓ ${esc(listOf(inc.map(l => l.name)))} ${inc.length > 1 ? 'are' : 'is'} included in your ${esc(inc[0].planName)}, so ${inc.length > 1 ? 'they aren’t' : 'it isn’t'} charged separately. You don’t pay twice.</div>`; }
   if (S.step === 'need') ({ h, bar } = screenNeed(h));
   else if (S.step === 'where') ({ h, bar } = screenWhere(h));
   else if (S.step === 'details') ({ h, bar } = screenDetails(h, L));
@@ -359,6 +382,18 @@ function barSum(L, T) {
 }
 
 const pkText = pk => mode() === 'far' && pk.textFar ? pk.textFar : pk.text;
+// the season package (OC-14): ticked only with every service in it and both cleanups. Partly there, the button says what it
+// adds. Taking it off removes only what the package added (a second cleanup goes back to one); services picked one by one
+// stay unless the customer confirms, and Undo puts the list back exactly as it was.
+function pkState() { const pk = ON().package; if (!pk) return null;
+  const miss = pk.ids.filter(off).filter(id => { const x = S.sel.find(y => y.id === id); return !x || (off(id).twice && x.times !== 2); });
+  return { pk, full: !miss.length, some: miss.length < pk.ids.filter(off).length, miss }; }
+const pkMiss = st => listOf(st.miss.map(id => !off(id).twice ? off(id).name.toLowerCase() : S.sel.some(y => y.id === id) ? 'a second cleanup (spring and fall)' : 'spring and fall cleanups'));
+function pkButton() { const st = pkState(); if (!st) return '';
+  let h = `<button class="pkg" data-pkg="1" aria-pressed="${st.full}"><b>${st.full ? '✓ ' + esc(st.pk.label) : st.some ? '+ Complete my package' : '+ ' + esc(st.pk.label)}</b><span>${st.some && !st.full ? 'Adds ' + esc(pkMiss(st)) + '. ' : ''}${esc(pkText(st.pk))}</span></button>`;
+  if (S.pkAsk) h += `<div class="note" role="status" id="pkask">You picked these services one by one. Take all of them off your list?<div class="opts"><button type="button" data-pkrm="all">Remove them</button><button type="button" data-pkrm="keep">Keep them</button></div></div>`;
+  if (S.pkUndo) h += `<div class="note undo" role="status">${esc(S.pkUndo.t)} <button class="lnk sm" data-pkundo="1">Undo</button></div>`;
+  return h; }
 // Keep original photos for detailed views and for browsers without AVIF.
 function needPicture(n) {
   if (!n.img) return '';
@@ -369,6 +404,7 @@ function needPicture(n) {
 // ---- 1: what do you need? six problem tiles, each opens a short list of services; "browse all" keeps the full menu
 function screenNeed(h) {
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started.</div>`;
+  if (S.linkFail && !S.sel.length) h += `<div class="note back" role="status">That link couldn’t reopen a saved quote, so this is a new quote. Pick what you need below, or call <a href="tel:${TEL}">${PHONE}</a>.</div>`;
   const NEEDS = ON().needs || [];
   if (S.view === 'linked') S.view = 'all';
   if (S.view == null || (S.view && S.view !== 'all' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
@@ -383,10 +419,10 @@ function screenNeed(h) {
     h += `<a class="biz" href="commercial"><span><b>Strata, commercial or property manager?</b><small>A free site walk and a written proposal you can take to council.</small></span><span class="go" aria-hidden="true">›</span></a>` + proof();
   }
   if (need) {
-    const ids = need.ids.filter(off), pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
+    const ids = need.ids.filter(off), pk = ON().package;
     h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h2>${esc(need.title)}</h2>${need.note ? `<div class="note">${esc(need.note).replace(PHONE, `<a href="tel:${TEL}">${PHONE}</a>`)}</div>` : ''}<p>Tap everything you’d like priced. You can pick more than one.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
     h += `<div class="tiles">` + ids.map(id => tile(off(id))).join('') + `</div>`;
-    if (need.pkg && pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pkText(pk))}</span></button>`;
+    if (need.pkg && pk) h += pkButton();
     if (need.pkg) h += timeline(tlRows([...ids, ...(pk ? pk.ids : [])]), 'Your season at a glance');
     h += baBlock(baFor(null, need.id), 2, 'Recent work');
     h += `<p class="browse"><button class="lnk" data-need="all">See all services ›</button></p>`;
@@ -396,9 +432,9 @@ function screenNeed(h) {
     const groups = [...new Set(P.offerings.map(o => o.group))], book = P.groupsBook || [];
     groups.filter(g => !book.includes(g)).forEach(g => {
       if (g === 'Season plans') {
-        const pk = ON().package, inPk = pk && pk.ids.every(id => S.sel.some(s => s.id === id));
+        const pk = ON().package;
         h += `<div class="seasonhd"><h3>Season plans</h3><p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p></div><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
-        if (pk) h += `<button class="pkg" data-pkg="1" aria-pressed="${inPk}"><b>${inPk ? '✓ ' : '+ '}${esc(pk.label)}</b><span>${esc(pkText(pk))}</span></button>`;
+        if (pk) h += pkButton();
       } else h += `<h3>${esc(g)}</h3><div class="tiles">` + P.offerings.filter(o => o.group === g).map(tile).join('') + `</div>`;
     });
     // projects: one row that opens (open when one is already picked, or outside the local area where projects are the main offer)
@@ -435,8 +471,12 @@ function sizeBlock(o, s, a) {
   const src = s.shared && S.sel.some(x => x.id === s.shared) ? off(s.shared) : null;
   const shared = src ? `<p class="note shared" role="status">Using the same ${esc((src.sizeLegend || Z.legend || Z.label).toLowerCase())} as your ${esc(src.name.toLowerCase())}: <b>${num(s.q)} ${esc(unitOf(Z, s.q))}</b>. <button class="lnk sm inl" data-unshare="${o.id}">Different ${Z.unit === 'sq ft' ? 'area' : 'size'}</button></p>` : '';
   if (src) return shared;
-  const head = `<span class="l">${esc(Z.label)}${a.unsure ? ' <span class="muted small">(a rough guess is fine)</span>' : ''}</span>`;
-  const numIn = `<span class="num"><input id="q-${o.id}" inputmode="numeric" data-q="${o.id}" value="${s.todo && s.todo.size ? '' : s.q}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"> ${esc(Z.unit)}</span>`;
+  const os = !src && s.todo && s.todo.size && !s.noShare ? shareSrc(s) : null, oo = os && off(os.id);
+  const offer = oo ? `<p class="note shared"><button type="button" class="btn ghost sm" data-share="${o.id}" data-src="${oo.id}">Use the same ${num(os.q)} ${esc(unitOf(Z, os.q))} as your ${esc(oo.name.toLowerCase())}?</button> <span class="muted small">Only if it’s the same area. Otherwise pick a size below.</span></p>` : '';
+  const head = offer +  `<span class="l">${esc(Z.label)}${a.unsure ? ' <span class="muted small">(a rough guess is fine)</span>' : ''}</span>`;
+  const qe = (S.qErr || {})[o.id];
+  const numIn = `<span class="num"><input id="q-${o.id}" inputmode="numeric" data-q="${o.id}" value="${esc(qe ? qe.raw : s.todo && s.todo.size ? '' : s.q)}" aria-label="${esc(Z.label)} in ${esc(Z.unit)}"${qe ? ` aria-invalid="true" aria-describedby="qerr-${o.id}"` : ''}> ${esc(Z.unit)}</span>
+    <div class="err small" id="qerr-${o.id}" role="alert">${qe ? esc(qe.msg) : ''}</div>`;
   const pressed = i => !s.unsure && !(s.todo && s.todo.size) && s.preset === i;
   const unsure = a.unsure ? `<button class="sz unsure" data-unsure="${o.id}" aria-pressed="${!!s.unsure}"><span class="ck" aria-hidden="true">✓</span><b>Not sure</b><span>We’ll measure at the visit</span></button>` : '';
   const guide = Z.guide ? `<figure class="szguide"><img src="${esc(Z.guide.img)}" alt="A sprinkler controller with its numbered stations highlighted" width="720" height="648" loading="lazy" decoding="async"><figcaption>${esc(Z.guide.t)}</figcaption></figure>` : '';
@@ -449,12 +489,24 @@ function sizeBlock(o, s, a) {
   const q = o.sizeQ || Z.q || Z.label, lg = o.sizeLegend || Z.legend, legend = lg ? `<span class="legend"><i aria-hidden="true"></i>${esc(lg)}</span>` : '';
   const notSure = a.unsure ? `<button class="sz2" data-unsure="${o.id}" aria-pressed="${!!s.unsure}">${ICON.tape}<span><b>Not sure?</b><small>${isBook(o) ? 'We’ll measure at your free visit.' : 'We’ll work it out from your photos.'}</small></span>${rd}</button>` : '';
   const enter = `<button class="sz2" data-exact="${o.id}" aria-pressed="${ex}">${ICON.ruler}<span><b>Enter the exact ${Z.unit === 'sq ft' ? 'area' : 'size'}</b><small>Use your measurements.</small></span>${rd}</button>`;
-  return `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>
+  return offer + `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>
       <div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
         <span class="szimg"><img src="${esc(look[i].img)}" alt="" loading="lazy" decoding="async"></span>
         <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span>${look[i].q === false ? '' : `<small>About ${num(v)} ${esc(unitOf(Z, v))}</small>`}</button>`).join('')}</div>
       <div class="szx${notSure ? '' : ' one'}">${notSure}${enter}</div>
-      ${exact ? `<div class="exact"><label class="small" for="q-${o.id}">${more && !ex ? 'How many exactly?' : ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : ''}`;
+      ${exact || qe ? `<div class="exact"><label class="small" for="q-${o.id}">${more && !ex ? 'How many exactly?' : ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : ''}`;
+}
+// a typed size: a whole positive number, with commas as thousands separators allowed (5,000 or 5000). Anything else
+// ("25 x 40", "5k", "-10", text, blank, more than we price online) gets a plain message and changes nothing.
+function sizeOf(raw, max, unit) {
+  const t = String(raw == null ? '' : raw).trim();
+  if (!t) return { err: 'Enter a number, or choose Not sure.' };
+  if (/x|×|\*/i.test(t)) return { err: `Enter one number for the total ${unit === 'sq ft' ? 'area (length × width worked out)' : 'size'}, for example 1,000.` };
+  if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(t)) return { err: 'Enter a whole number, like 5000 or 5,000 (no letters or minus signs).' };
+  const v = Math.round(+t.replace(/,/g, ''));
+  if (v < 1) return { err: 'Enter a number above zero.' };
+  if (v > max) return { err: `That’s more than we price online (up to ${num(max)} ${unit}). Choose Not sure, or call us.` };
+  return { v };
 }
 // small line icons for the two extra size choices
 const ICON = {
@@ -563,7 +615,7 @@ const FPIC = (() => {
     'ground:rock': `<path d="M4 12h56v24H4z" fill="#f3ece0"/><path d="M4 12h56" stroke-width="3" stroke="#8fbf7f"/><ellipse cx="16" cy="24" rx="6" ry="4" fill="#fff"/><ellipse cx="34" cy="29" rx="7" ry="4.5" fill="#fff"/><ellipse cx="49" cy="20" rx="5" ry="3.5" fill="#fff"/>`
   };
 })();
-function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[s.tier]) || o.img; const pos = ban === o.img && o.imgPos ? ` style="object-position:${esc(o.imgPos)}"` : ''; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async"${pos}>` : ''; }
+function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[(o.pref && s.pref) || s.tier]) || o.img; const pos = ban === o.img && o.imgPos ? ` style="object-position:${esc(o.imgPos)}"` : ''; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async"${pos}>` : ''; }
 // one line's price as the customer sees it: [big figure, small print]
 // the typical range is Foundation (low end) to Signature (high end) for a normal yard (ops/quote/ranges.js), so a level
 // they lean toward picks its end: Foundation "about" the low, Signature "about" the high, Premier "from" the high
@@ -575,6 +627,7 @@ function levelFig(l, t) {
 }
 function shown(l) {
   const o = l.o;
+  if (l.included) return ['Included', 'in your ' + l.planName + ', no extra charge'];
   if (l.outside) return ['Outside our area', 'we’ll let you know'];
   if (l.book || l.check) {
     if (l.range) { const both = o.per === 'visit' ? ', per visit' : l.times === 2 || (o.twice && l.s.times === 2) ? ', both visits' : '';
@@ -584,19 +637,24 @@ function shown(l) {
     return l.book ? ['Priced on site', visitShort()] : ['Priced from photos', 'no charge'];
   }
   // the only one-time line, under its own visit minimum: lead with what the visit costs (the estimate's figure)
-  if (o.per !== 'visit' && o.per !== 'year') { const T = OCQ.totals(P, lines()); if (T.once.minTop && T.once.floorSvc && T.once.floorSvc === o.svc && T.once.lines.length === 1) return [money(T.once.floor), `a visit, plus GST · ${money(l.sell)} with mowing or garden care`]; }
+  if (o.per !== 'visit' && o.per !== 'year') { const T = OCQ.totals(P, lines()); if (T.once.minTop && T.once.floorSvc && T.once.floorSvc === o.svc && T.once.lines.length === 1) { const pr = pendRec(); return [money(T.once.floor), `a visit, plus GST · ${money(l.sell)} ${pr.length ? pendText(pr) : 'with mowing or garden care'}`]; } }
   const zn = l.s.unsure && o.unsureZones ? `, for ${num(l.q)} zones (we count yours at the first visit)` : '';
   return [money(l.sell), (o.per === 'visit' ? 'per visit, plus GST' : o.per === 'year' ? 'per year, plus GST' : l.times === 2 ? '2 visits, plus GST' : 'plus GST') + zn];
 }
 // the size a "Not sure" range is worked out for, said plainly
 function exampleOf(o) { const Z = P.sizes[o.size], pr = Z.presets[Math.min(o.firstPreset ? 0 : 1, Z.presets.length - 1)]; return `example for about ${num(pr[1])} ${unitOf(Z, pr[1])}`; }
 // one-time work under the job minimum: what it actually comes to, on its own and with the rest of the order
+// recurring work on this request that isn't priced yet (waiting for a site visit or photos): it will waive the one-time
+// minimum once confirmed, but until then the minimum applies (OC-15)
+const pendRec = L => (L || lines()).filter(l => (l.book || l.check) && !l.outside && (l.o.per === 'visit' || l.o.per === 'year'));
+const pendName = P0 => listOf(P0.map(l => l.o.name.toLowerCase().replace(/ visits$/, '')));
+const pendText = P0 => 'once your ' + pendName(P0) + (P0.length > 1 ? ' are' : ' is') + ' confirmed';
 // the service whose visit minimum applies (the line carrying it)
 function floorName(T) { const l = T.once.lines.find(x => x.o && x.o.svc === T.once.floorSvc) || T.once.lines[0]; return (l && (l.name || (l.o && l.o.name))) || 'this service'; }
 function minNote(l, T) {
   if (l.book || l.check || l.o.per === 'visit' || !(P.online && P.online.jobMin && P.job_min)) return '';
   const T1 = OCQ.totals(P, [l]);
-  if (T.once.minTop && T.once.floorSvc) return `<p class="help mint"><b>A visit with ${esc(floorName(T).toLowerCase())} has a ${money(T.once.floor)} minimum</b>, because the trip and setup are the same however small the lawn: <b>${money(T.once.total)} including GST</b>${T.once.lines.length > 1 ? ' for your one-time work' : ''}. Other one-time work on the same visit counts toward it. With mowing, garden care or a yearly plan, it’s the usual price${T.once.lines.length === 1 ? ' (' + money(l.sell) + ' plus GST)' : ''}. A free site visit or a photo estimate doesn’t count until that work is booked.</p>`;
+  if (T.once.minTop && T.once.floorSvc) return `<p class="help mint"><b>A visit with ${esc(floorName(T).toLowerCase())} has a ${money(T.once.floor)} minimum</b>, because the trip and setup are the same however small the lawn: <b>${money(T.once.total)} including GST</b>${T.once.lines.length > 1 ? ' for your one-time work' : ''}. Other one-time work on the same visit counts toward it. ${pendRec().length ? `Your ${esc(pendName(pendRec()))} ${pendRec().length > 1 ? 'are' : 'is'} still to be priced, so this minimum applies until ${pendRec().length > 1 ? 'they are' : 'it is'} confirmed; then it’s the usual price${T.once.lines.length === 1 ? ' (' + money(l.sell) + ' plus GST)' : ''}.` : `With mowing, garden care or a yearly plan, it’s the usual price${T.once.lines.length === 1 ? ' (' + money(l.sell) + ' plus GST)' : ''}. A free site visit or a photo estimate doesn’t count until that work is booked.`}</p>`;
   if (T.once.minTop) return `<p class="help mint"><b>One-time work has a ${money(P.job_min)} minimum.</b> Your one-time work comes to ${money(T.once.sub)}, so the minimum applies: <b>${money(T.once.total)} including GST</b>. Another one-time service would count toward the minimum.</p>`;
   if (T1.once.minTop) return `<p class="help mint">On its own this would be ${money(T1.once.total)} including GST (our ${money(T1.once.floor)} minimum${T1.once.floorSvc ? ' for a visit with ' + esc(l.o.name.toLowerCase()) : ''}). ${T.once.floor < T1.once.floor ? 'With your mowing, garden care or yearly plan, that minimum doesn’t apply.' : 'Your one-time work is already over that minimum.'}</p>`;
   return '';
@@ -662,8 +720,13 @@ function planCompare(o, s) {
   const sep = Math.round(parts.reduce((t, x) => t + x.n * x.each, 0) * 100) / 100, plan = OCQ.line(E, o, s.tier, s.q, S.f).sell, nv = parts.reduce((t, x) => t + x.n, 0);
   const list = listOf(parts.map(x => (x.n > 1 ? x.n + ' × ' : '') + x.name + ' ' + money(x.each)));
   const minNote = parts.some(x => x.each > x.sell) ? ` (a visit on its own has our ${money(jm)} minimum)` : '';
-  const tail = plan < sep - 0.004 ? `<b>The plan saves you ${money(sep - plan)} a year</b>, and we book every visit for you, so nothing is missed.` : 'The plan is the same price, and we book every visit for you, so nothing is missed.';
-  return `<p class="help cmp"><b>${OCQ.TIER_NAME[s.tier]}: ${money(plan)} a year</b> for ${nv} visits. Booked as separate visits: ${esc(list)}, ${money(sep)}${esc(minNote)}. ${tail}</p>`;
+  // the same visits added to THIS request instead of the plan (one visit minimum at most, with the rest of the order):
+  // the exact change today. Separate bookings on other days are a different comparison and never called a saving here (OC-15)
+  const cur = OCQ.totals(P, lines()), rest = lines().filter(l => l.o.id !== o.id && !(C[l.o.id] && l.included));
+  const vis = Object.entries(C).flatMap(([id, n]) => { const v = off(id), x = OCQ.line(E, v, 'X', s.q, S.f); x.o = v; return Array.from({ length: n }, () => x); });
+  const alt = OCQ.totals(P, rest.concat(vis)), curPre = cur.once.pre, altPre = alt.once.pre, d = Math.round((altPre - curPre) * 100) / 100;
+  const today = d > 0.004 ? ` <b>On this request the plan costs ${money(d)} less</b> than adding the same visits (${money(altPre)} plus GST for your one-time work, against ${money(curPre)}).` : d < -0.004 ? ` On this request the plan costs ${money(-d)} more than adding the same visits.` : ` <b>On this request it’s the same price</b> as adding the same visits (${money(curPre)} plus GST).`;
+  return `<p class="help cmp"><b>${OCQ.TIER_NAME[s.tier]}: ${money(plan)} a year</b> for ${nv} visits.${today} Booked as separate orders on different days instead, each visit is its own trip: ${esc(list)}, ${money(sep)}${esc(minNote)}. With the plan we book every visit for you, so nothing is missed.</p>`;
 }
 // the Next button on a details screen names the screen it opens
 function nextName(id) { return id === 'yard' ? 'Next: about the yard' : id && off(id) ? 'Next: ' + off(id).name.toLowerCase() : 'Next'; }
@@ -690,11 +753,16 @@ function sizeNote(l) { const z = P.sizes[l.o.size]; return l.s.unsure ? 'size to
 function priceRow(l) {
   const o = l.o, [big, small] = shown(l), ds = detailSteps(), di = ds.indexOf(o.id);
   const bits = [];
-  if (!l.book && !l.check) { bits.push(sizeNote(l)); if (l.tierName) bits.push(l.tierName); if (l.freq === '2w') bits.push('every 2 weeks'); else if (l.freq === '1w') bits.push('weekly'); if (l.times === 2) bits.push('spring and fall'); adjOf(l).forEach(a => bits.push('includes ' + a.word)); }
+  if (l.included) bits.push(sizeNote(l));
+  else if (!l.book && !l.check) { bits.push(sizeNote(l)); if (l.tierName) bits.push(l.tierName); if (l.freq === '2w') bits.push('every 2 weeks'); else if (l.freq === '1w') bits.push('weekly'); if (l.times === 2) bits.push('spring and fall'); adjOf(l).forEach(a => bits.push('includes ' + a.word)); }
   else if (!l.outside) { if (asks(l) && asks(l).size) bits.push(sizeNote(l)); if (o.twice && l.s.times === 2) bits.push('spring and fall'); }
-  return `<div class="pline" id="p-${o.id}"><div class="pn"><b>${esc(o.name)}</b>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}<span class="acts">${di >= 0 ? `<button class="lnk sm" data-edit="${di}">Change</button>` : ''}<button class="lnk sm rm" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">Remove</button></span></div>
+  return `<div class="pline" id="p-${o.id}"><div class="pn"><b>${esc(o.name)}</b>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}<span class="acts">${di >= 0 ? `<button class="lnk sm" data-edit="${di}" aria-label="Change ${esc(o.name)}">Change</button>` : ''}<button class="lnk sm rm" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">Remove</button></span></div>
     <div class="pp${l.book || l.check ? ' r' : ''}"><b>${esc(big)}</b><small>${esc(small)}</small></div>${l.outside || l.check || (l.book && !l.range) ? `<p class="help">${l.book && !l.o.startsAt && !l.outside ? `Priced at ${freeVisit() ? 'your free' : 'the'} site visit.` : confirmHow(l)}</p>` : ''}</div>`;
 }
+// the photo request with its actual reason; with a site visit already planned the photos are optional (OC-13)
+function photoAsk(T) { const visit = T.book.some(l => !l.outside);
+  return visit ? 'We can confirm it at your site visit, so photos are optional. If you’d like your price sooner, text 3–4 photos of the work area and access to ' + esc(PHONE) + '.'
+    : 'After you send, ' + esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1)); }
 // ---- what the yard answers did to an instant price: per priced line, the change from each answer that isn't the plain case
 // (flat, easy access, normal work, normal soil = factor 1). Same engine call as the price itself, so it always adds up.
 const FWORD = { slope: { moderate: 'some slope', steep: 'steep slope' }, access: { restricted: 'tight access' }, condition: { light: 'tidy already', heavy: 'overgrown' }, ground: { roots: 'lots of roots', rock: 'rocky soil' } };
@@ -751,9 +819,9 @@ function screenPrice(h, L, T) {
   const grp = [['Your price now', L.filter(l => !l.book && !l.check)], [`Confirmed at your ${freeVisit() ? 'free ' : ''}site visit`, L.filter(l => l.book)], ['Priced from your photos', L.filter(l => l.check)]].filter(g => g[1].length);
   const rows = grp.length > 1 ? grp.map(([t, ls]) => `<h3 class="grp">${esc(t)}</h3>` + ls.map(priceRow).join('')).join('') : L.map(priceRow).join('');
   h += `<h2>${instant ? 'Your price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'Your estimate' : 'Your request'}</h2><div class="card">${rows}${totalsTable(T)}`;
-  if (T.once.minTop && T.once.floorSvc) h += `<p class="help">A visit with ${esc(floorName(T).toLowerCase())} has a ${money(T.once.floor)} minimum, so ${money(T.once.minTop)} is added. Other one-time work on the same visit counts toward it; with mowing, garden care or a yearly plan it’s ${money(T.once.sub)} plus GST.${L.some(l => l.book || l.check) ? ' If the work from your site visit or photos is booked for the same visit, it counts toward the minimum too.' : ''}</p>`;
+  if (T.once.minTop && T.once.floorSvc) h += `<p class="help">A visit with ${esc(floorName(T).toLowerCase())} has a ${money(T.once.floor)} minimum, so ${money(T.once.minTop)} is added. Other one-time work on the same visit counts toward it; ${pendRec(L).length ? esc(pendText(pendRec(L))) + `, it’s ${money(T.once.sub)} plus GST. Until then this minimum is the price.` : `with mowing, garden care or a yearly plan it’s ${money(T.once.sub)} plus GST.`}${L.some(l => (l.book || l.check) && !pendRec(L).includes(l)) ? ' If the work from your site visit or photos is booked for the same visit, it counts toward the minimum too.' : ''}</p>`;
   else if (T.once.minTop) h += `<p class="help">One-time work has a ${money(P.job_min)} minimum, so ${money(T.once.minTop)} is added to reach it. Another one-time service would count toward it.</p>`;
-  if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}</div>`;
+  if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. ${photoAsk(T)}</div>`;
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
   if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
   if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
@@ -763,53 +831,81 @@ function screenPrice(h, L, T) {
   h += overlapNotes() + recBlock();
   h += `<p class="browse"><button class="lnk" data-addmore="1">+ Add another service</button></p>`;
   // emailing the quote is a small extra, not a second form
-  h += `<div class="emq" id="emq">${S.saved && S.saved === S.em ? `<div class="ok small">✓ We'll email ${instant ? 'your quote' : 'these details'} to <b>${esc(S.saved)}</b> (usually within an hour or two).</div>`
+  const cur = copyCurrent(), what = instant ? 'quote' : 'details';
+  h += `<div class="emq" id="emq">${S.saved && S.saved === S.em && cur ? `<div class="ok small" role="status">✓ ${S.emUpd ? `Updated. We'll email your updated ${what}` : `We'll email ${instant ? 'your quote' : 'these details'}`} to <b>${esc(S.saved)}</b> within one business day.</div>`
+    : S.saved && S.saved === S.em && !S.emOpen ? `<p class="small">You changed your ${what} after we saved it for <b>${esc(S.saved)}</b>. Save the update so the email matches what you see now.</p>
+      <button class="btn ghost" type="button" data-resave="1"${S.emBusy ? ' disabled aria-busy="true"' : ''}>${S.emBusy ? 'Saving…' : 'Email updated ' + what}</button> <button class="lnk sm" type="button" data-emopen="1">Use a different email</button>
+      <div class="err small" id="emerr" role="alert">${S.emErr ? `We couldn’t save the update just now. Check your connection and press “Email updated ${what}” again, or call <a href="tel:${TEL}">${PHONE}</a>.` : ''}</div>`
     : S.emOpen ? `<label class="l" for="em0">Your email</label>
       <div class="emrow"><input class="f" id="em0" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.em)}"><button class="btn ghost" type="button" data-save="1"${S.emBusy ? ' disabled aria-busy="true"' : ''}>${S.emBusy ? 'Sending…' : 'Email it'}</button></div>
       <div class="err small" id="emerr" role="alert">${S.emErr ? `We couldn’t save that just now. Check your connection and try again, or call <a href="tel:${TEL}">${PHONE}</a>.` : ''}</div>
       <label class="chk"><input type="checkbox" id="rm" ${S.remind && S.remindTo === S.em ? 'checked' : ''}> <span>Also send one reminder to this email if I don’t book.</span></label>
-      <label class="chk"><input type="checkbox" id="mk" ${S.mk ? 'checked' : ''}> <span>Also send me seasonal reminders and offers. Unsubscribe any time.</span></label>
+      <label class="chk"><input type="checkbox" id="mk" ${mkAddr() && mkAddr() === S.em ? 'checked' : ''}> <span>Also send me seasonal reminders and offers. Unsubscribe any time.</span></label>
       <p class="help">We keep your email with these choices only to send you this quote, and one reminder if you tick that box. We never share or sell it.</p>`
     : `<button class="lnk sm" data-emopen="1">Not ready? Email me this ${instant ? 'quote' : 'summary'}</button>`}</div>`;
   const sum = barSum(L, T);
   return { h, bar: Object.assign(sum, { btn: T.book.some(l => !l.outside) ? 'Choose a visit time' : 'Next: timing' }) };
 }
 
-// services chosen together that partly overlap (online.overlap): say so, and let them take one off
+// services chosen together that share some work (online.overlap): both stay on the quote. Say what each level includes,
+// ask the one question that settles it (timing, edge type, scope, which lawn), and tell the estimator to count shared
+// work once. Nothing here changes a price on the page: the final quote reconciles it.
+const PAIR_KEYS = () => (ON().overlap || []).reduce((a, x) => (a[x.k] = x, a), {});
+function cleanPair(d) { const out = {}, K = PAIR_KEYS(); if (d && typeof d === 'object') Object.keys(d).forEach(k => { const x = K[k]; if (x && x.opts.some(o => o[0] === d[k])) out[k] = d[k]; }); return out; }
+// the level the customer actually has: the level priced for instant work, the stated preference for photo or visit work ('' = none)
+function levelOf(id) { const s = S.sel.find(x => x.id === id), o = off(id); if (!s || !o || !o.tiers) return '';
+  return isBook(o) || o.photo || (lines().find(l => l.id === id) || {}).check ? (o.tiers[s.pref] ? s.pref : '') : s.tier; }
+function pairsOn() { const sel = id => S.sel.find(s => s.id === id); return (ON().overlap || []).filter(x => sel(x.a) && sel(x.b) && off(x.a) && off(x.b)); }
+function pairAsk(x) { const s = x.onlyTwice && S.sel.find(y => y.id === x[x.onlyTwice]); return !!x.q && (!x.onlyTwice || (s && s.times === 2)); }
+function pairVal(x) { if (x.prefOf) { const s = S.sel.find(y => y.id === x[x.prefOf]); return s && s.pref ? s.pref : S.pair[x.k] === 'unsure' ? 'unsure' : ''; } return S.pair[x.k] || ''; }
+const pairText = x => typeof x.t === 'string' ? x.t : (x.t[levelOf(x.levelOf === 'b' ? x.b : x.a)] || x.t['']);
 function overlapNotes() {
-  const has = id => S.sel.some(s => s.id === id);
-  return (ON().overlap || []).filter(x => has(x.a) && has(x.b) && off(x.b)).map(x => `<div class="note ovl"><b>Good to know:</b> ${esc(x.t)} <button class="lnk sm inl" data-rm="${esc(x.b)}">Remove ${esc(off(x.b).name.toLowerCase())}</button></div>`).join('');
+  return pairsOn().map(x => { const v = pairVal(x), ask = pairAsk(x);
+    return `<div class="note ovl"><b>${esc(off(x.a).name)} + ${esc(off(x.b).name.toLowerCase())}:</b> ${esc(pairText(x))}${ask ? `
+      <div class="q"><span class="l" id="pq-${x.k}">${esc(x.q)} <span class="muted small">(optional)</span></span><div class="opts" role="group" aria-labelledby="pq-${x.k}">${x.opts.map(([k, t]) =>
+        `<button type="button" data-pair="${x.k}" data-v="${k}" aria-pressed="${v === k}">${esc(t)}</button>`).join('')}</div></div>` : ''}</div>`; }).join('');
 }
+// for the office: each pairing, what the customer said, and the rule for the final quote
+function pairsOut() { return pairsOn().map(x => { const v = pairAsk(x) ? pairVal(x) : '', o = x.opts.find(y => y[0] === v);
+  return { a: x.a, b: x.b, k: x.k, v, answer: o ? o[1] : pairAsk(x) ? 'not answered' : '', note: x.office }; }); }
+function pairLines() { return pairsOut().map(p => 'PAIRED: ' + off(p.a).name + ' + ' + off(p.b).name + (p.answer ? ' (' + (pairsOn().find(x => x.k === p.k).q || '') + ' ' + p.answer + ')' : '') + '. Office: ' + p.note); }
 // "while we're there": at most two related services they haven't picked (online.recommend), each one tap to add
 function recBlock() {
   const R = ON().recommend || {}, seen = new Set(), out = [];
   // what the answers found (standing water for days → a drainage look) comes before the usual pairings
-  const ans = cleanAns(S.ans);
-  (ON().recommendIf || []).forEach(r => { const o = off(r.id); if (!o || seen.has(r.id) || S.sel.some(x => x.id === r.id) || !OCQ.askOn({ if: r.if }, ans) || (isBook(o) && !projOK())) return;
+  const ans = {}; S.sel.forEach(s => Object.assign(ans, OCQ.answers(P, off(s.id), S.ans)));   // only answers to services chosen now (OC-10)
+  (ON().recommendIf || []).forEach(r => { const o = off(r.id); if (!o || seen.has(r.id) || S.sel.some(x => x.id === r.id) || S.dropped.includes(r.id) || !OCQ.askOn({ if: r.if }, ans) || (isBook(o) && !projOK())) return;
     seen.add(r.id); out.push({ o, t: r.t }); });
   S.sel.forEach(s => (R[s.id] || []).forEach(r => { const o = off(r.id);
-    if (!o || seen.has(r.id) || S.sel.some(x => x.id === r.id) || OCQ.covered(P, [...S.sel, { id: r.id }])[r.id] || (isBook(o) && !projOK())) return;
+    if (!o || seen.has(r.id) || S.sel.some(x => x.id === r.id) || S.dropped.includes(r.id) || OCQ.covered(P, [...S.sel, { id: r.id }])[r.id] || (isBook(o) && !projOK())) return;
     seen.add(r.id); out.push({ o, t: r.t }); }));
   if (!out.length) return '';
-  return `<div class="recs"><span class="l">While we’re there</span>${out.slice(0, 2).map(r => `<div class="rec"><div><b>${esc(r.o.name)}</b><small>${esc(r.t)}</small><span class="fr">${fromPrice(r.o)}</span></div><button class="btn ghost sm" data-recadd="${r.o.id}">Add</button></div>`).join('')}</div>`;
+  return `<div class="recs"><span class="l">While we’re there</span>${out.slice(0, 2).map(r => `<div class="rec"><div><b>${esc(r.o.name)}</b><small>${esc(r.t)}</small><span class="fr">${fromPrice(r.o)}</span></div><button class="btn ghost sm" data-recadd="${r.o.id}" aria-label="Add ${esc(r.o.name)}">Add</button></div>`).join('')}</div>`;
 }
 // a build project (patio, wall, new lawn, garden bed...): asks budget and planning stage, mentions the design fee.
 // A quick look such as the drainage assessment (projectQs: false) is a plain site visit.
 const isProject = o => !!o && (P.groupsBook || []).includes(o.group) && o.projectQs !== false;
 // ---- 5: book: a visit window, a start time, and what happens with photos
+// timing choices for what is selected now; an earlier answer that no longer fits (a season start after recurring work was
+// removed) is dropped, and an unanswered choice stays unspecified (OC-09)
+const PRICING_ONLY = 'Just getting prices for now';
+function whOpts(L) { const plan = (L || lines()).some(l => l.o.per === 'visit' || l.o.per === 'year');
+  return plan ? ['Start of the season (mid-March)', 'As soon as possible', 'Within the next month', PRICING_ONLY] : ['As soon as possible', 'Within the next month', 'Next season', PRICING_ONLY]; }
+const whNow = L => whOpts(L).includes(S.c.wh) ? S.c.wh : '';
 function screenBook(h, L, T) {
   const visitIn = T.book.some(l => !l.outside), plan = L.some(l => l.o.per === 'visit' || l.o.per === 'year');
   h += `<h2>${visitIn ? 'When can we come by?' : 'When would you like it done?'}</h2><div class="card">`;
   if (visitIn) h += visitPicker();
-  const W = plan ? ['Start of the season (mid-March)', 'As soon as possible', 'Within the next month', 'Just getting prices for now'] : ['As soon as possible', 'Within the next month', 'Next season', 'Just getting prices for now'];
-  const cur = W.includes(S.c.wh) ? S.c.wh : '';
+  if (visitIn && S.visit && whNow(L) === PRICING_ONLY) h += `<div class="note" role="status" id="pronly">You picked a visit time and “just getting prices”. Do you still want the site assessment?
+    <div class="opts"><button type="button" data-pronly="keep">Yes, keep the visit</button><button type="button" data-pronly="drop">No, just prices for now</button></div></div>`;
+  const W = whOpts(L), cur = W.includes(S.c.wh) ? S.c.wh : '';
   h += `<label class="l" for="wh">${plan ? 'When would you like your season plan to start?' : visitIn ? 'When would you like the work done?' : 'When would you like it done?'}</label>
     <select class="f" id="wh"><option value=""${cur ? '' : ' selected'}>Choose one (optional)</option>${W.map(w => `<option${w === cur ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select>`;
   const PQ = ON().projectQs, projIn = T.book.some(l => !l.outside && isProject(l.o));
   if (PQ && projIn) h += [['bud', PQ.budget], ['pst', PQ.stage]].filter(x => x[1]).map(([k, Q]) => { const cur = Q.opts.includes(S.c[k]) ? S.c[k] : '';
     return `<label class="l" for="${k}">${esc(Q.q)} <span class="muted small">(optional)</span></label><select class="f" id="${k}"><option value=""${cur ? '' : ' selected'}>Choose one</option>${Q.opts.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`; }).join('')
     + `<p class="help">It helps us bring the right ideas and samples to the visit. Every budget is welcome.</p>`;
-  if (T.check.length) h += `<div class="note"><b>📷 Photos:</b> ${esc(listOf(T.check.map(l => l.name)))} ${T.check.length > 1 ? 'are' : 'is'} priced from photos. After you send, ${esc(PHOTOS().text[0].toLowerCase() + PHOTOS().text.slice(1))}${photoGuide(L)}</div>`;
+  if (T.check.length) h += `<div class="note"><b>📷 Photos:</b> ${esc(listOf(T.check.map(l => l.name)))} ${T.check.length > 1 ? 'are' : 'is'} priced from photos. ${photoAsk(T)}${photoGuide(L)}</div>`;
   if (visitIn) { const proj = T.book.some(l => !l.outside && isProject(l.o));
     h += `<p class="help"><b>How site visits work:</b> we come by, ${proj ? 'measure and talk through options with you' : 'look at the work with you'}, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}${ON().planFee && proj ? ` A larger project that needs a full design gets a price range at the visit first; a detailed plan and proposal is then ${money0(ON().planFee)}, credited in full when you go ahead.` : ''}</p>`; }
   h += `</div>`;
@@ -820,7 +916,7 @@ function screenBook(h, L, T) {
 function screenContact(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length, onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
   const visitIn = T.book.some(l => !l.outside);
-  const cta = onlyOut ? 'Send my enquiry' : visitIn ? (freeVisit() ? 'Request my free visit' : 'Request my site visit') : instant && !T.check.length ? 'Send my quote request' : 'Send my request';
+  const cta = onlyOut ? 'Send my enquiry' : whNow(L) === PRICING_ONLY && !(visitIn && S.visit) ? 'Send my pricing request' : visitIn ? (freeVisit() ? 'Request my free visit' : 'Request my site visit') : instant && !T.check.length ? 'Send my quote request' : 'Send my request';
   const vw = visitIn && S.visit ? (OCQ.visitLabel(P, S.visit.date, S.visit.part) || '') : '';
   const ar = areaOf(pcNorm(S.pc));
   h += `<h2>Your details</h2><div class="card mini" id="sending"><span class="l">You’re sending</span>${L.map(l => { const [big, small] = shown(l);
@@ -834,12 +930,12 @@ function screenContact(h, L, T) {
     <label class="chk"><input type="checkbox" id="rm2" ${S.remind && S.remindTo === contactEm() ? 'checked' : ''}> <span id="rm2t">${rm2Text(contactEm())}</span></label>
     <div class="err small" id="rmerr2" role="alert"></div>
     <label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required>
-    ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We’ll confirm the arrival time by phone or email. <button type="button" class="lnk sm inl" data-gobook="1">Change</button></p>` : ''}
-    <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1">Change</button></p>
+    ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We’ll confirm the arrival time by phone or email. <button type="button" class="lnk sm inl" data-gobook="1" aria-label="Change the site visit time">Change</button></p>` : ''}
+    <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1" aria-label="Change the postal code">Change</button></p>
     <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: access, dogs, questions; please don't send gate codes)</span></label><textarea class="f" id="nt" maxlength="1500"></textarea>
     <label class="l" for="hr">How did you hear about us? <span class="muted small">(optional)</span></label>
     <select class="f" id="hr"><option value="">Choose one</option>${HEARD.map(x => `<option>${esc(x)}</option>`).join('')}</select>
-    <label class="chk"><input type="checkbox" id="mk2" ${S.mk ? 'checked' : ''}> <span>Send me seasonal reminders and offers by email. Unsubscribe any time.</span></label>
+    <label class="chk"><input type="checkbox" id="mk2" ${S.mk && (S.mkBy === 'contact' || mkAddr() === contactEm()) ? 'checked' : ''}> <span>Send me seasonal reminders and offers by email. Unsubscribe any time.</span></label>
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div class="err" id="err" role="alert"></div>
     <button class="btn" id="go" style="width:100%;margin-top:6px">${cta}</button>
@@ -864,7 +960,7 @@ function ansText(l) {
   return a.length ? ' {' + a.join('; ') + '}' : '';
 }
 function chosen(L) {
-  return L.map(l => '- ' + l.name + (l.book ? (asks(l) && asks(l).size && !l.s.unsure ? ': about ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) : '') : (l.tierName ? ' (' + l.tierName + ')' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q)) + ' = '
+  return L.map(l => l.included ? '- ' + l.name + ': ' + sizeNote(l) + ' — INCLUDED in the ' + l.planName + ' (not charged; the customer asked for this visit)' : '- ' + l.name + (l.book ? (asks(l) && asks(l).size && !l.s.unsure ? ': about ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) : '') : (l.tierName ? ' (' + l.tierName + ')' : l.noPref ? ' (no level preference)' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q)) + ' = '
     + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') + (l.o.twice && l.s.times === 2 ? ' (spring + fall, 2 visits)' : '') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
     + (l.range ? ' [customer was shown ' + (levelFig(l, l.s.pref) ? '"' + levelFig(l, l.s.pref) + '" for ' + OCQ.TIER_NAME[l.s.pref] + ', from the typical ' : 'a typical ') + money0(l.range[0]) + '–' + money0(l.range[1]) + (l.o.per === 'visit' ? ' per visit' : '') + (l.s.unsure ? ' as an example; SIZE UNKNOWN' : '') + ']' : '')
     + (l.book && !l.outside && l.o.startsAt ? ' [customer was shown "most start around ' + money0(l.o.startsAt) + '"]' : '')
@@ -872,14 +968,14 @@ function chosen(L) {
 }
 function quoteText(L, T, c) {
   const pc = pcNorm(c.pc), ar = pc ? areaOf(pc) : null;
-  const out = ['INSTANT QUOTE ' + S.ref, 'Name: ' + c.nm, 'Phone: ' + c.ph, 'Email: ' + c.em, 'Address: ' + c.ad + (pc ? ' ' + pc : '') + (ar && ar.name ? ' (' + ar.name + ')' : ''), 'Timing: ' + c.wh,
+  const out = ['INSTANT QUOTE ' + S.ref, 'Name: ' + c.nm, 'Phone: ' + c.ph, 'Email: ' + c.em, 'Address: ' + c.ad + (pc ? ' ' + pc : '') + (ar && ar.name ? ' (' + ar.name + ')' : ''), 'Timing: ' + (c.wh || 'not given') + (c.wh === PRICING_ONLY ? ' (pricing only: no booking unless they ask)' : ''),
     'Marketing emails: ' + (S.mk ? 'yes (ticked)' : 'no')];
   if (c.hr) out.push('Heard about us: ' + c.hr);
   if (c.nt) out.push('Notes: ' + c.nt);
   if (c.bud) out.push('Project budget: ' + c.bud);
   if (c.pst) out.push('Planning stage: ' + c.pst);
   const fk = factorsNeeded(); if (fk.length) out.push('Site: ' + fk.map(k => k + ' ' + S.f[k]).join(', '));
-  out.push('', ...chosen(L));
+  out.push('', ...chosen(L), ...pairLines());
   if (T.visit.total) out.push('Per visit incl. GST: ' + money(T.visit.total) + (T.visit.firstExtra ? ' (first visit ' + money(T.visit.firstTotal) + ')' : ''));
   if (T.once.total) out.push('One-time total incl. GST: ' + money(T.once.total) + (T.once.minTop ? ' (includes minimum charge)' : ''));
   if (T.once.floorSvc && L.some(l => l.book || l.check)) out.push('NOTE: quoted at the ' + money(T.once.floor) + ' minimum for a visit with ' + floorName(T).toLowerCase() + '. If the site-visit or photo work is booked for the same visit, it counts toward that minimum (one-time work now ' + money(T.once.sub) + ' + GST).');
@@ -896,11 +992,15 @@ function sysLines(L) {
   return L.map(l => { const o = l.o, z = { id: o.id, kind: l.book ? (l.outside ? 'outside' : 'siteVisit') : l.check ? 'quickCheck' : 'priced', name: o.name, tier: l.tierName || '', q: l.q, unit: P.sizes[o.size].unit, per: o.per || 'once', t: l.tier };
     if (l.book) { z.tier = ''; z.t = ''; z.q = asks(l) && asks(l).size && !l.s.unsure ? l.q : null; if (o.twice) z.times = l.s.times === 2 ? 2 : 1; }   // level: at the visit
     if (!l.book) { z.first = !!(l.first && l.firstSell); z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
-    if (l.check && l.s.unsure) z.q = null;
+    // size not known: no size and no figure worked out from an example size (the office measures, or prices from photos)
+    if (l.check && l.s.unsure) { z.q = null; delete z.price; delete z.parts; delete z.firstCutExtra; z.first = false; z.needsMeasurement = true; }
     if (l.range) z.range = l.range;
     if (l.book && !l.outside && o.startsAt) z.startsAt = o.startsAt;
     if (l.ans && Object.keys(l.ans).length) z.ans = l.ans;
     if (l.s.pref && o.tiers && o.tiers[l.s.pref]) z.pref = OCQ.TIER_NAME[l.s.pref];
+    // a level the customer only leans toward: that level, or "no preference", and no figure worked out at a default level
+    if ((l.book || l.check) && prefLevel(o)) { z.tier = l.tierName || ''; z.t = o.tiers[l.s.pref] ? l.s.pref : ''; z.pref = z.tier || 'no preference'; if (l.check) { delete z.price; delete z.parts; delete z.firstCutExtra; z.first = false; } }
+    if (l.included) { z.kind = 'included'; z.includedIn = l.included; z.tier = ''; delete z.price; delete z.parts; delete z.firstCutExtra; z.first = false; }
     if (l.byAns) z.why = l.byAns;
     if (l.s.unsure && o.unsureZones && !l.book && !l.check) z.zonesUnsure = true;
     return z; });
@@ -915,28 +1015,35 @@ const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' +
 // the box when it was ticked. Unticking is sent too, so the filed choice is always the latest: seq orders this browser's
 // saves and the server keeps the newest. Typing an email and leaving saves nothing.
 const remindAddr = () => S.remind && EM_RE.test(S.remindTo || '') ? S.remindTo : '';
+// everything the emailed copy says (sizes, levels, frequency, first cut, preferences, site factors, answers, prices):
+// the saved copy is current only while this matches what was last stored
+function savedContent(L, T) { L = L || lines(); T = T || OCQ.totals(P, L); const pc = pcNorm(S.pc);
+  return JSON.stringify([pc, headline(T), mode(), sysLines(L), S.f, chosen(L), pairsOut()]); }
+const copyCurrent = () => !!S.saved && S.savedKey === savedContent();
 // Resolves true when the server stored the choice, false when the save failed, null when there was nothing to send.
 // "Email it" shows its ✓ on true alone. The 3-save limit is for routine updates (prices, size, leaving the page): a changed
 // choice (copy, reminder, offers) is always sent, so what is filed matches the boxes on screen.
 function savePartial(opt) {
   opt = opt || {};
-  const copyTo = opt.copyTo || S.saved || '', remindTo = remindAddr(), consent = !!(copyTo || remindTo), choice = [copyTo, remindTo, S.mk].join('|');
+  // a copy only for "Email it", or the contact screen's box that asks for both; the estimate panel's box is a reminder alone
+  const remindTo = remindAddr(), copyTo = opt.copyTo || S.saved || (S.remindCopy && remindTo) || '', consent = !!(copyTo || remindTo), mkTo = mkAddr(), choice = [copyTo, remindTo, mkTo].join('|');
   if (!API || S.sent || (consent ? !S.sel.length : !S.filed)) return Promise.resolve(null);
-  const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null;
-  const key = [copyTo, remindTo, pc, S.mk, L.map(l => l.id + l.tier + l.q + (l.s.unsure ? 'u' : '') + l.s.times).join()].join('|');
+  const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null, content = savedContent(L, T);
+  const key = [copyTo, remindTo, mkTo, content].join('|');
   if (key === S.partialKey && !opt.force) return Promise.resolve(null);
-  if (consent && S.partials >= 3 && !opt.force && choice === S.sentChoice) return Promise.resolve(null);
+  // routine updates are capped; a change to a quote someone asked us to email is sent (up to 6), so the copy is never an older price
+  if (consent && !opt.force && choice === S.sentChoice && (S.partials >= 6 || (S.partials >= 3 && !(copyTo && content !== S.savedKey)))) return Promise.resolve(null);
   S.partialKey = key; if (consent) { S.partials++; S.filed = true; } S.pseq = (S.pseq || 0) + 1; keep();
   // time since this estimate was started (kept across reloads), not since this page load
   const base = { kind: 'partial', ref: S.ref, seq: S.pseq, done: !!opt.done, elapsedMs: Date.now() - (S.started || T0), botcheck: ($('#hp') || {}).value || '' };
   const body = !consent ? Object.assign(base, { wantsCopy: false, reminder: false })
-    : Object.assign(base, { wantsCopy: true, copyEmail: copyTo || remindTo, reminder: !!remindTo, reminderEmail: remindTo, email: copyTo || remindTo, postal: pc, area: ar ? ar.name : '', marketing: S.mk,
-      total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f, text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built });
+    : Object.assign(base, { wantsCopy: !!copyTo, copyEmail: copyTo, reminder: !!remindTo, reminderEmail: remindTo, postal: pc, area: ar ? ar.name : '', marketing: !!mkTo, marketingEmail: mkTo,
+      total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f, text: chosen(L).concat(pairLines()).join('\n'), pairs: pairsOut(), track, page: location.pathname + location.search, priceList: P.built });
   const fail = () => { if (S.partialKey === key) S.partialKey = ''; return false; };   // a failed save is retried on the next change
   try {
     const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = ac && setTimeout(() => ac.abort(), 15000);
     return fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac ? ac.signal : undefined })
-      .then(r => r.ok ? r.json() : null).then(j => { if (j && j.ok === true && j.stored !== false) { S.sentChoice = choice; keep(); return true; } return fail(); }, fail)
+      .then(r => r.ok ? r.json() : null).then(j => { if (j && j.ok === true && j.stored !== false) { S.sentChoice = choice; if (copyTo) S.savedKey = content; keep(); return true; } return fail(); }, fail)
       .finally(() => clearTimeout(tm));
   } catch (x) { return Promise.resolve(fail()); }
 }
@@ -953,13 +1060,22 @@ function saveChoice() {
   });
 }
 // the reminder box: asked for one address, the one shown beside it; a different address there later clears the choice
-function setRemind(on, addr) {
+// withCopy: the contact screen's box says "email my estimate and one reminder"; the estimate panel's says reminder only
+function setRemind(on, addr, withCopy) {
   if (on && !EM_RE.test(addr || '')) return false;
-  S.remind = !!on; S.remindTo = on ? addr : ''; keep(); saveChoice(); return true;
+  S.remind = !!on; S.remindTo = on ? addr : ''; S.remindCopy = !!on && !!withCopy; keep(); saveChoice(); return true;
 }
-function addrChanged(v) {
+// offers by email: to the address beside the box when it was ticked (the contact screen's box: the address on the form)
+const mkAddr = () => !S.mk ? '' : S.mkBy === 'contact' ? (EM_RE.test(contactEm()) ? contactEm() : '') : S.mkTo;
+function setMk(on, by, addr) {
+  if (on && by === 'panel' && !EM_RE.test(addr || '')) return false;
+  S.mk = !!on; S.mkBy = on ? by : ''; S.mkTo = on && by === 'panel' ? addr : ''; keep(); if (S.filed) saveChoice(); return true;
+}
+function addrChanged(v, where) {
+  // offers ticked beside the estimate panel's address end when that address changes
+  if (S.mk && S.mkBy === 'panel' && where !== 'contact' && v !== S.mkTo) { S.mk = false; S.mkBy = ''; S.mkTo = ''; ['mk', 'mk2'].forEach(id => { const b = $('#' + id); if (b) b.checked = false; }); if (S.filed) saveChoice(); }
   if (!S.remind || v === S.remindTo) return;
-  S.remind = false; S.remindTo = ''; saveChoice();
+  S.remind = false; S.remindTo = ''; S.remindCopy = false; saveChoice();
   ['rm', 'rm2'].forEach(id => { const b = $('#' + id); if (b) b.checked = false; });
 }
 const contactEm = () => (S.c.em != null ? S.c.em : S.em || '').trim();
@@ -1040,7 +1156,7 @@ async function submit(e) {
   if (c.em && !EM_RE.test(c.em)) return bad('em', 'That email address doesn’t look right.');
   if (!c.ad) return bad('ad', 'Please add the property address.');
   if (!c.pc) { go('where'); return; }
-  if (!c.wh) c.wh = (S.sel.some(s => ['visit', 'year'].includes(off(s.id).per)) ? 'Start of the season (mid-March)' : 'As soon as possible');
+  c.wh = whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
   apiErr = '';
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — photos' : ''}${T.book.length ? ' — site visit' : ''}`;
@@ -1053,7 +1169,7 @@ async function submit(e) {
     err.textContent = ON().turnstileSiteKey && !tsTok ? 'Checking you’re a real person…' : 'Sending…';
     const ts = await tsToken(); err.textContent = 'Sending…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
     // same reference on every attempt, so a request that did arrive is never filed twice
-    const payload = { kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: S.mk, lines: sysLines(L), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' };
+    const payload = { kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: !!mkAddr(), marketingEmail: mkAddr(), lines: sysLines(L), pairs: pairsOut(), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' };
     for (let attempt = 1; attempt <= 2; attempt++) {
       // Verification tokens are single-use, including after a failed storage attempt.
       if (attempt > 1) payload.ts = await tsToken();
@@ -1112,7 +1228,7 @@ function renderSent(T, L) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
   let h = S.sent.how === 'form'
-    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` A confirmation email is on its way to <b>${esc(c.em)}</b> (usually within an hour or two).` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
+    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
   if (S.sent.how === 'form' && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
@@ -1122,7 +1238,7 @@ function renderSent(T, L) {
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.em = ''; S.mk = false; S.remind = false; S.remindTo = ''; S.filed = false; S.pseq = 0; S.back = false; S.visit = null; S.slots = null; S.exact = {}; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
+  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.savedKey = ''; S.pair = {}; S.dropped = []; S.emUpd = false; S.emErr = false; S.emOpen = false; S.em = ''; S.mk = false; S.mkTo = ''; S.mkBy = ''; S.remindCopy = false; S.remind = false; S.remindTo = ''; S.filed = false; S.pseq = 0; S.back = false; S.visit = null; S.slots = null; S.exact = {}; S.qErr = {}; S.ans = {}; S.f = { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }; S.linkFail = false; S.undo = null; S.sentChoice = ''; S.started = Date.now(); S.emBusy = false; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
@@ -1133,13 +1249,21 @@ function bind() {
     e.textContent = t === 'size' ? 'Tap the picture closest to your property' + (asks(l).unsure ? ', or Not sure,' : '') + ' to continue.' : qa ? 'Please answer: ' + qa.q.replace(/\?$/, '').toLowerCase() + '?' : 'Please answer: is the grass long?';
     if (qa) { const el = document.getElementById('ask-' + OCQ.unanswered(P, l.o, S.ans)[0]); if (el) el.scrollIntoView({ block: 'center' }); } } return; } next(); };
   document.querySelectorAll('[data-back]').forEach(b => b.onclick = back);
-  document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const id = b.dataset.tog; if (S.sel.some(s => s.id === id)) S.sel = S.sel.filter(s => s.id !== id); else add(id); render(); });
+  document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const id = b.dataset.tog; S.pkUndo = null; S.pkAsk = false; if (S.sel.some(s => s.id === id)) S.sel = S.sel.filter(s => s.id !== id); else add(id); render(); });
   document.querySelectorAll('[data-need]').forEach(b => b.onclick = () => { S.view = b.dataset.need; render(); scrollTo(0, 0); });
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.f[b.dataset.f] = b.dataset.v; render(); });
   document.querySelectorAll('[data-freq]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.freq).freq = b.dataset.v; render(); });
   document.querySelectorAll('[data-times]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.times).times = +b.dataset.v; render(); });
-  document.querySelectorAll('[data-pkg]').forEach(b => b.onclick = () => { const pk = ON().package; const all = pk.ids.every(id => S.sel.some(s => s.id === id));
-    if (all) S.sel = S.sel.filter(s => !pk.ids.includes(s.id)); else pk.ids.forEach(id => add(id, off(id) && off(id).twice ? 2 : 0)); render(); });
+  document.querySelectorAll('[data-pkg]').forEach(b => b.onclick = () => { const st = pkState(), before = JSON.parse(JSON.stringify(S.sel)); S.pkAsk = false; S.pkUndo = null;
+    if (!st.full) { st.miss.forEach(id => { const x = S.sel.find(y => y.id === id); if (x) { x.times = 2; if (!x.byPkg) x.byPkg = 'times'; } else { add(id, off(id).twice ? 2 : 0); S.sel.find(y => y.id === id).byPkg = 'added'; } }); return render(); }
+    const mine = S.sel.filter(x => st.pk.ids.includes(x.id) && x.byPkg);
+    if (!mine.length) { S.pkAsk = true; return render(); }
+    S.sel = S.sel.filter(x => x.byPkg !== 'added' || !st.pk.ids.includes(x.id)); S.sel.forEach(x => { if (x.byPkg === 'times' && st.pk.ids.includes(x.id)) { x.times = 1; x.byPkg = ''; } });
+    const kept = S.sel.filter(x => st.pk.ids.includes(x.id)).map(x => off(x.id).name.toLowerCase() + (off(x.id).twice ? ' (one visit)' : ''));
+    S.pkUndo = { sel: before, t: 'Took off what the package added.' + (kept.length ? ' Kept your own picks: ' + listOf(kept) + '.' : '') }; render(); });
+  document.querySelectorAll('[data-pkrm]').forEach(b => b.onclick = () => { const pk = ON().package, before = JSON.parse(JSON.stringify(S.sel)); S.pkAsk = false;
+    if (b.dataset.pkrm === 'all') { S.sel = S.sel.filter(x => !pk.ids.includes(x.id)); S.pkUndo = { sel: before, t: 'Removed ' + listOf(pk.ids.filter(off).map(id => off(id).name.toLowerCase())) + '.' }; } render(); });
+  document.querySelectorAll('[data-pkundo]').forEach(b => b.onclick = () => { if (S.pkUndo) S.sel = S.pkUndo.sel.map(x => selOf(x, () => 'S')); S.pkUndo = null; render(); });
   document.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.first); s.first = b.dataset.v === '1'; if (s.todo) s.todo.first = false; render(); });
   // a size picture updates the price in place; the customer moves on with Next when they've read it (no automatic advance)
   document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
@@ -1149,7 +1273,14 @@ function bind() {
     if (Q.multi) { const cur = Array.isArray(S.ans[id]) ? S.ans[id] : []; S.ans[id] = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v]; if (!S.ans[id].length) delete S.ans[id]; }
     else S.ans[id] = v;
     render(); const e = $('#dterr'); if (e) e.textContent = ''; });
+  document.querySelectorAll('[data-pair]').forEach(b => b.onclick = () => { const x = PAIR_KEYS()[b.dataset.pair], v = b.dataset.v; if (!x) return;
+    if (x.prefOf) { const s = S.sel.find(y => y.id === x[x.prefOf]); if (!s) return; if (v === 'unsure') { s.pref = ''; S.pair[x.k] = S.pair[x.k] === 'unsure' ? '' : 'unsure'; } else { s.pref = s.pref === v ? '' : v; S.pair[x.k] = ''; } }
+    else S.pair[x.k] = S.pair[x.k] === v ? '' : v;
+    keep(); render(); });
   document.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pref); s.pref = s.pref === b.dataset.t ? '' : b.dataset.t; render(); });
+  document.querySelectorAll('[data-share]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.share), src = S.sel.find(x => x.id === b.dataset.src);
+    if (s && src) { s.shared = src.id; s.noShare = false; s.q = src.q; s.preset = src.preset; s.unsure = false; S.exact[s.id] = false; s.todo = Object.assign(s.todo || {}, { size: false }); delete (S.qErr || {})[s.id]; }
+    render(); });
   document.querySelectorAll('[data-unshare]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unshare); s.shared = null; s.noShare = true; s.todo = Object.assign(s.todo || {}, { size: true }); render(); });
   document.querySelectorAll('[data-recadd]').forEach(b => b.onclick = () => { const id = b.dataset.recadd;
     add(id); const ns = S.sel.find(x => x.id === id), C = (ON().covers || {})[id];
@@ -1160,9 +1291,12 @@ function bind() {
   document.querySelectorAll('[data-exact]').forEach(b => b.onclick = () => { const id = b.dataset.exact; S.exact[id] = true; render(); const q = document.getElementById('q-' + id); if (q) { q.focus(); q.select(); } });
   document.querySelectorAll('[data-tier]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.tier).tier = b.dataset.t; render(); });
   document.querySelectorAll('[data-q]').forEach(inp => inp.onchange = () => {
-    const s = S.sel.find(x => x.id === inp.dataset.q), o = off(s.id);
-    let v = Math.round(+String(inp.value).replace(/[^\d.]/g, '')) || 0;
-    v = Math.max(1, Math.min(LIMIT[o.m] || 100000, v)); s.q = v; s.unsure = false; s.shared = null; if (s.todo) s.todo.size = false; s.preset = P.sizes[o.size].presets.findIndex(p => p[1] === v); render();
+    const s = S.sel.find(x => x.id === inp.dataset.q), o = off(s.id), Z = P.sizes[o.size], r = sizeOf(inp.value, LIMIT[o.m] || 100000, Z.unit);
+    S.qErr = S.qErr || {};
+    // only a confirmed valid size moves the price; anything else is explained at the field and holds Next (OC-11)
+    if (r.err) { S.qErr[s.id] = { msg: r.err, raw: String(inp.value).slice(0, 30) }; s.todo = Object.assign(s.todo || {}, { size: true }); }
+    else { delete S.qErr[s.id]; const v = r.v; s.q = v; s.unsure = false; s.shared = null; if (s.todo) s.todo.size = false; s.preset = Z.presets.findIndex(p => p[1] === v); }
+    render();
     const again = document.querySelector(`[data-q="${s.id}"]`); if (again) again.focus();
   });
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { currentFrom = 'price'; go('details', +b.dataset.edit); });
@@ -1170,12 +1304,12 @@ function bind() {
   // remove a service from anywhere; Undo puts it back as it was
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const i = S.sel.findIndex(x => x.id === b.dataset.rm); if (i < 0) return;
     const was = S.step === 'details' ? detailSteps()[S.di] : null, gone = { s: S.sel[i], i, step: S.step, di: S.di, before: priceNow() };
-    S.sel.splice(i, 1);
+    S.sel.splice(i, 1); if (!S.dropped.includes(gone.s.id)) S.dropped.push(gone.s.id);
     if (!S.sel.length) { S.view = ''; go('need'); S.undo = gone; render(); return; }
     if (S.step === 'details' && was === gone.s.id) { const ds = detailSteps(); if (!ds.length) { go('price', 0, true); S.undo = gone; render(); return; } S.di = Math.min(S.di, ds.length - 1); }
     else if (S.step === 'details') { const ds = detailSteps(), k = ds.indexOf(was); if (k >= 0) S.di = k; }
     S.undo = gone; render(); step(); });
-  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { const u = S.undo; if (!u || S.sel.some(x => x.id === u.s.id)) return; S.sel.splice(Math.min(u.i, S.sel.length), 0, u.s); S.undo = null;
+  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { const u = S.undo; if (!u || S.sel.some(x => x.id === u.s.id)) return; S.sel.splice(Math.min(u.i, S.sel.length), 0, u.s); S.undo = null; S.dropped = S.dropped.filter(x => x !== u.s.id);
     if (u.step !== S.step) go(u.step, u.di, true); else { if (u.step === 'details') S.di = u.di; render(); } });
   document.querySelectorAll('[data-gobook]').forEach(b => b.onclick = () => { currentFrom = S.step; go('book'); });
   document.querySelectorAll('[data-gopc]').forEach(b => b.onclick = () => { currentFrom = S.step; go('where'); });
@@ -1192,19 +1326,24 @@ function bind() {
     pc.onchange = () => { const n = pcNorm(pc.value); if (n) { S.pc = n; pc.value = n; keep(); } };
     pc.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const n = pcNorm(pc.value); if (n) S.pc = n; next(); } };
   }
-  const wh = $('#wh'); if (wh) { if (!S.c.wh) S.c.wh = wh.value; wh.onchange = () => { S.c.wh = wh.value; keep(); }; }
+  const wh = $('#wh'); if (wh) { if (!S.c.wh) S.c.wh = wh.value; wh.onchange = () => { S.c.wh = wh.value; keep(); render(); }; }
+  document.querySelectorAll('[data-pronly]').forEach(b => b.onclick = () => { if (b.dataset.pronly === 'drop') S.visit = null; else S.c.wh = ''; keep(); render(); });
   ['bud', 'pst'].forEach(k => { const el = $('#' + k); if (el) el.onchange = () => { S.c[k] = el.value; keep(); }; });
   const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); addrChanged(S.em); };
-  const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; keep(); if (S.filed) saveChoice(); };
-  const mk2 = $('#mk2'); if (mk2) mk2.onchange = () => { S.mk = mk2.checked; keep(); if (S.filed) saveChoice(); };
-  const rm = $('#rm'); if (rm) rm.onchange = () => { const ok = setRemind(rm.checked, (($('#em0') || {}).value || '').trim()); if (!ok) { rm.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
-  const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { const ok = setRemind(rm2.checked, contactEm()); if (!ok) { rm2.checked = false; const e = $('#em'); if (e) { e.setAttribute('aria-invalid', 'true'); e.focus(); } } };
+  const mk = $('#mk'); if (mk) mk.onchange = () => { const ok = setMk(mk.checked, 'panel', (($('#em0') || {}).value || '').trim()); if (!ok) { mk.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
+  const mk2 = $('#mk2'); if (mk2) mk2.onchange = () => setMk(mk2.checked, 'contact');
+  const rm = $('#rm'); if (rm) rm.onchange = () => { const ok = setRemind(rm.checked, (($('#em0') || {}).value || '').trim(), false); if (!ok) { rm.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
+  const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { const ok = setRemind(rm2.checked, contactEm(), true); if (!ok) { rm2.checked = false; const e = $('#em'); if (e) { e.setAttribute('aria-invalid', 'true'); e.focus(); } } };
   const sv = document.querySelector('[data-save]');
   if (sv) sv.onclick = async () => { const v = ($('#em0').value || '').trim(); if (S.emBusy) return; if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
     // the ✓ appears only after the server confirms it stored the quote; otherwise the visitor sees an error and can retry
     S.em = v; addrChanged(v); S.partials = Math.min(S.partials, 2); S.emBusy = true; S.emErr = false; render();
     const ok = await savePartial({ copyTo: v, force: true });
-    S.emBusy = false; if (ok) S.saved = v; else { S.emErr = true; S.emOpen = true; } if (S.sent) return; render(); if (!ok && $('#em0')) $('#em0').focus(); };
+    S.emBusy = false; if (ok) { S.saved = v; S.emUpd = false; S.emOpen = false; } else { S.emErr = true; S.emOpen = true; } if (S.sent) return; render(); if (!ok && $('#em0')) $('#em0').focus(); };
+  const rs = document.querySelector('[data-resave]');
+  if (rs) rs.onclick = async () => { if (S.emBusy || !S.saved) return; S.emBusy = true; S.emErr = false; render();
+    const ok = await savePartial({ copyTo: S.saved, force: true });
+    S.emBusy = false; if (ok) S.emUpd = true; else S.emErr = true; if (S.sent) return; render(); const f = $(ok ? '#emq' : '[data-resave]'); if (f && !ok) f.focus(); };
   if (em0) em0.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (sv) sv.click(); } };
   const f = $('#req');
   if (f) {
@@ -1213,7 +1352,7 @@ function bind() {
     ['nm', 'ph', 'em', 'ad', 'hr', 'nt'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, hr: heardFrom() }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;
       el.oninput = el.onchange = () => { S.c[k] = el.value; el.removeAttribute('aria-invalid');
-        if (k === 'em') { addrChanged(contactEm()); const t = $('#rm2t'); if (t) t.innerHTML = rm2Text(contactEm()); }
+        if (k === 'em') { addrChanged(contactEm(), 'contact'); const t = $('#rm2t'); if (t) t.innerHTML = rm2Text(contactEm()); }
         keep(); if (k !== 'hr' && k !== 'nt') step(); }; });
   }
 }

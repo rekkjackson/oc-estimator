@@ -63,8 +63,9 @@
       if (s && +s.min_alone > P.job_min && (!best || +s.min_alone > +best.min_alone)) { best = s; at = l; } });
     return best ? { min: +best.min_alone, sid: best.id, name: (at.o && at.o.name) || best.name } : { min: P.job_min, sid: null };
   }
-  function totals(P, lines) {
-    const gst = P.gst, priced = lines.filter(l => !l.book && !l.check);
+  function totals(P, all) {
+    // a visit a yearly plan includes (l.included) stays on the order but is never charged (OC-08)
+    const lines = all.filter(l => !l.included), gst = P.gst, priced = lines.filter(l => !l.book && !l.check);
     const sum = ls => r2(ls.reduce((a, l) => a + l.sell, 0));
     const once = priced.filter(l => l.per !== 'visit');           // one-time and yearly
     const visit = priced.filter(l => l.per === 'visit');
@@ -78,6 +79,7 @@
         firstExtra: extraFirst, firstSub: fSub, firstTotal: r2(fSub * (1 + gst)) },
       check: lines.filter(l => !l.book && l.check),
       book: lines.filter(l => l.book),
+      included: all.filter(l => l.included),
     };
   }
 
