@@ -16,7 +16,7 @@ const filer = await import(pathToFileURL(path.resolve(process.argv[2] || '/tmp/f
 const E = OCE.Engine(P);
 
 // ---- fake GitHub contents API
-const store = new Map(), vers = new Map(); let puts = 0, failNext = 0, slotsDown = false, raceOnce = false;
+const store = new Map(), vers = new Map(); let puts = 0, failNext = 0, slotsDown = false, raceOnce = false, beforePut = null;
 const texts = []; let textStatus = 202;   // fake Quo messages API
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), key = u.split('/contents/')[1];
@@ -32,6 +32,7 @@ globalThis.fetch = async (url, opt = {}) => {
   if (slotsDown && key === 'leads/slots.json') return res(500, {});
   if ((opt.method || 'GET') === 'GET') return store.has(key) ? res(200, { sha: 'sha' + (vers.get(key) || 0), content: Buffer.from(JSON.stringify(store.get(key))).toString('base64') }) : res(404, {});
   if (failNext) { failNext--; return res(500, {}); }
+  if (beforePut) { const f = beforePut; beforePut = null; f(key); }   // another writer gets in between our read and our write
   const b = JSON.parse(opt.body);
   if (store.has(key) && !b.sha) return res(422, { message: 'sha was not supplied' });
   if (store.has(key) && b.sha !== 'sha' + (vers.get(key) || 0)) return res(409, { message: 'stale sha' });
@@ -372,9 +373,30 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   // the earlier save arriving after the withdrawal never brings the reminder back
   const late = await (await post(Object.assign({}, base, { ref: 'OCQ-261217-WDR1', seq: 1, wantsCopy: true, copyEmail: 'r@example.com', reminder: true, reminderEmail: 'r@example.com', email: 'r@example.com' }))).json();
   ok('an older save arriving late is ignored', late.ok === true && late.stale === true && filed('OCQ-261217-WDR1').reminder === false, [late, filed('OCQ-261217-WDR1')]);
-  // nothing filed before: a withdrawal stores nothing
-  const none = await (await post({ kind: 'partial', ref: 'OCQ-261217-WDR2', seq: 3, wantsCopy: false, reminder: false, elapsedMs: 9000 })).json();
-  ok('a withdrawal with nothing filed stores nothing', none.stored === false && ![...store.keys()].some(k => k.includes('OCQ-261217-WDR2')), none);
+  // the cancellations arrive before the save they cancel (retest #2): the newest sequence is kept, never an address
+  const w3 = await (await post({ kind: 'partial', ref: 'OCQ-261217-WDR2', seq: 3, wantsCopy: false, reminder: false, elapsedMs: 250 })).json();
+  const w2 = await (await post({ kind: 'partial', ref: 'OCQ-261217-WDR2', seq: 2, wantsCopy: false, reminder: false, elapsedMs: 250 })).json();
+  const o1 = await (await post(Object.assign({}, base, { ref: 'OCQ-261217-WDR2', seq: 1, wantsCopy: true, copyEmail: 'r2@example.com', reminder: true, reminderEmail: 'r2@example.com', email: 'r2@example.com' }))).json();
+  const m2 = filed('OCQ-261217-WDR2');
+  ok('a withdrawal arriving first is kept (sequence only, no address)', w3.withdrawn === true && m2.withdrawn === true && m2.seq === 3 && !m2.email && !m2.reminderEmail && !m2.copyEmail, [w3, m2]);
+  ok('the older opt-in arriving last never turns the reminder back on', w2.stale === true && o1.stale === true && m2.reminder === false && m2.wantsCopy === false, [w2, o1, m2]);
+  // an older page without sequence numbers, or a made-up reference: nothing kept
+  const none = await (await post({ kind: 'partial', ref: 'OCQ-261217-WDR3', wantsCopy: false, reminder: false, elapsedMs: 9000 })).json();
+  const bogus = await (await post({ kind: 'partial', ref: 'not-a-ref', seq: 4, wantsCopy: false, reminder: false, elapsedMs: 9000 })).json();
+  ok('withdrawal without a sequence or a real reference stores nothing', none.stored === false && bogus.stored === false && ![...store.keys()].some(k => k.includes('OCQ-261217-WDR3')), [none, bogus]);
+  // reload, untick and leave within four seconds (retest #1): the withdrawal is not "too fast"; a new save still is
+  await post(Object.assign({}, base, { ref: 'OCQ-261218-FST1', seq: 1, wantsCopy: true, copyEmail: 'f@example.com', reminder: true, reminderEmail: 'f@example.com', email: 'f@example.com' }));
+  const fw = await post({ kind: 'partial', ref: 'OCQ-261218-FST1', seq: 2, wantsCopy: false, reminder: false, elapsedMs: 1600 });
+  const fs = await post(Object.assign({}, base, { ref: 'OCQ-261218-FST2', seq: 1, wantsCopy: true, copyEmail: 'f@example.com', email: 'f@example.com', elapsedMs: 1600 }));
+  ok('a quick withdrawal is accepted; a quick new save is still refused', fw.status === 200 && filed('OCQ-261218-FST1').reminder === false && fs.status === 429, [fw.status, fs.status]);
+  // someone else writes between our read and our write: read again and compare again
+  await post(Object.assign({}, base, { ref: 'OCQ-261218-RACE', seq: 1, wantsCopy: true, copyEmail: 'q@example.com', reminder: true, reminderEmail: 'q@example.com', email: 'q@example.com' }));
+  beforePut = key => { store.set(key, { kind: 'partial', ref: 'OCQ-261218-RACE', seq: 5, withdrawn: true, wantsCopy: false, reminder: false }); vers.set(key, (vers.get(key) || 0) + 1); };
+  const race = await (await post(Object.assign({}, base, { ref: 'OCQ-261218-RACE', seq: 4, wantsCopy: true, copyEmail: 'q@example.com', reminder: true, reminderEmail: 'q@example.com', email: 'q@example.com' }))).json();
+  ok('a write that loses a race re-reads and never overwrites the newer choice', race.stale === true && filed('OCQ-261218-RACE').seq === 5 && filed('OCQ-261218-RACE').reminder === false, [race, filed('OCQ-261218-RACE')]);
+  beforePut = key => { vers.set(key, (vers.get(key) || 0) + 1); };   // a version bump with an older choice: our newer write goes through on the second try
+  const race2 = await (await post({ kind: 'partial', ref: 'OCQ-261218-RACE', seq: 6, wantsCopy: false, reminder: false, elapsedMs: 9000 })).json();
+  ok('after a version clash the newer withdrawal is written', race2.withdrawn === true && filed('OCQ-261218-RACE').seq === 6, [race2, filed('OCQ-261218-RACE')]);
   // copy to the first address, reminder to the corrected one; withdrawing the reminder keeps the copy
   await post(Object.assign({}, base, { ref: 'OCQ-261217-TWO1', seq: 1, wantsCopy: true, copyEmail: 'first@example.com', reminder: false, email: 'first@example.com' }));
   await post(Object.assign({}, base, { ref: 'OCQ-261217-TWO1', seq: 2, wantsCopy: true, copyEmail: 'first@example.com', reminder: true, reminderEmail: 'second@example.com', email: 'first@example.com' }));

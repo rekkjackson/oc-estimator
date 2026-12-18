@@ -26,14 +26,14 @@ const STAGE_SHORT = { need: 'Services', where: 'Location', details: 'Details', p
 
 let P = null, E = null;
 const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
-const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, remindTo: '', saved: null, pseq: 0, filed: false, f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
+const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, remindTo: '', saved: null, pseq: 0, filed: false, sentChoice: '', started: Date.now(), f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
   ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1';
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
 // its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
 try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
-function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, pseq: S.pseq, filed: S.filed, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, pseq: S.pseq, filed: S.filed, sentChoice: S.sentChoice, started: S.started, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit skips that step
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function selOf(x, tierPick) {
@@ -49,6 +49,7 @@ function restore() {
     // a reminder belongs to the address it was asked for; an older save without one is not a reminder
     S.remindTo = typeof d.remindTo === 'string' && EM_RE.test(d.remindTo) ? d.remindTo.slice(0, 160) : ''; S.remind = d.remind === true && !!S.remindTo;
     S.saved = typeof d.saved === 'string' && EM_RE.test(d.saved) ? d.saved.slice(0, 160) : null; S.pseq = Number.isInteger(d.pseq) && d.pseq > 0 ? d.pseq : 0; S.filed = d.filed === true;
+    S.sentChoice = typeof d.sentChoice === 'string' ? d.sentChoice.slice(0, 400) : ''; if (typeof d.started === 'number' && d.started <= Date.now() && Date.now() - d.started < 12 * 3600e3) S.started = d.started;
     Object.keys(S.f).forEach(k => { if (d.f && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], d.f[k])) S.f[k] = d.f[k]; });
     if (d.ans && typeof d.ans === 'object') S.ans = cleanAns(d.ans);
     if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'hr', 'nt', 'bud', 'pst'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
@@ -831,8 +832,9 @@ function screenContact(h, L, T) {
     <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="reachh">
     <p class="help" id="reachh">Enter a phone number or email so we can reach you. Both is best.</p>
     <label class="chk"><input type="checkbox" id="rm2" ${S.remind && S.remindTo === contactEm() ? 'checked' : ''}> <span id="rm2t">${rm2Text(contactEm())}</span></label>
+    <div class="err small" id="rmerr2" role="alert"></div>
     <label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required>
-    ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We text to confirm the arrival time. <button type="button" class="lnk sm inl" data-gobook="1">Change</button></p>` : ''}
+    ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We’ll confirm the arrival time by phone or email. <button type="button" class="lnk sm inl" data-gobook="1">Change</button></p>` : ''}
     <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1">Change</button></p>
     <label class="l" for="nt">Anything we should know? <span class="muted small">(optional: access, dogs, questions; please don't send gate codes)</span></label><textarea class="f" id="nt" maxlength="1500"></textarea>
     <label class="l" for="hr">How did you hear about us? <span class="muted small">(optional)</span></label>
@@ -913,17 +915,20 @@ const headline = T => T.once.total ? money0(T.once.total) + (T.visit.total ? ' +
 // the box when it was ticked. Unticking is sent too, so the filed choice is always the latest: seq orders this browser's
 // saves and the server keeps the newest. Typing an email and leaving saves nothing.
 const remindAddr = () => S.remind && EM_RE.test(S.remindTo || '') ? S.remindTo : '';
-// Resolves true only when the server says it stored the choice: "Email it" shows its ✓ on that alone.
+// Resolves true when the server stored the choice, false when the save failed, null when there was nothing to send.
+// "Email it" shows its ✓ on true alone. The 3-save limit is for routine updates (prices, size, leaving the page): a changed
+// choice (copy, reminder, offers) is always sent, so what is filed matches the boxes on screen.
 function savePartial(opt) {
   opt = opt || {};
-  const copyTo = opt.copyTo || S.saved || '', remindTo = remindAddr(), consent = !!(copyTo || remindTo);
-  if (!API || S.sent || (consent ? !S.sel.length : !S.filed)) return Promise.resolve(false);
+  const copyTo = opt.copyTo || S.saved || '', remindTo = remindAddr(), consent = !!(copyTo || remindTo), choice = [copyTo, remindTo, S.mk].join('|');
+  if (!API || S.sent || (consent ? !S.sel.length : !S.filed)) return Promise.resolve(null);
   const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null;
   const key = [copyTo, remindTo, pc, S.mk, L.map(l => l.id + l.tier + l.q + (l.s.unsure ? 'u' : '') + l.s.times).join()].join('|');
-  if (key === S.partialKey && !opt.force) return Promise.resolve(false);
-  if (consent && S.partials >= 3 && !opt.force) return Promise.resolve(false);   // a withdrawal always goes
+  if (key === S.partialKey && !opt.force) return Promise.resolve(null);
+  if (consent && S.partials >= 3 && !opt.force && choice === S.sentChoice) return Promise.resolve(null);
   S.partialKey = key; if (consent) { S.partials++; S.filed = true; } S.pseq = (S.pseq || 0) + 1; keep();
-  const base = { kind: 'partial', ref: S.ref, seq: S.pseq, done: !!opt.done, elapsedMs: Date.now() - T0, botcheck: ($('#hp') || {}).value || '' };
+  // time since this estimate was started (kept across reloads), not since this page load
+  const base = { kind: 'partial', ref: S.ref, seq: S.pseq, done: !!opt.done, elapsedMs: Date.now() - (S.started || T0), botcheck: ($('#hp') || {}).value || '' };
   const body = !consent ? Object.assign(base, { wantsCopy: false, reminder: false })
     : Object.assign(base, { wantsCopy: true, copyEmail: copyTo || remindTo, reminder: !!remindTo, reminderEmail: remindTo, email: copyTo || remindTo, postal: pc, area: ar ? ar.name : '', marketing: S.mk,
       total: headline(T), local: mode() === 'local', lines: sysLines(L), f: S.f, text: chosen(L).join('\n'), track, page: location.pathname + location.search, priceList: P.built });
@@ -931,18 +936,30 @@ function savePartial(opt) {
   try {
     const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = ac && setTimeout(() => ac.abort(), 15000);
     return fetch(API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac ? ac.signal : undefined })
-      .then(r => r.ok ? r.json() : null).then(j => !!(j && j.ok === true && j.stored !== false) || fail(), fail)
+      .then(r => r.ok ? r.json() : null).then(j => { if (j && j.ok === true && j.stored !== false) { S.sentChoice = choice; keep(); return true; } return fail(); }, fail)
       .finally(() => clearTimeout(tm));
   } catch (x) { return Promise.resolve(fail()); }
+}
+// a choice the visitor just made (reminder on or off, offers): saved now; a failed save is shown and tried again
+let choiceTry = 0, choiceTimer = null;
+function saveChoice() {
+  clearTimeout(choiceTimer);
+  return savePartial().then(r => {
+    const msg = r === false ? 'That change hasn’t saved yet. We’re trying again; please check your connection.' : '';
+    ['emerr', 'rmerr2'].forEach(id => { const e = $('#' + id); if (e && (msg || e.dataset.save)) { e.textContent = msg; e.dataset.save = msg ? '1' : ''; } });
+    if (r === false && choiceTry < 3) { choiceTry++; choiceTimer = setTimeout(saveChoice, 4000); }
+    if (r !== false) choiceTry = 0;
+    return r;
+  });
 }
 // the reminder box: asked for one address, the one shown beside it; a different address there later clears the choice
 function setRemind(on, addr) {
   if (on && !EM_RE.test(addr || '')) return false;
-  S.remind = !!on; S.remindTo = on ? addr : ''; keep(); savePartial(); return true;
+  S.remind = !!on; S.remindTo = on ? addr : ''; keep(); saveChoice(); return true;
 }
 function addrChanged(v) {
   if (!S.remind || v === S.remindTo) return;
-  S.remind = false; S.remindTo = ''; savePartial();
+  S.remind = false; S.remindTo = ''; saveChoice();
   ['rm', 'rm2'].forEach(id => { const b = $('#' + id); if (b) b.checked = false; });
 }
 const contactEm = () => (S.c.em != null ? S.c.em : S.em || '').trim();
@@ -1178,8 +1195,8 @@ function bind() {
   const wh = $('#wh'); if (wh) { if (!S.c.wh) S.c.wh = wh.value; wh.onchange = () => { S.c.wh = wh.value; keep(); }; }
   ['bud', 'pst'].forEach(k => { const el = $('#' + k); if (el) el.onchange = () => { S.c[k] = el.value; keep(); }; });
   const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); addrChanged(S.em); };
-  const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; keep(); if (S.filed) savePartial(); };
-  const mk2 = $('#mk2'); if (mk2) mk2.onchange = () => { S.mk = mk2.checked; keep(); };
+  const mk = $('#mk'); if (mk) mk.onchange = () => { S.mk = mk.checked; keep(); if (S.filed) saveChoice(); };
+  const mk2 = $('#mk2'); if (mk2) mk2.onchange = () => { S.mk = mk2.checked; keep(); if (S.filed) saveChoice(); };
   const rm = $('#rm'); if (rm) rm.onchange = () => { const ok = setRemind(rm.checked, (($('#em0') || {}).value || '').trim()); if (!ok) { rm.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
   const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { const ok = setRemind(rm2.checked, contactEm()); if (!ok) { rm2.checked = false; const e = $('#em'); if (e) { e.setAttribute('aria-invalid', 'true'); e.focus(); } } };
   const sv = document.querySelector('[data-save]');

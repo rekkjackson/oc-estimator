@@ -385,3 +385,23 @@ Set in the estimating master, so the field estimator and the website charge the 
   the phone as required; one line under the two fields says "Enter a phone number or email so we can reach you."
 - **Strata retries** ask for a fresh verification token (same reference), as Homes does; the widget resets after every
   token. A retry after a storage failure files one record and sends at most one text (filer test).
+
+## Launch retest fixes (Dec 18, 2026)
+- **Quick opt-out.** A withdrawal (neither a copy nor a reminder left) skips the 4-second "too fast" check and has its
+  own allowance (`withdraw`, 12 per 10 minutes per visitor; other unfinished-quote saves 10). It can only clear what is
+  filed. The page also times saves from the start of the estimate (kept across reloads), not from the page load.
+- **Order-proof.** A withdrawal from a current page (it carries `seq`) is filed even if it arrives before the save it
+  cancels: a marker with the sequence and no address. Every write compares against the version it read (GitHub sha);
+  if another write got in between, it reads again and compares again (up to 4 tries). An older save never brings a
+  reminder back.
+- **Choices are never capped.** The 3-save limit applies only to routine updates. A changed choice (copy, reminder,
+  offers) is always sent. If it fails, the page says "That change hasn't saved yet…", tries again (3 times, 4 s apart)
+  and again when the visitor leaves.
+- Site visit on the contact page: "We'll confirm the arrival time by phone or email."
+- **Hourly intake rules** (proposed by the retest; the intake prompt lives outside this repo):
+  1. Send a quote copy only when `wantsCopy === true`, and only to a valid `copyEmail`. Never use `email` as a substitute.
+  2. Send one reminder only when `reminder === true`, and only to a valid `reminderEmail`. Never use the copy address.
+  3. Skip unfinished-quote emails for `withdrawn` or `completed` records, or when a submitted quote exists for that
+     reference (keep processing the submitted request). Never send the same message type twice for one reference.
+  4. Immediately before each send, re-read the record and check again for a submitted quote. If a read fails or the
+     permission or address is unclear, hold the email for review.

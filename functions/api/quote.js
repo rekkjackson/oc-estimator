@@ -114,11 +114,14 @@ export async function onRequestPost({ request, env }) {
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
   const partial = q.kind === 'partial', visit = q.kind === 'visit';
-  if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : partial ? 'partial' : q.kind === 'commercial' ? 'commercial' : 'quote', visit ? 10 : partial ? 6 : q.kind === 'commercial' ? 5 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
+  // a withdrawal (an unfinished quote with neither a copy nor a reminder left) can only clear what is filed: it skips the
+  // timing check below and has its own allowance, so a customer can always opt out, even right after a reload
+  const withdrawal = partial && q.wantsCopy !== true && q.reminder !== true;
+  if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : withdrawal ? 'withdraw' : partial ? 'partial' : q.kind === 'commercial' ? 'commercial' : 'quote', visit ? 10 : withdrawal ? 12 : partial ? 10 : q.kind === 'commercial' ? 5 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
   const hp = !!q.botcheck;
-  if (typeof q.elapsedMs === 'number' && q.elapsedMs < 4000) return json({ ok: false, error: 'too fast' }, 429);
+  if (!withdrawal && typeof q.elapsedMs === 'number' && q.elapsedMs < 4000) return json({ ok: false, error: 'too fast' }, 429);
   const ref = /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
   const postal = v => { const m = clean(v, 10).toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m ? m[1] + ' ' + m[2] : ''; };
   const track = Object.fromEntries(Object.entries(q.track || {}).slice(0, 8).map(([k, v]) => [clean(k, 30), clean(v, 80)]));
@@ -147,31 +150,38 @@ export async function onRequestPost({ request, env }) {
     if ((q.wantsCopy === true && !copyEmail) || (q.reminder === true && !reminderEmail)) return json({ ok: false, error: 'missing email' }, 400);
     const seq = Number.isInteger(q.seq) && q.seq > 0 ? Math.min(q.seq, 1e6) : 0;
     const m = ref.match(/^OCQ-(\d\d)(\d\d)/), file = `leads/partial/${m ? '20' + m[1] + '-' + m[2] : new Date().toISOString().slice(0, 7)}/${ref}.json`;
-    const prev = await readRecord(env, repo, file);
-    if (prev === 'error') return json({ ok: false, error: 'store failed read' }, 502);
-    if (prev && +prev.rec.seq > seq) return json({ ok: true, ref, stale: true });
+    if (withdrawal && ref !== q.ref) return json({ ok: true, ref, stored: false });   // nothing of ours to withdraw
     const now = new Date().toISOString();
-    if (!copyEmail && !reminderEmail) {
-      if (!prev) return json({ ok: true, ref, stored: false });
-      // withdrawn: nothing left to send, and the addresses are not kept
-      const rec = { kind: 'partial', ref, wantsCopy: false, reminder: false, withdrawn: true, completed: q.done === true, withdrawnAt: now, savedAt: prev.rec.savedAt || now, seq, email: '', copyEmail: '', reminderEmail: '' };
-      const ok = await put(env, repo, file, `Unfinished quote ${ref}: choices withdrawn`, rec, true);
-      return ok === true ? json({ ok: true, ref, withdrawn: true }) : json({ ok: false, error: 'store failed ' + ok }, 502);
+    // built once; the fields that depend on what is filed are added per attempt
+    let base = null;
+    if (!withdrawal) {
+      // email is the address for the copy (or the reminder if no copy was asked for); the reminder only ever goes to reminderEmail
+      base = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: !!copyEmail, reminder: !!reminderEmail, seq, savedAt: now, email: copyEmail || reminderEmail, copyEmail, reminderEmail,
+        postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
+        total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
+      if (q.done === true) base.completed = true;   // the full request was sent: never a reminder
+      // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
+      if (Array.isArray(q.lines)) {
+        base.local = q.local === true; base.lines = normalizeLines(q.lines.slice(0, 30).map(cleanLine));
+        try { verifyPrices(q, base); } catch (x) { base.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+        base.resume = resumeLink(q, base);
+      }
     }
-    // email is the address for the copy (or the reminder if no copy was asked for); the reminder only ever goes to reminderEmail
-    const rec = { kind: 'partial', ref, hiddenFieldFilled: hp, wantsCopy: !!copyEmail, reminder: !!reminderEmail, seq, savedAt: now, email: copyEmail || reminderEmail, copyEmail, reminderEmail,
-      postal: postal(q.postal), area: clean(q.area, 80), marketing: q.marketing === true,
-      total: clean(q.total, 60), text: clean(q.text, 3000), track, page: clean(q.page, 200), priceList: clean(q.priceList, 20), country: (request.cf && request.cf.country) || '' };
-    if (prev && prev.rec.reminder === true && !rec.reminder) rec.reminderWithdrawnAt = now;
-    if (q.done === true) rec.completed = true;   // the full request was sent: never a reminder
-    // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
-    if (Array.isArray(q.lines)) {
-      rec.local = q.local === true; rec.lines = normalizeLines(q.lines.slice(0, 30).map(cleanLine));
-      try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
-      rec.resume = resumeLink(q, rec);
+    // compare and write against the same version of the record; if someone else wrote in between, read again and compare again
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const prev = await readRecord(env, repo, file);
+      if (prev === 'error') return json({ ok: false, error: 'store failed read' }, 502);
+      if (prev && +prev.rec.seq > seq) return json({ ok: true, ref, stale: true });   // a newer choice is already filed
+      if (withdrawal && !prev && !seq) return json({ ok: true, ref, stored: false });   // an older page without sequence numbers: nothing to keep
+      // a withdrawal is filed even when it arrives before the save it cancels: it keeps the sequence, never an address
+      const rec = withdrawal
+        ? { kind: 'partial', ref, wantsCopy: false, reminder: false, withdrawn: true, completed: q.done === true, withdrawnAt: now, savedAt: (prev && prev.rec.savedAt) || now, seq, email: '', copyEmail: '', reminderEmail: '' }
+        : Object.assign({}, base, prev && prev.rec.reminder === true && !base.reminder ? { reminderWithdrawnAt: now } : {});
+      const w = await putVersion(env, repo, file, withdrawal ? `Unfinished quote ${ref}: choices withdrawn` : `Unfinished quote ${ref}`, rec, prev ? prev.sha : null);
+      if (w === true) return json(withdrawal ? { ok: true, ref, withdrawn: true } : { ok: true, ref });
+      if (w !== 409 && w !== 422) return json({ ok: false, error: 'store failed ' + w }, 502);
     }
-    const ok = await put(env, repo, file, `Unfinished quote ${ref}`, rec, true);
-    return ok === true ? json({ ok: true, ref }) : json({ ok: false, error: 'store failed ' + ok }, 502);
+    return json({ ok: false, error: 'store failed conflict' }, 502);
   }
   // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
   const botCheck = await verifyBot(env, request, q, page.hostname, q.kind === 'commercial' ? 'commercial' : 'quote');
@@ -413,6 +423,14 @@ function readJsonFile(content) {
   const buffer = Uint8Array.from(atob(content), c => c.charCodeAt(0));
   return JSON.parse(new TextDecoder().decode(buffer));
 }
+// write one record only if it is still the version read (sha), or new (no sha): true, or the HTTP status (409/422 = changed)
+async function putVersion(env, repo, file, message, rec, sha) {
+  const body = { message, content: b64(JSON.stringify(rec, null, 1)) }; if (sha) body.sha = sha;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/contents/${file}`, { method: 'PUT', headers: GH(env), body: JSON.stringify(body) });
+    return r.ok ? true : r.status;
+  } catch (x) { return 'network'; }
+}
 // a filed record: null when there is none, 'error' when GitHub could not be read (never treated as "none")
 async function readRecord(env, repo, file) {
   try {
@@ -420,7 +438,7 @@ async function readRecord(env, repo, file) {
     if (r.status === 404) return null;
     if (!r.ok) return 'error';
     const j = await r.json(); const rec = readJsonFile(String(j.content || '').replace(/\s/g, ''));
-    return rec && typeof rec === 'object' ? { rec } : 'error';
+    return rec && typeof rec === 'object' && !Array.isArray(rec) ? { rec, sha: j.sha } : 'error';
   } catch (x) { return 'error'; }
 }
 // null for a new reference, otherwise only return whether this customer's
@@ -489,7 +507,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-17e', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-18a', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
