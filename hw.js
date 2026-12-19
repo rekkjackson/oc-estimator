@@ -121,9 +121,14 @@
     if (name) OR.push({ fullName: { contains: name } });
     if (q == null && c.email) OR.push({ email: { equals: c.email } });
     if (q == null && c.homeworksId) OR.push({ id: { equals: c.homeworksId } });
+    // the phone number too (retest 120, item 3): Homeworks stores it formatted, so the last four digits find the candidates
+    // and score() compares all ten. A name typed differently no longer hides an existing customer.
+    const ph = q == null ? String(c.phone || c.cell || '').replace(/\D/g, '') : '';
+    if (ph.length >= 10) { const l4 = ph.slice(-4); OR.push({ phone: { contains: l4 } }, { cell: { contains: l4 } }); }
     const withAddr = OR.slice(); if (q == null && c.address && c.address.street1) { const n = c.address.street1.match(/^\s*(\d+)\s+(\S+)/); if (n) withAddr.push({ address: { street1: { contains: n[1] + ' ' + n[2] } } }); }
     if (!withAddr.length) return [];
-    try { return (await gql(`query Find($w: CustomerFilter) { customers(take: 12, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR: withAddr } })).customers || []; }
+    const keep = list => list.filter(m => !ph || ph.length < 10 || score(c, m) > 0 || (name && String(m.fullName || '').toLowerCase().includes(name.toLowerCase())));
+    try { return keep((await gql(`query Find($w: CustomerFilter) { customers(take: 40, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR: withAddr } })).customers || []); }
     catch (e) { if (e.code === 'graphql' && /address/.test(e.message) && OR.length) return (await gql(`query Find($w: CustomerFilter) { customers(take: 12, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR } })).customers || []; throw e; }
   }
   // a street address with its unit, in one comparable form: "100 Sample Rd., Unit B" = "100 sample rd b". A town written
@@ -152,7 +157,8 @@
   function autoPick(c, matches) {
     const sc = (matches || []).map(m => ({ m, s: score(c, m) })).sort((a, b) => b.s - a.s);
     const top = sc[0];
-    if (top && active(top.m) && top.s >= 3 && !(sc[1] && sc[1].s >= top.s - 1) && (c.homeworksId === top.m.id || !c.address || sameTown(c.address, top.m.address) || (top.m.properties || []).some(p => sameTown(c.address, p.address)))) return top.m.id;
+    const lower = x => String(x || '').trim().toLowerCase(), alsoNamed = m => (c.homeworksId && m.id === c.homeworksId) || (c.email && lower(m.email) === lower(c.email)) || (c.fullName && lower(m.fullName) === lower(c.fullName));
+    if (top && active(top.m) && top.s >= 3 && alsoNamed(top.m) && !(sc[1] && sc[1].s >= top.s - 1) && (c.homeworksId === top.m.id || !c.address || sameTown(c.address, top.m.address) || (top.m.properties || []).some(p => sameTown(c.address, p.address)))) return top.m.id;
     return sc.some(x => x.s >= 2) ? null : 'new';
   }
   // Homeworks marks a property's state in deletedStatus (Property has no status field)
@@ -175,39 +181,45 @@
   // onProgress(progress) is awaited after each step so the app keeps it on the tablet.
   async function upload(jf, customerId, propertyChoice, log, onProgress) {
     const e = jf.estimate, c = jf.customer, P = jf.progress = jf.progress || {}; let est = null, propertyId = typeof propertyChoice === 'number' ? propertyChoice : null;
-    const note = async () => { if (onProgress) await onProgress(P); };
     const hold = (message, code, extra) => Object.assign({ ok: false, hold: true, message, code }, extra || {});
-    const recent = (x, at) => !x.createdAt || Date.parse(x.createdAt) >= (at || 0) - 15 * 60000;
     const text = h => String(h == null ? '' : h).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
     const cents = v => Math.round(+v * 100);
-    async function step(name, find, make) {
+    // a checkpoint that must reach the tablet before going on: if it cannot be saved, nothing more is created
+    const save = async () => { if (!onProgress) return; if ((await onProgress(P)) === false) throw Object.assign(new Error('The tablet could not save the send progress, so nothing more was created. Free some space or keep the app open, then try again.'), { code: 'checkpoint' }); };
+    // one create whose reply can be lost (retest 120, item 1). Before the create, its reference is saved; the record carries
+    // that reference in Homeworks. Afterwards the new id and the cleared marker are saved in ONE write. A retry with an
+    // unknown outcome looks for the reference: one match is adopted; none or several hold the send until resolved (the
+    // estimator checks Homeworks and confirms it is not there, which sets absentOk). Nothing is ever created on a guess.
+    async function step(name, field, find, make) {
       if (P.pending && P.pending.step === name) {
-        const hits = await find(P.pending.at);
-        if (hits.length === 1) { log(`Found the ${name} the earlier try made`); P.pending = null; await note(); return hits[0]; }
-        if (hits.length > 1) throw Object.assign(new Error(`Homeworks has ${hits.length} possible ${name}s from the earlier try. Check them in Homeworks, delete the extra, then send again.`), { code: 'ambiguous' });
+        const hits = await find(P.pending.op);
+        if (hits.length === 1) { P[field] = hits[0]; P.pending = null; await save(); log(`Found the ${name} the earlier try made`); return hits[0]; }
+        if (hits.length > 1) throw Object.assign(new Error(`Homeworks has ${hits.length} ${name}s from the earlier try. Delete the extra one in Homeworks, then try again.`), { code: 'ambiguous', step: name });
+        if (!P.pending.absentOk) throw Object.assign(new Error(`The earlier try may have created the ${name}, but Homeworks does not show it yet. Wait a minute and tap Check again. If you have checked Homeworks and it is not there, tap "Not in Homeworks: create it".`), { code: 'unresolved', step: name });
       }
-      P.pending = { step: name, at: Date.now() }; await note();
-      const out = await make();
-      P.pending = null; await note();
+      const op = 'atl-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      P.pending = { step: name, op, at: Date.now() }; await save();
+      const out = await make('ATLAS ref ' + op);
+      P[field] = out; P.pending = null; await save();
       return out;
     }
     try {
       if (customerId === 'new') {
         if (P.customerId) { customerId = P.customerId; log('Using the customer made on the earlier try'); }
         else {
-          customerId = await step('customer',
-            async at => ((await gql('query RC($n: String!) { customers(take: 20, where: { isDeleted: false, fullName: { equals: $n } }) { id createdAt email } }', { n: c.fullName })).customers || []).filter(x => recent(x, at) && (!c.email || String(x.email || '').toLowerCase() === c.email.toLowerCase())).map(x => x.id),
-            async () => { log('Creating customer…'); return (await gql('mutation C($i: CustomerInput!) { createCustomer(input: $i) { id fullName } }', { i: { fullName: c.fullName, email: c.email || undefined, phone: c.phone || undefined, address: c.address && c.address.street1 ? c.address : undefined } })).createCustomer.id; });
-          P.customerId = customerId; await note(); log('Customer ready');
+          customerId = await step('customer', 'customerId',
+            async op => ((await gql('query RC($op: String!) { customers(take: 5, where: { isDeleted: false, description: { contains: $op } }) { id } }', { op: 'ATLAS ref ' + op })).customers || []).map(x => x.id),
+            async ref => { log('Creating customer…'); return (await gql('mutation C($i: CustomerInput!) { createCustomer(input: $i) { id fullName } }', { i: { fullName: c.fullName, email: c.email || undefined, phone: c.phone || undefined, address: c.address && c.address.street1 ? c.address : undefined, description: 'Created by the ATLAS estimator (' + ref + ')' } })).createCustomer.id; });
+          log('Customer ready');
         }
       }
       if (propertyChoice === 'new') {
         if (P.propertyId) propertyId = P.propertyId;
         else {
-          propertyId = await step('property',
-            async at => ((await gql(`query RP($s: String!) { properties(take: 20, where: { customerId: { equals: ${Number(customerId)} }, address: { street1: { equals: $s } } }) { id createdAt deletedStatus } }`, { s: c.address.street1 })).properties || []).filter(x => recent(x, at) && propLive(x)).map(x => x.id),
-            async () => { log('Adding property…'); return (await gql('mutation P($i: PropertyInput!) { createProperty(input: $i) { id name } }', { i: { customerId, name: c.address.street1, address: c.address } })).createProperty.id; });
-          P.propertyId = propertyId; await note(); log('Property ready');
+          propertyId = await step('property', 'propertyId',
+            async op => ((await gql(`query RP { properties(take: 200, where: { customerId: { equals: ${Number(customerId)} } }) { id notes deletedStatus } }`)).properties || []).filter(x => propLive(x) && String(x.notes || '').includes('ATLAS ref ' + op)).map(x => x.id),
+            async ref => { log('Adding property…'); return (await gql('mutation P($i: PropertyInput!) { createProperty(input: $i) { id name } }', { i: { customerId, name: [c.address.street1, c.address.street2].filter(Boolean).join(' '), address: c.address, notes: ref } })).createProperty.id; });
+          log('Property ready');
         }
       }
       if (P.draft) {
@@ -216,10 +228,10 @@
         if (state) return hold(`Draft #${P.draft.number} from the earlier try is ${state}. Start a new revision to send this estimate again.`, 'closed', { draft: P.draft });
         est = { id: P.draft.id, number: ex.number != null ? ex.number : P.draft.number }; log(`Continuing draft #${est.number} from the earlier try`);
       } else {
-        est = await step('draft',
-          async at => ((await gql(`query RE { estimates(take: 20, where: { customerId: { equals: ${Number(customerId)} }, createdAt: { gte: ${JSON.stringify(new Date((at || Date.now()) - 15 * 60000).toISOString())} }, isDeleted: false }) { id number title tags status isSent createdAt } }`)).estimates || []).filter(x => x.title === e.title && /Estimator app/.test(x.tags || '') && x.status === 'DRAFT' && !x.isSent).map(x => ({ id: x.id, number: x.number })),
-          async () => { log('Creating estimate…'); const r = (await gql('mutation E($i: CreateEstimateInput) { createEstimate(input: $i) { id number } }', { i: { customerId, title: e.title, notes: e.notes, terms: e.terms, internalNotes: e.internalNotes, tags: 'Estimator app' } })).createEstimate; return { id: r.id, number: r.number }; });
-        P.draft = { id: est.id, number: est.number }; await note(); log('Draft estimate #' + est.number + ' ready');
+        est = await step('draft', 'draft',
+          async op => ((await gql(`query RE($op: String!) { estimates(take: 5, where: { customerId: { equals: ${Number(customerId)} }, internalNotes: { contains: $op }, isDeleted: false }) { id number status isSent } }`, { op: 'ATLAS ref ' + op })).estimates || []).map(x => ({ id: x.id, number: x.number })),
+          async ref => { log('Creating estimate…'); const r = (await gql('mutation E($i: CreateEstimateInput) { createEstimate(input: $i) { id number } }', { i: { customerId, title: e.title, notes: e.notes, terms: e.terms, internalNotes: [e.internalNotes, ref].filter(Boolean).join('\n\n'), tags: 'Estimator app' } })).createEstimate; return { id: r.id, number: r.number }; });
+        log('Draft estimate #' + est.number + ' ready');
       }
       // the words for each line: the service card as it is in Homeworks now (current banner) with this job's "Your estimate",
       // unless the card's wording changed since the estimate was priced: then the estimate keeps the wording the client saw
@@ -294,7 +306,7 @@
       problems.forEach(x => log(x, true));
       const number = fin.number != null ? fin.number : est.number;
       return { ok: true, created: true, verified: !problems.length, match: !problems.length, problems, id: est.id, number, subtotal: fin.subtotal == null ? null : +fin.subtotal, tax: fin.tax == null ? null : +fin.tax, total: fin.total == null ? null : +fin.total, want: wantC / 100, wantTax: taxC / 100, customerId, propertyId };
-    } catch (err) { return err.code === 'ambiguous' ? hold(err.message, 'ambiguous', { partial: est }) : { ok: false, partial: est, message: err.message, code: err.code }; }
+    } catch (err) { return ['ambiguous', 'unresolved', 'checkpoint'].includes(err.code) ? hold(err.message, err.code, { partial: est, step: err.step }) : { ok: false, partial: est, message: err.message, code: err.code }; }
   }
 
   // ---------- draft cleanup ----------

@@ -29,19 +29,21 @@ const fileOf = (count = 5) => {
 const CATALOG = [{ id: 100, name: 'Generic clearing', description: '<p>All brush hauled away</p>' }];
 
 // fault: a way the stand-in misbehaves. lose: operations whose work is done but whose reply is lost (once each).
-function server(fault, lose) {
-  const S = { customers: [], properties: [], drafts: {}, next: 1, created: { customer: 0, property: 0, draft: 0, line: 0 }, lose: new Set(lose || []) };
+function server(fault, lose, blind) {
+  // blind: lookups (RC, RP, RE) that answer an empty list once, as Homeworks may right after a write
+  const S = { customers: [], properties: [], drafts: {}, next: 1, created: { customer: 0, property: 0, draft: 0, line: 0 }, lose: new Set(lose || []), blind: new Set(blind || []) };
+  const blindOnce = q => { if (S.blind.has(q)) { S.blind.delete(q); return true; } return false; };
   const lost = op => { if (S.lose.has(op)) { S.lose.delete(op); throw Object.assign(new Error('Network dropped'), { code: 'offline' }); } };
   const now = () => new Date().toISOString();
   const est = id => S.drafts[id];
   S.gql = async (doc, v) => {
     const num = re => +((doc.match(re) || [])[1] || 0);
-    if (doc.startsWith('query RC')) return { customers: S.customers.filter(c => c.fullName === v.n) };
-    if (doc.startsWith('mutation C(')) { const c = { id: 5000 + S.next++, fullName: v.i.fullName, email: v.i.email, createdAt: now() }; S.customers.push(c); S.created.customer++; lost('customer'); return { createCustomer: c }; }
-    if (doc.startsWith('query RP')) { const cid = num(/customerId: \{ equals: (\d+)/); return { properties: S.properties.filter(p => p.customerId === cid && p.street1 === v.s) }; }
-    if (doc.startsWith('mutation P(')) { const p = { id: 7000 + S.next++, customerId: v.i.customerId, street1: v.i.address.street1, createdAt: now(), deletedStatus: 'ACTIVE' }; S.properties.push(p); S.created.property++; lost('property'); return { createProperty: { id: p.id, name: p.street1 } }; }
-    if (doc.startsWith('query RE')) { const cid = num(/customerId: \{ equals: (\d+)/); return { estimates: Object.values(S.drafts).filter(d => d.customerId === cid && !d.isDeleted).map(d => ({ id: d.id, number: d.number, title: d.title, tags: d.tags, status: d.status, isSent: d.isSent, createdAt: d.createdAt })) }; }
-    if (doc.startsWith('mutation E(')) { const d = { id: S.next++, number: 900 + S.created.draft, customerId: v.i.customerId, title: v.i.title, terms: fault === 'terms' ? 'Changed terms' : v.i.terms, tags: v.i.tags, status: 'DRAFT', isSent: false, isDeleted: false, createdAt: now(), lines: [] }; S.created.draft++; S.drafts[d.id] = d; lost('draft'); return { createEstimate: { id: d.id, number: d.number } }; }
+    if (doc.startsWith('query RC')) return { customers: blindOnce('RC') ? [] : S.customers.filter(c => String(c.description || '').includes(v.op)) };
+    if (doc.startsWith('mutation C(')) { const c = { id: 5000 + S.next++, fullName: v.i.fullName, email: v.i.email, description: v.i.description, createdAt: now() }; S.customers.push(c); S.created.customer++; lost('customer'); return { createCustomer: c }; }
+    if (doc.startsWith('query RP')) { const cid = num(/customerId: \{ equals: (\d+)/); return { properties: blindOnce('RP') ? [] : S.properties.filter(p => p.customerId === cid) }; }
+    if (doc.startsWith('mutation P(')) { const p = { id: 7000 + S.next++, customerId: v.i.customerId, street1: v.i.address.street1, street2: v.i.address.street2, notes: v.i.notes, createdAt: now(), deletedStatus: 'ACTIVE' }; S.properties.push(p); S.created.property++; lost('property'); return { createProperty: { id: p.id, name: p.street1 } }; }
+    if (doc.startsWith('query RE')) { const cid = num(/customerId: \{ equals: (\d+)/); return { estimates: blindOnce('RE') ? [] : Object.values(S.drafts).filter(d => d.customerId === cid && !d.isDeleted && String(d.internalNotes || '').includes(v.op)).map(d => ({ id: d.id, number: d.number, status: d.status, isSent: d.isSent })) }; }
+    if (doc.startsWith('mutation E(')) { const d = { id: S.next++, number: 900 + S.created.draft, customerId: v.i.customerId, title: v.i.title, internalNotes: v.i.internalNotes, terms: fault === 'terms' ? 'Changed terms' : v.i.terms, tags: v.i.tags, status: 'DRAFT', isSent: false, isDeleted: false, createdAt: now(), lines: [] }; S.created.draft++; S.drafts[d.id] = d; lost('draft'); return { createEstimate: { id: d.id, number: d.number } }; }
     if (doc.startsWith('query I ')) return { items: CATALOG };
     if (doc.startsWith('mutation L(')) {
       const id = num(/estimateId: (\d+)/);
@@ -104,8 +106,53 @@ async function sendUntil(S, jf, tries = 4) { let r; for (let k = 0; k < tries; k
   }
   { const S = server(), jf = fileOf(); await run(S, jf); const r = await run(S, jf); check('sending twice makes one draft', S.created.draft === 1 && S.created.line === 5 && r.verified, S.created); }
   // two possible records from the earlier try: held, nothing made
-  { const S = server(null, ['customer']), jf = fileOf(); await run(S, jf); S.customers.push({ id: 1, fullName: 'Test Client', email: 't@example.ca', createdAt: new Date().toISOString() });
-    const r = await run(S, jf); check('two possible customers from the earlier try: held for review', r.hold && r.code === 'ambiguous' && S.created.customer === 1, r); }
+  { const S = server(null, ['customer']), jf = fileOf(); await run(S, jf); S.customers.push({ id: 1, fullName: 'Someone', description: S.customers[0].description, createdAt: new Date().toISOString() });
+    const r = await run(S, jf); check('two records carrying the earlier reference: held for review', r.hold && r.code === 'ambiguous' && S.created.customer === 1, r); }
+
+  // ---------- retest 120, item 1: an interrupted create never becomes two records ----------
+  // (a) the reply is lost AND the recovery lookup finds nothing once: held, nothing created; checking again adopts the one record
+  for (const [op, q, key] of [['customer', 'RC', 'customer'], ['property', 'RP', 'property'], ['draft', 'RE', 'draft']]) {
+    const S = server(null, [op], [q]), jf = fileOf();
+    const r1 = await run(S, jf); const r2 = await run(S, jf);
+    check(`${op}: lost reply, empty lookup: held as unresolved`, r2.hold && r2.code === 'unresolved', r2);
+    check(`${op}: lost reply, empty lookup: still one record`, S.created[key] === 1, S.created);
+    const r3 = await run(S, jf);
+    check(`${op}: checking again adopts the one record and finishes`, r3.ok && r3.verified && S.created.customer === 1 && S.created.property === 1 && S.created.draft === 1, [r3, S.created]);
+  }
+  // (b) the device stops after any saved checkpoint of a normal send, with Homeworks already holding what was created:
+  // restarting from every one of those saved states finishes with one customer, one property and one draft
+  { const S0 = server(), jf0 = fileOf(), snaps = [];
+    await run(S0, jf0, 'new', 'new', P => { snaps.push(JSON.parse(JSON.stringify(P))); });
+    snaps.forEach((snap, i) => {
+      check(`checkpoint ${i}: never a cleared marker without its id`, !(i > 0 && snaps[i - 1].pending && !snap.pending && !(snaps[i - 1].pending.step === 'customer' ? snap.customerId : snaps[i - 1].pending.step === 'property' ? snap.propertyId : snap.draft)), [snaps[i - 1], snap]);
+    });
+    for (let i = 0; i < snaps.length; i++) {
+      // Homeworks state at the moment of that checkpoint: replay the send up to it on a fresh server
+      // checkpoint i is saved, then the device stops before anything else happens
+      const S = server(), jf = fileOf(); let k = 0, last = {};
+      await run(S, jf, 'new', 'new', P => { last = JSON.parse(JSON.stringify(P)); if (k++ === i) throw Object.assign(new Error('device stopped'), { code: 'offline' }); });
+      const jf2 = fileOf(); jf2.progress = last;
+      let r = await sendUntil(S, jf2);
+      // a checkpoint saved just before a create that never went out: Homeworks has nothing, so the send holds; once the
+      // estimator confirms it is not in Homeworks, it is created exactly once
+      if (r.hold && r.code === 'unresolved') { const key = { customer: 'customer', property: 'property', draft: 'draft' }[r.step];
+        check(`restart after checkpoint ${i}: holds with nothing created for the ${r.step}`, S.created[key] === 0, S.created);
+        jf2.progress.pending.absentOk = true; r = await sendUntil(S, jf2); }
+      check(`restart after checkpoint ${i}: one of each, verified`, r.ok && r.verified && S.created.customer === 1 && S.created.property === 1 && S.created.draft === 1, [i, r.message || r.problems, S.created]);
+    }
+  }
+  // (c) a checkpoint that cannot be saved: nothing is created
+  { const S = server(), jf = fileOf(); const r = await run(S, jf, 'new', 'new', () => false);
+    check('progress cannot be saved: held before any create', r.hold && r.code === 'checkpoint' && S.created.customer === 0 && S.created.draft === 0, [r, S.created]); }
+  // (d) confirmed absent: created once
+  { const S = server(), jf = fileOf(); jf.progress = { pending: { step: 'customer', op: 'atl-lost', at: Date.now(), absentOk: true } };
+    const r = await run(S, jf); check('confirmed not in Homeworks: created once', r.ok && r.verified && S.created.customer === 1, [r, S.created]); }
+  // (e) every record carries its reference
+  { const S = server(), jf = fileOf(); await run(S, jf); const d = Object.values(S.drafts)[0];
+    check('customer, property and draft carry an ATLAS reference', /ATLAS ref atl-/.test(S.customers[0].description) && /ATLAS ref atl-/.test(S.properties[0].notes) && /ATLAS ref atl-/.test(d.internalNotes), [S.customers[0], S.properties[0], d.internalNotes]); }
+  // (f) the unit goes to Homeworks with the new property
+  { const S = server(), jf = fileOf(); jf.customer.address = { street1: '100 Sample Road', street2: 'Unit B', city: 'Parksville' }; await run(S, jf);
+    check('a new property keeps its unit', S.properties[0].street2 === 'Unit B', S.properties[0]); }
   // a draft from the earlier try that was sent, deleted or is gone: held, never replaced silently
   for (const state of ['sent', 'deleted', 'gone', 'accepted']) {
     const S = server(null, ['toggle']), jf = fileOf(); await run(S, jf); const d = Object.values(S.drafts)[0];
@@ -134,9 +181,32 @@ async function sendUntil(S, jf, tries = 4) { let r; for (let k = 0; k < tries; k
   check('a phone number counts toward the match', OCHW.score({ phone: '(250) 555-0100' }, { cell: '+1 250 555 0100', status: 'ACTIVE' }) >= 3);
   check('no candidate at all: a new customer', OCHW.autoPick({ fullName: 'Nobody' }, []) === 'new');
 
+  // ---------- retest 120, item 3: direct search by phone ----------
+  { const calls = []; const people = [
+      { id: 1, fullName: 'Robert Smith', email: '', phone: '(250) 555-0142', cell: '', status: 'ACTIVE', properties: [] },
+      { id: 2, fullName: 'Ann Other', email: '', phone: '(250) 555-9142', cell: '', status: 'ACTIVE', properties: [] }];
+    const ls = { 'oce-hw': JSON.stringify({ access: 't', exp: Date.now() + 3600e3 }), 'oce-hw-gql': 'https://hw.test/graphql' };
+    const ctx = { self: {}, localStorage: { getItem: k => ls[k] ?? null, setItem: (k, v) => { ls[k] = v; } }, location: { origin: 'https://x.test', pathname: '/' }, URL, URLSearchParams, setTimeout, console,
+      fetch: async (url, init) => { const b = JSON.parse(init.body); calls.push(b); const w = b.variables.w; const ph = (w.OR || []).filter(o => o.phone).map(o => o.phone.contains);
+        const out = people.filter(p => (w.OR || []).some(o => (o.phone && p.phone.includes(o.phone.contains)) || (o.cell && p.cell.includes(o.cell.contains)) || (o.fullName && p.fullName.includes(o.fullName.contains))));
+        return { status: 200, ok: true, json: async () => ({ data: { customers: out } }) }; } };
+    vm.createContext(ctx); vm.runInContext(hw, ctx); const H = ctx.self.OCHW;
+    const c = { fullName: 'Bob Smith', phone: '250-555-0142', address: { street1: '' } };
+    const found = await H.findCustomers(c, null);
+    check('a changed name with a known phone number finds the customer', found.some(m => m.id === 1), found.map(m => m.id));
+    check('a number sharing only the last four digits is dropped', !found.some(m => m.id === 2), found.map(m => m.id));
+    check('a phone match alone waits for the estimator (no silent pick, no silent new customer)', H.autoPick(c, found) === null, H.autoPick(c, found));
+    people.push({ id: 3, fullName: 'Robert Smith Jr', email: '', phone: '250.555.0142', cell: '', status: 'ACTIVE', properties: [] });
+    const shared = await H.findCustomers(c, null);
+    check('a shared number shows both and waits', shared.filter(m => [1, 3].includes(m.id)).length === 2 && H.autoPick(c, shared) === null, shared.map(m => m.id));
+    people.forEach(p => { p.status = 'INACTIVE'; });
+    check('inactive profiles are never picked', H.autoPick(Object.assign({ email: '' }, c), await H.findCustomers(c, null)) === null);
+    check('the search asks Homeworks by phone', calls.some(b => (b.variables.w.OR || []).some(o => o.phone && o.phone.contains === '0142')));
+  }
+
   // every field the app asks Homeworks for exists (checked against the live schema, 2026-12-19). Property has deletedStatus, not status.
-  const FIELDS = { Customer: 'id fullName email phone cell status address properties isDeleted createdAt', Property: 'id name deletedStatus address isDeleted createdAt customerId',
-    Estimate: 'id number status isSent isDeleted subtotal tax total lineItems customerId title terms tags createdAt', EstimateLineItem: 'id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1' };
+  const FIELDS = { Customer: 'id fullName email phone cell status address properties isDeleted createdAt', Property: 'id name deletedStatus address isDeleted createdAt customerId notes',
+    Estimate: 'id number status isSent isDeleted subtotal tax total lineItems customerId title terms tags createdAt internalNotes', EstimateLineItem: 'id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1' };
   const ok = (t, list) => list.every(f => FIELDS[t].split(' ').includes(f));
   const cf = hw.match(/const CF = '([^']+)'/)[1], pf = cf.match(/properties \{ ([^{}]+?) address/)[1].trim().split(/\s+/), cust = cf.replace(/\{[^{}]*\}/g, '').replace(/\{[^{}]*\}/g, '').trim().split(/\s+/).filter(x => x);
   check('customer search asks only for real customer fields', ok('Customer', cust), cust);

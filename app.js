@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19b';
+const APP_VERSION = '2026.12.19c';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -77,6 +77,8 @@ function blankJob() {
 const PENDING = new Map(), BASE = new Map(), DELETED = new Set();
 let WRITING = Promise.resolve(), INFLIGHT = 0, DIRTY = false, retryT = null;
 const known = j => { BASE.set(j.id, j.rev || 0); return j; };
+// touch(): a change that is not an edit of the estimate (send status, an override reason) — saved, but it does not start a revision (retest 120)
+function touch() { if (!job) return; job.updated = new Date().toISOString(); PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
 function save() { if (!job) return; LAST_EDIT = Date.now(); job.updated = new Date().toISOString(); if (job.issued && !job.revising) job.revising = job.updated; PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
 async function writeJob(j) {
   if (DELETED.has(j.id)) return true;
@@ -331,7 +333,7 @@ const CONF_CHECKED = 0.95, CONF_PRICE = 0.97, CONF_GATE = 0.95;
 let GATE = false, GATE_PASS = false, OVR_TXT = '';
 // an override stays good while the price and confidence are unchanged
 // an override is for this exact estimate: same confidence, total, customer, address and scope (repair register 07)
-const ovrSig = j => Math.round(confidence(j).score * 1000) + '|' + TOT(j, null, true).total.toFixed(2) + '|' + sigOf([j.client.name, j.client.email, j.client.phone, j.prop.street, j.prop.city, j.prop.zip, j.notes, j.areas.map(a => [a.f, a.items.map(it => [it.kind, it.svc, it.fam, it.m, it.q, it.pick, it.lv, it.finish, it.plants, it.extra, it.sel, it.cfg, it.qa, it.sep])])]);
+const ovrSig = j => Math.round(confidence(j).score * 1000) + '|' + TOT(j).total.toFixed(2) + '|' + sigOf([j.client.name, j.client.email, j.client.phone, j.prop.street, j.prop.unit || '', j.prop.city, j.prop.zip, j.notes, j.areas.map(a => [a.f, a.items.map(it => [it.kind, it.svc, it.fam, it.m, it.q, it.pick, it.lv, it.finish, it.plants, it.extra, it.sel, it.cfg, it.qa, it.sep])])]);
 // how sure a material price is: confirmed on site, supplier quote, published list or book rate, or an allowance
 function matConf(mt, confirmed) { if (confirmed) return CONF_PRICE; const st = mt.status || ''; if (!UNSURE.test(st) && mt.landed != null) return 0.95; if (/PUBLIC LIST|PUBLISHED|BOOK RATE/i.test(st)) return 0.85; return 0.7; }
 function matSource(st) { st = st || ''; return /QUOTE REQUIRED/i.test(st) ? 'No price source: quote needed' : /BALLPARK|PROXY|REFERENCE/i.test(st) ? 'Web estimate' : /PUBLIC LIST|PUBLISHED/i.test(st) ? 'Published list price' : /BOOK RATE/i.test(st) ? 'Book rate' : 'Company allowance'; }
@@ -383,7 +385,7 @@ function confidence0(j) {
 function updateHeader() {
   if (!job || !E) { $('#hTitle').textContent = 'Estimator'; $('#hSub').textContent = ''; $('#hTotal').textContent = ''; return; }
   $('#hTitle').textContent = job.client.name || 'New estimate';
-  $('#hSub').textContent = job.prop.street || 'No address yet';
+  $('#hSub').textContent = [job.prop.street, job.prop.unit].filter(Boolean).join(', ') || 'No address yet';
   // price comes last in the proposal: keep it out of the header while the client is looking
   const t = TOT(job); $('#hTotal').textContent = view === 'present' ? '' : t.total ? money0(t.total) : '';
 }
@@ -399,8 +401,8 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = fal
 // active customers only; the address counts only when the street, unit and town all match (repair register 03)
 function custMatches() {
   if (!CUST || !job) return [];
-  const T = job.typed || { name: job.client.name, email: job.client.email, phone: job.client.phone, street: job.prop.street, city: job.prop.city };
-  const n = (T.name || '').trim().toLowerCase(), em = (T.email || '').trim().toLowerCase(), ph = String(T.phone || '').replace(/\D/g, '').slice(-10), want = { street1: T.street || '', city: T.city || '' }, wn = OCHW.normAddr(want);
+  const T = job.typed || { name: job.client.name, email: job.client.email, phone: job.client.phone, street: job.prop.street, unit: job.prop.unit, city: job.prop.city };
+  const n = (T.name || '').trim().toLowerCase(), em = (T.email || '').trim().toLowerCase(), ph = String(T.phone || '').replace(/\D/g, '').slice(-10), want = { street1: T.street || '', street2: T.unit || job.prop.unit || '', city: T.city || '' }, wn = OCHW.normAddr(want);
   if (n.length < 2 && !em && ph.length < 10 && wn.length < 4) return [];
   const sc = c => { let x = 0; const fn = (c.n || '').toLowerCase();
     if (em && (c.e || '').toLowerCase() === em) x += 5;
@@ -436,27 +438,28 @@ function custMatchHtml() {
 function hwUse(id) {
   const x = CUST.list.find(c => c.id === id); if (!x) return;
   const c = job.client, p = job.prop;
-  if (!job.typed) job.typed = { name: c.name, email: c.email, phone: c.phone, street: p.street, city: p.city, zip: p.zip };
+  if (!job.typed) job.typed = { name: c.name, email: c.email, phone: c.phone, street: p.street, unit: p.unit || '', city: p.city, zip: p.zip };
   const T = job.typed;
   c.hwId = x.id; c.name = x.n || T.name || ''; c.email = x.e || T.email || ''; c.phone = x.ph || T.phone || '';
-  p.street = T.street; p.city = T.city; p.zip = T.zip; delete p.hwPropId;
-  const props = (x.p || []).map(q => ({ id: q.id, address: { street1: q.a, street2: q.a2, city: q.c }, z: q.z }));
-  const pid = OCHW.pickProperty({ address: { street1: T.street || '', city: T.city || '' } }, props);
+  p.street = T.street; p.unit = T.unit || ''; p.city = T.city; p.zip = T.zip; delete p.hwPropId;
+  const props = (x.p || []).map(q => ({ id: q.id, address: { street1: q.a, street2: q.a2 || '', city: q.c }, z: q.z }));
+  const pid = OCHW.pickProperty({ address: { street1: T.street || '', street2: T.unit || '', city: T.city || '' } }, props);
   delete p.hwAddr;
+  // a linked property brings its own unit along (retest 120, item 3): "100 Sample Road" + "Unit B" stays Unit B
   if (typeof pid === 'number') { const q = props.find(z => z.id === pid); p.hwPropId = pid; p.hwAddr = q.address; p.zip = p.zip || q.z || ''; }
-  else if (!T.street && props.length === 1) { const q = x.p[0]; p.hwPropId = q.id; p.hwAddr = { street1: q.a, street2: q.a2, city: q.c }; p.street = q.a; p.city = q.c || p.city; p.zip = q.z || p.zip; }
+  else if (!T.street && props.length === 1) { const q = props[0]; p.hwPropId = q.id; p.hwAddr = q.address; p.street = q.address.street1; p.unit = q.address.street2; p.city = q.address.city || p.city; p.zip = q.z || p.zip; }
   save();
 }
-const TYPED = { 'client.name': 'name', 'client.email': 'email', 'client.phone': 'phone', 'prop.street': 'street', 'prop.city': 'city', 'prop.zip': 'zip' };
+const TYPED = { 'client.name': 'name', 'client.email': 'email', 'client.phone': 'phone', 'prop.street': 'street', 'prop.unit': 'unit', 'prop.city': 'city', 'prop.zip': 'zip' };
 const keepTyped = (k, v) => {
   if (job.typed && TYPED[k]) job.typed[TYPED[k]] = v;
   // changing the street, unit or town after linking: the Homeworks property link stays only if it is still that address
-  if ((k === 'prop.street' || k === 'prop.city') && job.prop.hwPropId) {
-    const at = job.prop.hwAddr, here = { street1: job.prop.street || '', city: job.prop.city || '' };
+  if ((k === 'prop.street' || k === 'prop.unit' || k === 'prop.city') && job.prop.hwPropId) {
+    const at = job.prop.hwAddr, here = { street1: job.prop.street || '', street2: job.prop.unit || '', city: job.prop.city || '' };
     if (!at || OCHW.normAddr(here) !== OCHW.normAddr(at) || !OCHW.sameTown(here, at)) { delete job.prop.hwPropId; delete job.prop.hwAddr; toast('Address changed: the Homeworks property link was cleared. It is matched again when you send.'); }
   }
 };
-function hwUnlink() { const T = job.typed, c = job.client, p = job.prop; if (T) { c.name = T.name; c.email = T.email; c.phone = T.phone; p.street = T.street; p.city = T.city; p.zip = T.zip; } delete c.hwId; delete p.hwPropId; delete p.hwAddr; delete job.typed; save(); }
+function hwUnlink() { const T = job.typed, c = job.client, p = job.prop; if (T) { c.name = T.name; c.email = T.email; c.phone = T.phone; p.street = T.street; p.unit = T.unit || ''; p.city = T.city; p.zip = T.zip; } delete c.hwId; delete p.hwPropId; delete p.hwAddr; delete job.typed; save(); }
 
 // ---------- restoring a backup (repair register 01) ----------
 // Everything is checked and staged first, then written. Restoring the same file twice adds nothing the second time. An
@@ -652,8 +655,12 @@ let HWS = null;
 async function hwOpen() {
   if (!navigator.onLine) { toast('Sending needs signal. The estimate is saved on the tablet.'); return; }
   const J = job; const f = await jobFile(); if (job !== J) return; const jf = JSON.parse(await f.text()); jf.photos = [];
-  const t = TOT(J, null, true);
-  HWS = { jf, jobId: J.id, started: J.updated, tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]])), matches: [], choice: null, prop: null, step: 'find', log: [], busy: false, res: null };
+  // the totals that go with the file just made (retest 120, item 2): an estimate held at its Homeworks draft makes its next
+  // draft from that same copy and those same totals; anything else uses today's lines and today's totals together
+  const tf = TOT(J), t = tf.frozen ? null : TOT(J, null, true);
+  const tot = tf.frozen ? JSON.parse(JSON.stringify(J.issued.tot)) : Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]]));
+  if (Math.abs((jf.estimate.totals.pre || 0) - (tot.pre || 0)) > 0.005) { toast('The estimate changed while it was being prepared. Open Send again.'); return; }
+  HWS = { jf, jobId: J.id, started: J.updated, tot, matches: [], choice: null, prop: null, step: 'find', log: [], busy: false, res: null };
   sheet = { type: 'hw' }; renderSheet(); await hwFind();
 }
 // redraw the Homeworks panel only if it is still the one open
@@ -677,7 +684,7 @@ function hwSheet() {
   const H = HWS, c = H.jf.customer, e = H.jf.estimate, sent = job.hw;
   const head = `<div class="sheet-h"><h2>Send to Homeworks</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
   if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks. It has not gone to the client: send it from Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Checked line by line: every line, option, price, hour and the totals match the app.</div>' : `<div class="flag">Not verified. Open the draft in Homeworks and fix these before it goes to the client:<ul>${(r.problems || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`}</div><div class="mut">Review it in Homeworks, then send it to the client from there. Photos stay on this tablet and in the job file.</div>`
-    : `<div class="flag big">${esc(r.message)}</div>${r.code === 'closed' ? '<div class="bar"><button data-act="hwNewRev">Start a new revision</button></div>' : ''}${r.partial ? `<div class="flag">Draft estimate #${esc(r.partial.number)} was created but is not complete. Open it in Homeworks to finish or delete it before sending again.</div>` : ''}<div class="bar"><button class="o" data-act="hwGo">Try again</button></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
+    : `<div class="flag big">${esc(r.message)}</div>${r.code === 'closed' ? '<div class="bar"><button data-act="hwNewRev">Start a new revision</button></div>' : r.code === 'unresolved' ? `<div class="bar"><button data-act="hwGo">Check again</button><button class="s o" data-act="hwAbsent">Not in Homeworks: create it</button></div>` : ''}${r.partial ? `<div class="flag">Draft estimate #${esc(r.partial.number)} was created but is not complete. Open it in Homeworks to finish or delete it before sending again.</div>` : ''}<div class="bar"><button class="o" data-act="hwGo">Try again</button></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
   if (H.busy) return head + `<div class="mut">Uploading. Keep the app open.</div><div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`;
   const props = H.err || H.searching ? [] : hwProps();
   return head + `<div class="mut">${esc(e.title)} · ${money(e.totals.pre)} before GST · ${e.lines.length} lines</div>
@@ -730,7 +737,7 @@ async function hwGo() {
   const started = H.started;
   H.jf.progress = prev;
   let res;
-  try { res = await OCHW.upload(H.jf, cust, prop, (m, w) => { H.log.push([m, w]); hwShow(H); }, async P => { if (DELETED.has(J.id)) return; J.hwPending = { key, progress: JSON.parse(JSON.stringify(P)), at: new Date().toISOString() }; await persist(J); }); }
+  try { res = await OCHW.upload(H.jf, cust, prop, (m, w) => { H.log.push([m, w]); hwShow(H); }, async P => { if (DELETED.has(J.id)) return false; J.hwPending = { key, progress: JSON.parse(JSON.stringify(P)), at: new Date().toISOString() }; return await persist(J); }); }
   finally { SENDING.delete(J.id); H.busy = false; }
   H.res = res;
   if (!DELETED.has(J.id)) {
@@ -740,7 +747,7 @@ async function hwGo() {
       J.hw = { id: res.id, number: res.number, at, complete: true, verified: !!res.verified, problems: res.problems || [] };
       // the estimate is now linked to the customer and property the draft is on, so the next send never makes them again
       if (typeof res.customerId === 'number') J.client.hwId = res.customerId;
-      if (typeof res.propertyId === 'number') { J.prop.hwPropId = res.propertyId; J.prop.hwAddr = { street1: J.prop.street || '', city: J.prop.city || '' }; }
+      if (typeof res.propertyId === 'number') { J.prop.hwPropId = res.propertyId; J.prop.hwAddr = { street1: J.prop.street || '', street2: J.prop.unit || '', city: J.prop.city || '' }; }
       J.status = res.verified ? 'verified' : 'drafted';
       if (res.verified) {
         delete J.hwPending;
@@ -779,6 +786,7 @@ function vClient() {
     <div id="cm">${custMatchHtml()}</div>
     <div class="row"><label>Email<input type="email" data-bind="client.email" data-live="cm" value="${esc(c.email)}"></label><label>Phone<input type="tel" data-bind="client.phone" value="${esc(c.phone)}"></label></div>
     <label>Street address<input data-bind="prop.street" data-live="cm" value="${esc(p.street)}"></label>
+    <label>Unit, suite or lot <span class="mut sm">(if any)</span><input data-bind="prop.unit" data-live="cm" value="${esc(p.unit || '')}"></label>
     <div class="row">${cityField(p)}<label>Postal code<input data-bind="prop.zip" value="${esc(p.zip)}"></label></div>
     <label>Property notes (internal)<textarea data-bind="prop.notes">${esc(p.notes)}</textarea></label></div>
   <div class="card"><h2>What the client wants</h2>
@@ -2086,7 +2094,7 @@ async function jobFile() {
   if (missing.length) toast(`${missing.length} of ${expected} photo${expected === 1 ? '' : 's'} could not be read on this tablet and are not in the file`);
   const file = { format: 'oc-estimate', v: 1, internal: 'INTERNAL: private notes, costs and crew photos. Do not send to the client.', exported: new Date().toISOString(), app: APP_VERSION, data: M.version,
     photoCount: { expected, included: photos.length, clientHidden: photos.filter(x => x.clientHidden).length, missing },
-    customer: { homeworksId: job.client.hwId || null, propertyId: job.prop.hwPropId || null, fullName: job.client.name.trim(), email: job.client.email.trim(), phone: job.client.phone.trim(), address: { street1: job.prop.street.trim(), city: job.prop.city.trim(), state: 'BC', zip: job.prop.zip.trim(), country: 'CA' } },
+    customer: { homeworksId: job.client.hwId || null, propertyId: job.prop.hwPropId || null, fullName: job.client.name.trim(), email: job.client.email.trim(), phone: job.client.phone.trim(), address: { street1: job.prop.street.trim(), street2: (job.prop.unit || '').trim(), city: job.prop.city.trim(), state: 'BC', zip: job.prop.zip.trim(), country: 'CA' } },
     jobId: job.id, estimate: pl, photos };
   const name = `internal-estimate-${(job.client.name || 'client').replace(/\W+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
   return new File([JSON.stringify(file)], name, { type: 'application/json' });
@@ -2460,7 +2468,7 @@ async function doSendHW() {
       GATE_PASS = false;
       if (self.OCHW && OCHW.status().connected) { await hwOpen(); return; }
       const w = window.open(SEND_URL, '_blank', 'noopener');
-      try { const f = await jobFile(); const u = URL.createObjectURL(f); const el = document.createElement('a'); el.href = u; el.download = f.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); job.status = 'exported'; save(); toast('Job file saved. Load it on the Send page.'); }
+      try { const f = await jobFile(); const u = URL.createObjectURL(f); const el = document.createElement('a'); el.href = u; el.download = f.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); job.status = 'exported'; touch(); toast('Job file saved. Load it on the Send page.'); }
       catch (err) { toast('Could not make the file: ' + err.message); }
       if (!w) location.href = SEND_URL;
       return;
@@ -2670,11 +2678,13 @@ document.addEventListener('click', async e => {
     case 'custRefresh': await custRefresh(false); break;
     case 'hwFind': { const q = ($('#hwQ') || {}).value || ''; await hwFind(q.trim()); break; }
     case 'hwGo': { await hwGo(); break; }
+    // the estimator has looked in Homeworks and the record from the interrupted try is not there: the next try may create it
+    case 'hwAbsent': { const J = HWS && jobs.find(x => x.id === HWS.jobId); const pd = J && J.hwPending && J.hwPending.progress && J.hwPending.progress.pending; if (!pd) break; if (!window.confirm(`Create the ${pd.step} again? Only do this if you checked Homeworks and it is not there.`)) break; pd.absentOk = true; await persist(J); await hwGo(); break; }
     case 'hwNewRev': { const J = HWS && jobs.find(x => x.id === HWS.jobId); if (!J) break; delete J.hwPending; J.revising = new Date().toISOString(); await persist(J); sheet = null; render(); toast('New revision started. Send it again when ready.'); break; }
     case 'sendOverride': {
       const why = (OVR_TXT || '').trim();
       if (why.length < 8) { toast('Write a short reason first'); break; }
-      job.override = { reason: why, score: Math.round(confidence(job).score * 100), at: new Date().toISOString() }; job.override.sig = ovrSig(job); save();
+      job.override = { reason: why, score: Math.round(confidence(job).score * 100), at: new Date().toISOString() }; job.override.sig = ovrSig(job); touch();
       GATE = false; GATE_PASS = true; OVR_TXT = ''; await doSendHW(); break;
     }
     case 'sendHW': await doSendHW(); break;
@@ -2684,7 +2694,7 @@ document.addEventListener('click', async e => {
         const f = await jobFile();
         if (a === 'share' && navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Estimate job file' }); }
         else { const u = URL.createObjectURL(f); const el = document.createElement('a'); el.href = u; el.download = f.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
-        job.status = 'exported'; save(); toast(a === 'share' ? 'Job file ready' : 'Saved to Downloads');
+        job.status = 'exported'; touch(); toast(a === 'share' ? 'Job file ready' : 'Saved to Downloads');
       } catch (err) { if (err && err.name !== 'AbortError') toast('Could not make the file: ' + err.message); }
       break;
     }

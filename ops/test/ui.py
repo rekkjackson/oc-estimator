@@ -474,7 +474,77 @@ def planfee(p):
     b.close()
 
 
-SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee}
+def retest120(p):
+    """Independent retest of 2026.12.19b (items 2 and 3), with real clicks and reloads: a second draft keeps the saved
+    pricing version on every surface; a deliberate revision moves them all; the unit is carried with a linked property."""
+    mock = """window.HWSIM = window.HWSIM || { drafts: [] };
+      OCHW.status = () => ({ connected: true });
+      OCHW.findCustomers = async () => [{ id: 5001, fullName: 'QA Retest', email: 'qa@example.invalid', status: 'ACTIVE', address: { street1: '100 Sample Road', city: 'Parksville' }, properties: [{ id: 7001, deletedStatus: 'ACTIVE', address: { street1: '100 Sample Road', street2: '', city: 'Parksville' } }] }];
+      OCHW.upload = async (jf, cust, prop, log, onP) => { const P = jf.progress || {}; jf.progress = P; P.draft = { id: HWSIM.drafts.length + 1, number: 900 + HWSIM.drafts.length };
+        HWSIM.drafts.push({ pre: jf.estimate.totals.pre, total: jf.estimate.totals.total }); await onP(P);
+        return { ok: true, created: true, verified: true, id: P.draft.id, number: P.draft.number, problems: [], customerId: typeof cust === 'number' ? cust : 5001, propertyId: typeof prop === 'number' ? prop : 7001 }; };"""
+    def send(pg):
+        pg.evaluate(mock)
+        go(pg, 'send')
+        pg.click('[data-act=sendHW]'); pg.wait_for_timeout(600)
+        if pg.locator('[data-ovr]').count():
+            pg.fill('[data-ovr]', 'retest of the second-draft rule'); pg.dispatch_event('[data-ovr]', 'input')
+            pg.click('[data-act=sendOverride]'); pg.wait_for_timeout(600)
+        pg.wait_for_selector('[data-act=hwGo]', timeout=8000); pg.wait_for_timeout(400)
+        pg.click('[data-act=hwGo]'); pg.wait_for_timeout(900)
+        return pg.evaluate('window.HWSIM.drafts.slice(-1)[0]')
+    def surfaces(pg):
+        with pg.expect_download() as d:
+            go(pg, 'send'); pg.locator('[data-act=download]').first.click()
+        path = os.path.join(tempfile.mkdtemp(), 'job.json'); d.value.save_as(path); e = json.load(open(path))['estimate']; os.remove(path)
+        go(pg, 'present'); prop = dollars(pg.locator('.cv-total .money').first.text_content())
+        if pg.evaluate("document.body.classList.contains('client')"):
+            pg.locator('[data-act=pinOpen]').first.click(); pg.wait_for_timeout(300)
+            for k in exit_pin():
+                pg.locator(f'[data-act=pinKey][data-k="{k}"]').first.click(); pg.wait_for_timeout(100)
+            pg.wait_for_timeout(400)
+        return {'file': e['totals']['total'], 'proposal': prop}
+    def calibrate(pg, f):  # a price change that does not edit the estimate: a calibration file loaded in Settings
+        path = os.path.join(tempfile.mkdtemp(), 'cal.json')
+        json.dump({'format': 'oc-calibration', 'saved': '2026-12-19', 'factors': {'474987': {'f': f, 'n': 3}}}, open(path, 'w'))
+        go(pg, 'settings') if pg.locator('[data-act=go][data-v=settings]').count() else pg.evaluate("document.querySelector('[data-act=settings]')?.click()")
+        pg.wait_for_timeout(400); pg.set_input_files('#calIn', path); pg.wait_for_timeout(600); os.remove(path)
+    b, pg, errs = open_app(p, demo=False)
+    if pg.locator('[data-act=newJob]').count():
+        pg.locator('[data-act=newJob]').first.click(); pg.wait_for_timeout(600)
+    go(pg, 'client')
+    for f, v in [('client.name', 'QA Retest'), ('client.email', 'qa@example.invalid'), ('prop.street', '100 Sample Road')]:
+        pg.fill(f'[data-bind="{f}"]', v); pg.dispatch_event(f'[data-bind="{f}"]', 'change')
+    new_area(pg); add_work(pg, '474987', {'len': '100'})
+    first = send(pg); s1 = surfaces(pg)
+    check('retest 120: first draft matches the file and proposal', first and abs(first['total'] - s1['file']) < 0.005 and abs(s1['proposal'] - s1['file']) < 0.005, [first, s1])
+    calibrate(pg, 1.5)
+    pg.reload(); pg.wait_for_timeout(1500)
+    s2 = surfaces(pg)
+    check('retest 120: a price change without an edit leaves the held draft price on every surface', s2 == s1, [s1, s2])
+    second = send(pg); s3 = surfaces(pg)
+    check('retest 120: a second draft is made from the same saved version', second and abs(second['total'] - s1['file']) < 0.005 and s3 == s1, [second, s3, s1])
+    pg.reload(); pg.wait_for_timeout(1500)
+    check('retest 120: after a restart the proposal and file still agree with the drafts', surfaces(pg) == s1, surfaces(pg))
+    go(pg, 'client'); pg.fill('[data-bind="client.phone"]', '250 555 0100'); pg.dispatch_event('[data-bind="client.phone"]', 'change')
+    s4 = surfaces(pg)
+    check('retest 120: the price change really moved live prices (so the checks above mean something)', abs(s4['file'] - s1['file']) > 0.5, [s1, s4])
+    check('retest 120: an edit (revision) moves the proposal and file together', abs(s4['file'] - s4['proposal']) < 0.005, s4)
+    third = send(pg); s5 = surfaces(pg)
+    check('retest 120: the revision is sent at the price shown', third and abs(third['total'] - s4['file']) < 0.005 and s5 == s4, [third, s4, s5])
+    # the unit (street2) of a linked property is carried to the file
+    go(pg, 'client'); pg.fill('[data-bind="prop.street"]', ''); pg.dispatch_event('[data-bind="prop.street"]', 'change')
+    pg.evaluate("""() => { const p = document.querySelector('[data-bind="prop.unit"]'); p.value = 'Unit B'; p.dispatchEvent(new Event('change', { bubbles: true })); }""")
+    pg.fill('[data-bind="prop.street"]', '100 Sample Road'); pg.dispatch_event('[data-bind="prop.street"]', 'change')
+    with pg.expect_download() as d:
+        go(pg, 'send'); pg.locator('[data-act=download]').first.click()
+    path = os.path.join(tempfile.mkdtemp(), 'job.json'); d.value.save_as(path); c = json.load(open(path))['customer']; os.remove(path)
+    check('retest 120: the unit goes into the file as street2', c['address'].get('street2') == 'Unit B' and c['address']['street1'] == '100 Sample Road', c['address'])
+    check('retest 120: no script errors', not errs, '; '.join(errs))
+    b.close()
+
+
+SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120}
 if __name__ == '__main__':
     want = sys.argv[1:] or list(SECTIONS)
     with sync_playwright() as p:
