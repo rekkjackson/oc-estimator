@@ -121,7 +121,7 @@
   // apply the item's answers to its services: returns nothing, mutates item.qf / item.tf / cfg / m
   function apply(item, E) {
     const qa = item.qa || {}; item.qf = {}; item.tf = {}; delete item.fo;
-    const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (E.FAM[item.fam].tiers[t] || []) : [item.svc]))];
+    const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (((E.FAM[item.fam] || { tiers: {} }).tiers)[t] || []) : [item.svc]))];
     sids.forEach(sid => (BY[sid] || []).forEach(g => G[g].qs.forEach(q => {
       const s = E.S[sid]; if (!s) return;
       if (!hasOnly(q, s)) return;
@@ -167,7 +167,7 @@
     })));
   }
   function groupsFor(item, E) {
-    const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (E.FAM[item.fam].tiers[t] || []) : [item.svc]))];
+    const sids = [...new Set(E.itemTiers(item).flatMap(t => item.kind === 'family' ? (((E.FAM[item.fam] || { tiers: {} }).tiers)[t] || []) : [item.svc]))];
     const gs = [...new Set(sids.flatMap(s => BY[s] || []))];
     return gs.map(g => ({ g, qs: G[g].qs.filter(q => sids.some(sid => E.S[sid] && hasOnly(q, E.S[sid]))) })).filter(x => x.qs.length);
   }

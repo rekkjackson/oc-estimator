@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19';
+const APP_VERSION = '2026.12.19b';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -46,8 +46,9 @@ const DB = (() => {
     del: (st, k) => tx(st, 'readwrite', s => s.delete(k)),
     all: (st) => tx(st, 'readonly', s => s.getAll()),
     // write an estimate only if the stored copy is still the revision this tablet last read or wrote; else return it
-    casJob: async (j, base) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('jobs', 'readwrite'), st = t.objectStore('jobs'); let out = 'ok';
-      const g = st.get(j.id); g.onsuccess = () => { const cur = g.result; if (cur && (cur.rev || 0) !== base) { out = { stale: cur }; return; } st.put(j); };
+    // existed: this tablet has seen the estimate stored, so finding nothing means it was deleted elsewhere: never re-create it
+    casJob: async (j, base, existed) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('jobs', 'readwrite'), st = t.objectStore('jobs'); let out = 'ok';
+      const g = st.get(j.id); g.onsuccess = () => { const cur = g.result; if (!cur && existed) { out = { deleted: true }; return; } if (cur && (cur.rev || 0) !== base) { out = { stale: cur }; return; } st.put(j); };
       t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('write aborted')); }); },
   };
 })();
@@ -79,10 +80,11 @@ const known = j => { BASE.set(j.id, j.rev || 0); return j; };
 function save() { if (!job) return; LAST_EDIT = Date.now(); job.updated = new Date().toISOString(); if (job.issued && !job.revising) job.revising = job.updated; PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
 async function writeJob(j) {
   if (DELETED.has(j.id)) return true;
-  const base = BASE.has(j.id) ? BASE.get(j.id) : (j.rev || 0), old = j.rev;
+  const existed = BASE.has(j.id) || (j.rev || 0) > 0, base = BASE.has(j.id) ? BASE.get(j.id) : (j.rev || 0), old = j.rev;
   j.rev = base + 1;
-  let r; try { r = await DB.casJob(j, base); } catch (e) { j.rev = old; throw e; }
+  let r; try { r = await DB.casJob(j, base, existed); } catch (e) { j.rev = old; throw e; }
   if (r === 'ok') { BASE.set(j.id, j.rev); return true; }
+  if (r.deleted) { j.rev = old; forgetJobs([j.id]); toast('That estimate was deleted in another window, so the change was not saved.'); return true; }
   // the stored estimate moved on without this tablet's copy: keep both, show the stored one
   j.rev = old; const cur = r.stale, c = JSON.parse(JSON.stringify(j)); c.id = uid(); c.rev = 0; c.client.name = (c.client.name || 'Client') + ' (edited elsewhere)';
   ['hw', 'hwPending', 'issued', 'revising', 'override'].forEach(k => delete c[k]); if (c.status === 'sent' || c.status === 'verified') c.status = 'draft';
@@ -113,8 +115,19 @@ function persist(j) { PENDING.set(j.id, j); return writePending(); }
 function storeNew(j) { j.rev = 0; known(j); return DB.put('jobs', j); }
 // deleting: cancel pending writes, wait for any write in progress, then remove the estimates and only the photos no other
 // estimate uses (repair register 01, 02)
+// another window deleted these: drop them here too, without writing anything
+function forgetJobs(ids) {
+  ids.forEach(id => { PENDING.delete(id); DELETED.add(id); BASE.delete(id); });
+  jobs = jobs.filter(j => !ids.includes(j.id));
+  if (job && ids.includes(job.id)) { job = null; view = 'jobs'; sheet = null; }
+  if (typeof render === 'function') setTimeout(render, 0);
+}
+// windows of the app on this tablet tell each other about deletes, so an open window drops the estimate at once
+const CHAN = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('oce-jobs') : null;
+if (CHAN) CHAN.onmessage = e => { const m = e.data || {}; if (m.t === 'deleted' && Array.isArray(m.ids)) forgetJobs(m.ids.filter(id => !DELETED.has(id))); };
 async function removeJobs(ids) {
   ids.forEach(id => { PENDING.delete(id); DELETED.add(id); });
+  if (CHAN) CHAN.postMessage({ t: 'deleted', ids });
   await WRITING;
   const keep = new Set(jobs.filter(j => !ids.includes(j.id)).flatMap(j => j.areas.flatMap(a => a.photos || [])));
   for (const id of ids) { const j = jobs.find(x => x.id === id); if (j) for (const a of j.areas) for (const pid of (a.photos || [])) if (!keep.has(pid)) await DB.del('photos', pid).catch(() => { }); await DB.del('jobs', id); BASE.delete(id); }
@@ -264,7 +277,7 @@ function tierWhat(it, t) {
   if (it.kind === 'planting') return { F: 'Starter sizes (#1 to #2 pots)', S: 'Established sizes (#2 to #3 pots)', P: 'Feature sizes (#5 to #7 pots)' }[t];
   const sids = tierSvcs(it, t), fam = it.kind === 'family' ? (E.FAM[it.fam] || { name: '' }).name : '';
   const ac = it.kind === 'family' && self.OCA ? OCA.card(it.fam, t) : (self.OCA && OCA.SVC[it.svc]); if (ac && !((E.S[sids[0]] || {}).kind === 'assess' && it.mode === 'custom')) return ac[0];
-  if (it.kind === 'family' && it.fam === 'lawnreno') return sids.map(s => E.S[s].name.replace('Lawn ', '').replace(' & Thickening', '')).join(', ');
+  if (it.kind === 'family' && it.fam === 'lawnreno') return sids.map(s => (E.S[s] || { name: 'missing service' }).name.replace('Lawn ', '').replace(' & Thickening', '')).join(', ');
   const s = E.S[sids[0]]; if (!s) return '';
   if (s.kind === 'assess') return it.mode === 'custom' ? 'Custom design and materials' : 'Custom build, priced after assessment';
   let n = s.name; if (n.includes('|')) { const [a0, b0] = n.split('|').map(x => x.trim()); n = ['Foundation', 'Signature', 'Premier'].includes(b0) ? (a0 === fam ? b0 + ' level' : a0) : b0; } else if (fam && n.startsWith(fam)) n = n.slice(fam.length).trim();
@@ -429,13 +442,21 @@ function hwUse(id) {
   p.street = T.street; p.city = T.city; p.zip = T.zip; delete p.hwPropId;
   const props = (x.p || []).map(q => ({ id: q.id, address: { street1: q.a, street2: q.a2, city: q.c }, z: q.z }));
   const pid = OCHW.pickProperty({ address: { street1: T.street || '', city: T.city || '' } }, props);
-  if (typeof pid === 'number') { p.hwPropId = pid; p.zip = p.zip || (props.find(q => q.id === pid) || {}).z || ''; }
-  else if (!T.street && props.length === 1) { const q = x.p[0]; p.hwPropId = q.id; p.street = q.a; p.city = q.c || p.city; p.zip = q.z || p.zip; }
+  delete p.hwAddr;
+  if (typeof pid === 'number') { const q = props.find(z => z.id === pid); p.hwPropId = pid; p.hwAddr = q.address; p.zip = p.zip || q.z || ''; }
+  else if (!T.street && props.length === 1) { const q = x.p[0]; p.hwPropId = q.id; p.hwAddr = { street1: q.a, street2: q.a2, city: q.c }; p.street = q.a; p.city = q.c || p.city; p.zip = q.z || p.zip; }
   save();
 }
 const TYPED = { 'client.name': 'name', 'client.email': 'email', 'client.phone': 'phone', 'prop.street': 'street', 'prop.city': 'city', 'prop.zip': 'zip' };
-const keepTyped = (k, v) => { if (job.typed && TYPED[k]) job.typed[TYPED[k]] = v; };
-function hwUnlink() { const T = job.typed, c = job.client, p = job.prop; if (T) { c.name = T.name; c.email = T.email; c.phone = T.phone; p.street = T.street; p.city = T.city; p.zip = T.zip; } delete c.hwId; delete p.hwPropId; delete job.typed; save(); }
+const keepTyped = (k, v) => {
+  if (job.typed && TYPED[k]) job.typed[TYPED[k]] = v;
+  // changing the street, unit or town after linking: the Homeworks property link stays only if it is still that address
+  if ((k === 'prop.street' || k === 'prop.city') && job.prop.hwPropId) {
+    const at = job.prop.hwAddr, here = { street1: job.prop.street || '', city: job.prop.city || '' };
+    if (!at || OCHW.normAddr(here) !== OCHW.normAddr(at) || !OCHW.sameTown(here, at)) { delete job.prop.hwPropId; delete job.prop.hwAddr; toast('Address changed: the Homeworks property link was cleared. It is matched again when you send.'); }
+  }
+};
+function hwUnlink() { const T = job.typed, c = job.client, p = job.prop; if (T) { c.name = T.name; c.email = T.email; c.phone = T.phone; p.street = T.street; p.city = T.city; p.zip = T.zip; } delete c.hwId; delete p.hwPropId; delete p.hwAddr; delete job.typed; save(); }
 
 // ---------- restoring a backup (repair register 01) ----------
 // Everything is checked and staged first, then written. Restoring the same file twice adds nothing the second time. An
@@ -621,7 +642,7 @@ function jcOpen() {
 function jcSheet() {
   const head = `<div class="sheet-h"><h2>Clean up this tablet</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
   const n = JC.sel.size, photos = jobs.filter(j => JC.sel.has(j.id)).reduce((a, j) => a + j.areas.reduce((b, x) => b + (x.photos || []).length, 0), 0);
-  const tag = j => j.hw && j.hw.complete ? `<span class="tag">in Homeworks #${esc(j.hw.number)}</span>` : j.status === 'exported' ? '<span class="tag">job file saved</span>' : '<span class="tag w">not sent</span>';
+  const tag = j => j.hw && j.hw.complete ? `<span class="tag">draft #${esc(j.hw.number)} in Homeworks</span>` : j.status === 'exported' ? '<span class="tag">job file saved</span>' : '<span class="tag w">not sent</span>';
   return head + `<div class="mut sm">Removes estimates and their photos from this tablet only. Homeworks is not changed. Preselected: demo estimates, and estimates already in Homeworks that have not changed for 30 days.</div>
   ${[...jobs].sort((a, b) => (a.updated || '').localeCompare(b.updated || '')).map(j => `<label class="cfrow drrow"><input type="checkbox" data-jc="${j.id}" ${JC.sel.has(j.id) ? 'checked' : ''}><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b> ${tag(j)}<div class="mut sm">${esc(j.prop.street || 'No address')} · last changed ${esc(ago(Math.floor((Date.now() - new Date(j.updated || 0).getTime()) / 86400000)))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items · ${j.areas.reduce((a, x) => a + (x.photos || []).length, 0)} photos</div></div></label>`).join('')}
   <div class="bar" style="margin-top:12px"><button class="o" data-act="backup">Save a backup first</button><button class="d" data-act="jcDel" ${n ? '' : 'disabled'}>Delete ${n} estimate${n === 1 ? '' : 's'}${photos ? ` and ${photos} photo${photos === 1 ? '' : 's'}` : ''}</button></div>`;
@@ -632,7 +653,7 @@ async function hwOpen() {
   if (!navigator.onLine) { toast('Sending needs signal. The estimate is saved on the tablet.'); return; }
   const J = job; const f = await jobFile(); if (job !== J) return; const jf = JSON.parse(await f.text()); jf.photos = [];
   const t = TOT(J, null, true);
-  HWS = { jf, jobId: J.id, tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]])), matches: [], choice: null, prop: null, step: 'find', log: [], busy: false, res: null };
+  HWS = { jf, jobId: J.id, started: J.updated, tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]])), matches: [], choice: null, prop: null, step: 'find', log: [], busy: false, res: null };
   sheet = { type: 'hw' }; renderSheet(); await hwFind();
 }
 // redraw the Homeworks panel only if it is still the one open
@@ -679,7 +700,7 @@ function hwSheet() {
 // a key for one version of the estimate: its lines, words, terms and amounts, the customer's details and the customer and
 // property chosen. A retry of the same version finishes the draft the interrupted try made; changing anything that is
 // sent, the customer or the address included, is a new version (repair register 07).
-function payKey(jf, cust, prop) { const e = jf.estimate; return sigOf([e.title, e.notes, e.terms, e.internalNotes, e.totals, e.lines.map(l => [l.name, l.description, l.price, l.quantity, l.include, l.budgetedHours, l.itemId, l.taxPercent1]), jf.customer, cust, prop]); }
+function payKey(jf) { const e = jf.estimate, c = jf.customer || {}; return sigOf([e.title, e.notes, e.terms, e.internalNotes, e.totals, e.lines.map(l => [l.name, l.description, l.price, l.quantity, l.include, l.budgetedHours, l.itemId, l.taxPercent1]), [c.fullName, c.email, c.phone, c.address]]); }
 const SENDING = new Set();
 // a transfer belongs to the estimate and panel it started from: switching estimates, closing the panel or deleting the
 // estimate while it runs never moves its result onto anything else (repair register 04)
@@ -689,13 +710,27 @@ async function hwGo() {
   if (!J) { toast('That estimate is no longer on the tablet'); return; }
   if (H.choice == null) { toast('Pick the customer for this estimate'); return; }
   if (H.prop == null) { toast('Pick the property for this estimate'); return; }
-  if (SENDING.has(J.id)) return; SENDING.add(J.id);
-  H.busy = true; H.log = []; H.res = null; hwShow(H);
-  const started = J.updated, key = payKey(H.jf, H.choice, H.prop), pend = J.hwPending && J.hwPending.key === key ? J.hwPending.progress : null;
-  if (J.hwPending && !pend && J.hwPending.progress && J.hwPending.progress.draft) H.log.push([`Draft #${J.hwPending.progress.draft.number} from an earlier try was for a different version of this estimate. Delete it in Homeworks.`, true]);
-  H.jf.progress = pend ? JSON.parse(JSON.stringify(pend)) : {};
+  if (SENDING.has(J.id)) return;
+  H.log = [];
+  // what an earlier, interrupted try already made. The customer and property it created are this estimate's from then on,
+  // whatever the panel now preselects (a new customer made by the first try is found by the search on the next). A draft
+  // or an unknown draft outcome belongs to the version it was made for: another version waits for a deliberate new revision.
+  const key = payKey(H.jf), prev = J.hwPending ? JSON.parse(JSON.stringify(J.hwPending.progress || {})) : {};
+  const draftOpen = prev.draft || (prev.pending && prev.pending.step === 'draft');
+  if (J.hwPending && J.hwPending.key !== key && draftOpen) {
+    H.res = { ok: false, hold: true, code: 'closed', message: `An earlier try made${prev.draft ? ' draft #' + prev.draft.number : ' a draft'} for a different version of this estimate. Delete it in Homeworks, then start a new revision.` }; hwShow(H); return;
+  }
+  let cust = H.choice, prop = H.prop;
+  if (prev.customerId) { if (cust !== prev.customerId) H.log.push([`Using the customer the earlier try made (#${prev.customerId}), not the one preselected`, true]); cust = prev.customerId; }
+  else if (prev.pending && prev.pending.step === 'customer') cust = 'new';
+  if (prev.propertyId) prop = prev.propertyId; else if (prev.pending && prev.pending.step === 'property') prop = 'new';
+  if (J.hwPending && J.hwPending.key !== key) { delete prev.draft; if (prev.pending && prev.pending.step === 'draft') delete prev.pending; }
+  SENDING.add(J.id);
+  H.busy = true; H.res = null; hwShow(H);
+  const started = H.started;
+  H.jf.progress = prev;
   let res;
-  try { res = await OCHW.upload(H.jf, H.choice, H.prop, (m, w) => { H.log.push([m, w]); hwShow(H); }, async P => { if (DELETED.has(J.id)) return; J.hwPending = { key, progress: JSON.parse(JSON.stringify(P)), at: new Date().toISOString() }; await persist(J); }); }
+  try { res = await OCHW.upload(H.jf, cust, prop, (m, w) => { H.log.push([m, w]); hwShow(H); }, async P => { if (DELETED.has(J.id)) return; J.hwPending = { key, progress: JSON.parse(JSON.stringify(P)), at: new Date().toISOString() }; await persist(J); }); }
   finally { SENDING.delete(J.id); H.busy = false; }
   H.res = res;
   if (!DELETED.has(J.id)) {
@@ -703,6 +738,9 @@ async function hwGo() {
     if (res.ok) {
       // created, then checked or not. Sending it to the client and the client accepting happen in Homeworks, later.
       J.hw = { id: res.id, number: res.number, at, complete: true, verified: !!res.verified, problems: res.problems || [] };
+      // the estimate is now linked to the customer and property the draft is on, so the next send never makes them again
+      if (typeof res.customerId === 'number') J.client.hwId = res.customerId;
+      if (typeof res.propertyId === 'number') { J.prop.hwPropId = res.propertyId; J.prop.hwAddr = { street1: J.prop.street || '', city: J.prop.city || '' }; }
       J.status = res.verified ? 'verified' : 'drafted';
       if (res.verified) {
         delete J.hwPending;
@@ -722,7 +760,7 @@ function vJobs() {
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
   <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
     let t; try { t = TOT(j); } catch (err) { t = { total: 0 }; } // a damaged estimate still lists and opens for repair
-    return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${j.hw && j.hw.complete ? ` · <span class="tag ${j.hw.verified === false ? 'w' : ''}">draft #${esc(j.hw.number)}${j.hw.verified === false ? ', check it' : j.hw.verified ? ', checked' : ''}</span>` : j.hw ? ` · <span class="tag w">draft #${esc(j.hw.number)} unfinished</span>` : ''}${j.revising ? ' · <span class="tag w">revision</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
+    return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${j.hw && j.hw.complete ? ` · <span class="tag ${j.hw.verified === false ? 'w' : ''}">draft #${esc(j.hw.number)} in Homeworks${j.hw.verified === false ? ', check it' : j.hw.verified ? ', checked' : ''}</span>` : j.hw ? ` · <span class="tag w">draft #${esc(j.hw.number)} unfinished</span>` : ''}${j.revising ? ' · <span class="tag w">revision</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
       <div class="p money">${money0(t.total)}</div>${j.prop.street ? `<a class="btn s o" href="${esc(mapsUrl(j.prop))}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
   <div class="card"><h2>Backup</h2><div class="mut">Estimates live on this tablet only. Save a backup now and then (Drive, email or a computer). Restoring adds any estimates that aren't on the tablet already and keeps the ones that are.</div>
@@ -797,7 +835,7 @@ function factorTags(f) { const out = []; for (const k in f) if (M.factors[k][f[k
 function totalsCard(t) {
   const sent = job.issued;
   return `<div class="card"><h2>Estimate total (current picks)</h2>
-  ${t.frozen ? `<div class="ok-banner" style="display:block">Sent${sent.number ? ' as #' + esc(sent.number) : ''} on ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}: this is the price the client has.${t.live && Math.abs(t.live.total - t.total) > 0.005 ? ` Today's prices would give ${money(t.live.total)}. Edit the estimate to start a revision.` : ''}</div>` : sent && job.revising ? `<div class="flag">Revision of the estimate sent${sent.number ? ' as #' + esc(sent.number) : ''} at ${money(sent.tot.total)}. Send it again for the client to see the new price.</div>` : ''}
+  ${t.frozen ? `<div class="ok-banner" style="display:block">Draft${sent.number ? ' #' + esc(sent.number) : ''} is in Homeworks (made ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}${job.hw && job.hw.verified ? ', checked' : ''}). Prices here are held at that draft. It reaches the client only when you send it from Homeworks.${t.live && Math.abs(t.live.total - t.total) > 0.005 ? ` Today's prices would give ${money(t.live.total)}. Edit the estimate to start a revision.` : ''}</div>` : sent && job.revising ? `<div class="flag">Revision of draft${sent.number ? ' #' + esc(sent.number) : ''} (${money(sent.tot.total)}). Make a new draft for Homeworks when it is ready.</div>` : ''}
   ${(t.issues || []).some(x => BLOCK.test(x.msg)) ? `<div class="flag">Missing before this can be sent. Tap to fix.</div>${issuesHtml(t)}` : ''}
   ${t.winter ? `<div class="kv"><span>Winter rate (${Math.round(WINTER_PCT * 100)}% off)</span><span class="money">${money(t.winter)}</span></div>` : ''}
   ${t.plan ? `<div class="kv"><span>${t.plan > 0 ? 'Design and detailed proposal' : 'Plan fee credit'}</span><span class="money">${money(t.plan)}</span></div>` : ''}
@@ -1740,7 +1778,7 @@ function vPresent() {
     <li><b>Follow-up.</b> We check in afterwards and stand behind the guarantee above.</li>
   </ol></div></div>
 
-  ${tC.frozen ? `<div class="mut" style="margin:4px 0 10px">The estimate as sent${tC.frozen.number ? ' (#' + esc(tC.frozen.number) + ')' : ''} on ${esc(new Date(tC.frozen.at).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' }))}. To change a level, we reissue it.</div>` : ''}
+  ${tC.frozen ? `<div class="mut" style="margin:4px 0 10px">Estimate${tC.frozen.number ? ' #' + esc(tC.frozen.number) : ''}, prepared ${esc(new Date(tC.frozen.at).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' }))}. To change a level, we reissue it.</div>` : ''}
   ${anyTier && ready && !tC.frozen ? `<h2 class="cv-area" style="font-size:28px">Your investment</h2><div class="tiers" style="margin:0 0 10px">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our recommended finish', P: 'Premium materials and finishes' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
    <div class="mut">Totals include GST${logiWords(tC).length ? ', ' + andList(logiWords(tC)) : ''}. Choose one level for everything, or mix and match above.</div>` : ''}
   ${!anyTier && ready && logiWords(tC).length ? `<div class="mut" style="margin-top:6px">Includes GST, ${andList(logiWords(tC))}.</div>` : ''}
@@ -1924,9 +1962,11 @@ function buildPayload() {
           const sid = own || r.parts[0].sid, est = estHtml(estRows(a, it, t, r.parts, r));
           lines.push({ itemId: sid, name: nm, card: !!own, description: cardHtml(E.S[sid]) + est, est, price: r.sell, quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +r.parts.reduce((x, p) => x + p.ph, 0).toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: r.parts.some(p => p.mode === 'assess'), sortOrder: sort++ });
         } else {
-          const p = r.parts[0], s = E.S[p.sid], est = estHtml(estRows(a, it, t, [p], r));
+          // a service that has left the price data: the line is shown as such (the estimate is held), never a crash
+          if (!r.parts.length) return;
+          const p = r.parts[0], s = E.S[p.sid] || { name: it.label || 'Service no longer in the price data', local_card: true, missing: true }, est = estHtml(estRows(a, it, t, [p], r));
           // a service redefined in the app (Premier patio and wall) keeps its own name and text instead of the old Homeworks card's
-          lines.push({ itemId: p.sid, name: it.label ? it.label : s.local_card ? s.name : it.kind === 'family' ? `${title} | ${tierLabel}` : s.name, card: !s.local_card, local: !!s.local_card, description: cardHtml(s) + est, est, price: r.sell, quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
+          lines.push({ itemId: s.missing ? null : p.sid, name: it.label ? it.label : s.local_card ? s.name : it.kind === 'family' ? `${title} | ${tierLabel}` : s.name, card: !s.local_card, local: !!s.local_card, description: cardHtml(s) + est, est, price: r.sell, quantity: r.visits || 1, taxPercent1: 5, budgetedHours: +p.ph.toFixed(2), include: t === ch || t === 'X', area: a.name, tier: t, assess: p.mode === 'assess', sortOrder: sort++ });
         }
         if (t !== ch && t !== 'X') { offs.push(`${tierLabel} ${money(r.sell)} · ${num(r.ph, 1)} h`); return; }
         const b = { t: `${title}${tierLabel ? ' | ' + tierLabel : ''}`, sub: `selected · ${money(r.sell)} · ${num(r.ph, 2)} h${r.recurring ? ' · per visit' + (r.visits > 1 ? ', ' + r.visits + ' visits' : '') : ''}`, li: [] };
@@ -1995,7 +2035,8 @@ function buildPayload() {
 }
 
 function vSend() {
-  const t = TOT(job), pl = buildPayload(), nBlock = blockCount(t);
+  const t = TOT(job), nBlock = blockCount(t);
+  let pl; try { pl = exportEstimate(); } catch (err) { console.error(err); return `<h1>Review and send</h1>${issuesHtml(t)}<div class="flag big">This estimate cannot be prepared for sending: ${esc(err.message)}. Fix or replace the item above, then come back.</div><div class="bar"><button class="s o" data-act="go" data-v="site">Back to the site walk</button></div>`; }
   const checks = [
     [!!job.client.name, 'Client name'], [!!(job.client.email || job.client.phone), 'Email or phone'], [!!job.prop.street, 'Property address'],
     [job.areas.some(a => a.items.length) || job.plan === 'charge', 'At least one item'], [!nBlock, nBlock ? `${nBlock} missing ${nBlock > 1 ? 'entries' : 'entry'}` : 'All measurements entered'],
@@ -2024,8 +2065,21 @@ function vSend() {
     <div class="bar"><button class="s d" data-act="delJob">Delete this estimate</button></div></div>`;
 }
 // the job file is INTERNAL: it carries private notes, costs and every photo (crew photos too, marked hidden from the client)
+// the estimate as it is exported and sent: for an estimate already in Homeworks and not being revised, exactly the copy
+// that went (repair: a reissued or older estimate showed one price and exported another). An estimate recorded at its sent
+// price before copies were kept: today's lines are used only if they give the same total, else it must be revised first.
+function exportEstimate() {
+  const t = TOT(job);
+  if (t.frozen) {
+    if (job.issued.estimate) return job.issued.estimate;
+    const pl = buildPayload();
+    if (Math.abs((pl.totals.total || 0) - (t.total || 0)) < 0.005) { job.issued.estimate = JSON.parse(JSON.stringify(pl)); persist(job); return pl; }
+    throw new Error(`prices changed since estimate ${job.issued.number ? '#' + job.issued.number + ' ' : ''}was prepared (${money(t.total)} then, ${money(pl.totals.total)} now). Edit it to start a revision`);
+  }
+  return buildPayload();
+}
 async function jobFile() {
-  const pl = buildPayload();
+  const pl = exportEstimate();
   const photos = [], missing = [];
   for (const a of job.areas) for (const id of a.photos) { const p = await DB.get('photos', id).catch(() => null); const name = `${a.name.replace(/\W+/g, '-')}-${id}.jpg`; if (p && p.dataUrl) photos.push(Object.assign({ name, area: a.name, dataUrl: p.dataUrl }, (a.hidePhotos || []).includes(id) ? { clientHidden: true } : {})); else missing.push(name); }
   const expected = job.areas.reduce((n, a) => n + a.photos.length, 0);
@@ -2033,7 +2087,7 @@ async function jobFile() {
   const file = { format: 'oc-estimate', v: 1, internal: 'INTERNAL: private notes, costs and crew photos. Do not send to the client.', exported: new Date().toISOString(), app: APP_VERSION, data: M.version,
     photoCount: { expected, included: photos.length, clientHidden: photos.filter(x => x.clientHidden).length, missing },
     customer: { homeworksId: job.client.hwId || null, propertyId: job.prop.hwPropId || null, fullName: job.client.name.trim(), email: job.client.email.trim(), phone: job.client.phone.trim(), address: { street1: job.prop.street.trim(), city: job.prop.city.trim(), state: 'BC', zip: job.prop.zip.trim(), country: 'CA' } },
-    jobId: job.id, estimate: TOT(job).frozen && job.issued.estimate ? job.issued.estimate : pl, photos };
+    jobId: job.id, estimate: pl, photos };
   const name = `internal-estimate-${(job.client.name || 'client').replace(/\W+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
   return new File([JSON.stringify(file)], name, { type: 'application/json' });
 }
