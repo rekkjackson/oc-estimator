@@ -482,7 +482,8 @@ def retest120(p):
       OCHW.findCustomers = async () => [{ id: 5001, fullName: 'QA Retest', email: 'qa@example.invalid', status: 'ACTIVE', address: { street1: '100 Sample Road', city: 'Parksville' }, properties: [{ id: 7001, deletedStatus: 'ACTIVE', address: { street1: '100 Sample Road', street2: '', city: 'Parksville' } }] }];
       OCHW.upload = async (jf, cust, prop, log, onP) => { const P = jf.progress || {}; jf.progress = P; P.draft = { id: HWSIM.drafts.length + 1, number: 900 + HWSIM.drafts.length };
         HWSIM.drafts.push({ pre: jf.estimate.totals.pre, total: jf.estimate.totals.total }); await onP(P);
-        return { ok: true, created: true, verified: true, id: P.draft.id, number: P.draft.number, problems: [], customerId: typeof cust === 'number' ? cust : 5001, propertyId: typeof prop === 'number' ? prop : 7001 }; };"""
+        return { ok: true, created: true, verified: true, id: P.draft.id, number: P.draft.number, problems: [], customerId: typeof cust === 'number' ? cust : 5001, propertyId: typeof prop === 'number' ? prop : 7001 }; };
+      true"""  # end on a value: Playwright calls an expression that ends in a function
     def send(pg):
         pg.evaluate(mock)
         go(pg, 'send')
