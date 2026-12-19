@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.18';
+const APP_VERSION = '2026.12.18b';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -523,7 +523,7 @@ async function hwFind(q) {
 }
 // the property: the linked one, or the only one whose full address and unit match; otherwise the estimator picks (audit 04)
 function hwProps() {
-  const c = HWS.jf.customer, m = HWS.matches.find(x => x.id === HWS.choice), props = m ? (m.properties || []).filter(p => !p.status || p.status === 'ACTIVE') : [];
+  const c = HWS.jf.customer, m = HWS.matches.find(x => x.id === HWS.choice), props = m ? (m.properties || []).filter(OCHW.propLive) : [];
   if (!HWS.propSet && (HWS.prop == null || (typeof HWS.prop === 'number' && !props.some(p => p.id === HWS.prop)))) HWS.prop = OCHW.pickProperty(c, props);
   return props;
 }

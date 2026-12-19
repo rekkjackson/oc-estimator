@@ -74,9 +74,18 @@ const run = (S, jf, progress) => vm.runInNewContext('(' + fragment.trim() + ')',
   check('linked property is kept', OCHW.pickProperty({ propertyId: 12, address: { street1: '100 Sample Road Unit B' } }, props) === 12);
   check('full address and unit pick the property', OCHW.pickProperty({ address: { street1: '100 Sample Rd., Unit B' } }, [{ id: 11, address: { street1: '100 Sample Rd Unit A' } }, { id: 12, address: { street1: '100 Sample Rd', street2: '#B' } }]) === 12);
   check('no exact match: the estimator chooses', OCHW.pickProperty({ address: { street1: '100 Sample Road' } }, props) === null);
-  check('a deleted property is never picked', OCHW.pickProperty({ address: { street1: '100 Sample Road Unit B' } }, [{ id: 12, status: 'DELETED', address: { street1: '100 Sample Road Unit B' } }]) === 'new');
+  check('a deleted property is never picked', OCHW.pickProperty({ address: { street1: '100 Sample Road Unit B' } }, [{ id: 12, deletedStatus: 'DELETED', address: { street1: '100 Sample Road Unit B' } }]) === 'new');
   check('an inactive customer does not win on name and email alone', OCHW.score({ fullName: 'A B', email: 'a@b.ca' }, { fullName: 'A B', email: 'a@b.ca', status: 'INACTIVE' }) < 3);
   check('a phone number counts toward the match', OCHW.score({ phone: '(250) 555-0100' }, { cell: '+1 250 555 0100', status: 'ACTIVE' }) >= 3);
+  // every field the app asks Homeworks for exists (checked against the live schema, 2026-12-18). Property has deletedStatus, not status.
+  const FIELDS = { Customer: 'id fullName email phone cell status address properties isDeleted', Property: 'id name deletedStatus address isDeleted', Address: 'street1 street2 city state zip country',
+    Estimate: 'id number status isSent isDeleted subtotal tax total lineItems customer property', EstimateLineItem: 'id sortOrder isIncluded name price quantity budgetedHours description' };
+  const ok = (t, list) => list.every(f => FIELDS[t].split(' ').includes(f));
+  const cf = hw.match(/const CF = '([^']+)'/)[1], pf = cf.match(/properties \{ ([^{}]+?) address/)[1].trim().split(/\s+/), cust = cf.replace(/\{[^{}]*\}/g, '').replace(/\{[^{}]*\}/g, '').trim().split(/\s+/).filter(x => x);
+  check('customer search asks only for real customer fields', ok('Customer', cust), cust);
+  check('customer search asks only for real property fields', ok('Property', pf), pf);
+  [...hw.matchAll(/lineItems \{ ([^}]+) \}/g)].forEach(m => check('line read-back fields exist', ok('EstimateLineItem', m[1].trim().split(/\s+/)), m[1]));
+  [...hw.matchAll(/estimates\(take: 1, where: \{ id: \{ equals: [^}]+\} \} \) \{ ([^{}]+?)(?: lineItems| \})/g)].forEach(m => check('estimate read-back fields exist', ok('Estimate', m[1].trim().split(/\s+/)), m[1]));
   console.log(JSON.stringify({ checked: n, failed: fails }));
   process.exit(fails ? 1 : 0);
 })();

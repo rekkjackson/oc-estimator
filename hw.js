@@ -115,7 +115,7 @@
   const disconnect = () => put({ access: null, refresh: null, exp: 0, rexp: 0, company: null, user: null });
 
   // ---------- upload (same steps as the Send page) ----------
-  const CF = 'id fullName email phone cell status address { street1 street2 city zip } properties { id name status address { street1 street2 city zip } }';
+  const CF = 'id fullName email phone cell status address { street1 street2 city zip } properties { id name deletedStatus address { street1 street2 city zip } }';
   async function findCustomers(c, q) {
     const name = (q != null ? q : c.fullName || '').trim(), OR = [];
     if (name) OR.push({ fullName: { contains: name } });
@@ -143,8 +143,10 @@
   }
   // the property for this estimate: the one already linked, else the single property whose full address (unit included)
   // matches; null when the estimator has to choose (audit 04: unit B was matched to unit A on the first ten characters)
+  // Homeworks marks a property's state in deletedStatus (Property has no status field)
+  const propLive = p => (p.deletedStatus || p.status || 'ACTIVE') === 'ACTIVE';
   function pickProperty(c, props) {
-    const live = (props || []).filter(p => !p.status || p.status === 'ACTIVE');
+    const live = (props || []).filter(propLive);
     if (c.propertyId && live.some(p => p.id === c.propertyId)) return c.propertyId;
     const want = normAddr(c.address); if (!want) return live.length ? null : 'none';
     const hit = live.filter(p => normAddr(p.address) === want);
@@ -275,6 +277,6 @@
     return (d.customers || []).map(c => ({ id: c.id, n: c.fullName, e: c.email || '', ph: c.phone || c.cell || '', a: c.address && c.address.street1 || '', c: c.address && c.address.city || '', z: c.address && c.address.zip || '',
       p: (c.properties || []).map(q => ({ id: q.id, n: q.name, a: q.address && q.address.street1 || '', c: q.address && q.address.city || '', z: q.address && q.address.zip || '' })) }));
   }
-  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, customerList, score, pickProperty, normAddr, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
+  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, customerList, score, pickProperty, propLive, normAddr, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);
