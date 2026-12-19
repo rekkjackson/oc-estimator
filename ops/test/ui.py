@@ -561,7 +561,128 @@ def retest120(p):
     b.close()
 
 
-SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120}
+def retest121(p):
+    """Independent retest of 2026.12.19c: the unit shows wherever people read the address (Site, proposal, PDF, crew sheet,
+    job list, search) and two units at one street are told apart; a full phone number shared by two Homeworks customers
+    always waits for a choice. The send panel runs the real customer search and pick against a stand-in Homeworks."""
+    import io
+    def job_file(pg):
+        with pg.expect_download() as d:
+            go(pg, 'send'); pg.locator('[data-act=download]').first.click()
+        path = os.path.join(tempfile.mkdtemp(), 'job.json'); d.value.save_as(path); jf = json.load(open(path)); os.remove(path)
+        return jf
+    def leave_client(pg):
+        if pg.evaluate("document.body.classList.contains('client')"):
+            pg.locator('[data-act=pinOpen]').first.click(); pg.wait_for_timeout(300)
+            for k in exit_pin():
+                pg.locator(f'[data-act=pinKey][data-k="{k}"]').first.click(); pg.wait_for_timeout(100)
+            pg.wait_for_timeout(400)
+    def fill_client(pg, name, street, unit, phone='', email=''):
+        go(pg, 'client')
+        for f, v in [('client.name', name), ('client.email', email), ('client.phone', phone), ('prop.street', street), ('prop.unit', unit)]:
+            pg.fill(f'[data-bind="{f}"]', v); pg.dispatch_event(f'[data-bind="{f}"]', 'change'); pg.wait_for_timeout(120)
+        if pg.locator('select[data-bind="prop.city"]').count():
+            pg.select_option('select[data-bind="prop.city"]', 'Parksville'); pg.wait_for_timeout(200)
+    def new_job(pg):
+        go(pg, 'jobs'); pg.locator('[data-act=newJob]').first.click(); pg.wait_for_timeout(600)
+
+    b, pg, errs = open_app(p, demo=False)
+    if pg.locator('[data-act=newJob]').count():
+        pg.locator('[data-act=newJob]').first.click(); pg.wait_for_timeout(600)
+    fill_client(pg, 'QA Unit', '100 Sample Road', 'Unit B')
+    new_area(pg); add_work(pg, *RETEST_SVC)
+    want = '100 Sample Road, Unit B, Parksville'
+    go(pg, 'site'); site = pg.inner_text('#main')
+    check('121: Site shows the unit', want in site, site[:300])
+    href = pg.locator('#main a[href*="google.com/maps"]').first.get_attribute('href') or ''
+    check('121: directions are routed as before (street and town, no unit)', 'Unit' not in href and '100%20Sample%20Road' in href, href)
+    check('121: header shows the unit', 'Unit B' in pg.inner_text('#hSub'), pg.inner_text('#hSub'))
+    go(pg, 'present'); lead = pg.locator('.lead').first.inner_text() if pg.locator('.lead').count() else ''
+    check('121: proposal shows the unit', want in lead, lead)
+    pdf = pg.pdf(format='Letter', print_background=True)
+    try:
+        from pypdf import PdfReader
+        r = PdfReader(io.BytesIO(pdf)); txt = ' '.join(pg_.extract_text() or '' for pg_ in r.pages)
+        check('121: the printed proposal (Letter PDF) shows the unit', 'Unit B' in txt, txt[:300])
+    except ImportError:
+        check('121: pypdf is installed for the PDF check', False)
+    leave_client(pg)
+    jf = job_file(pg)
+    check('121: crew sheet shows the unit', 'Unit B' in jf['estimate'].get('crewText', ''), jf['estimate'].get('crewText', '')[:200])
+    check('121: the job file keeps street1 and street2 separate', jf['customer']['address']['street1'] == '100 Sample Road' and jf['customer']['address']['street2'] == 'Unit B', jf['customer']['address'])
+    # a second unit at the same street, and one with no unit; enough estimates for the job list search box
+    new_job(pg); fill_client(pg, 'QA Unit A', '100 Sample Road', 'Unit A')
+    new_job(pg); fill_client(pg, 'QA No Unit', '200 Sample Road', '')
+    go(pg, 'site'); site2 = pg.inner_text('#main')
+    check('121: a blank unit leaves no extra comma', '200 Sample Road, Parksville' in site2 and ', ,' not in site2, site2[:300])
+    for i in range(5):
+        new_job(pg); fill_client(pg, f'QA Filler {i}', f'{300 + i} Other Street', '')
+    go(pg, 'jobs'); lst = pg.inner_text('#main')
+    check('121: the job list tells the two units apart', '100 Sample Road, Unit B' in lst and '100 Sample Road, Unit A' in lst, lst[:500])
+    check('121: the job list shows no stray comma for a blank unit', ', ,' not in lst and '200 Sample Road ·' in lst, lst[:500])
+    if pg.locator('#jobFind').count():
+        pg.fill('#jobFind', 'Unit B'); pg.dispatch_event('#jobFind', 'input'); pg.wait_for_timeout(400)
+        hits = pg.inner_text('#main')
+        check('121: search finds the estimate by unit', 'QA Unit' in hits and 'Unit B' in hits and 'QA Unit A' not in hits, hits[:400])
+        pg.fill('#jobFind', '100 Sample Road Parksville'); pg.dispatch_event('#jobFind', 'input'); pg.wait_for_timeout(400)
+        check('121: search by street and town still works', 'QA Unit A' in pg.inner_text('#main'), pg.inner_text('#main')[:300])
+        pg.fill('#jobFind', ''); pg.dispatch_event('#jobFind', 'input'); pg.wait_for_timeout(300)
+    else:
+        check('121: the job list offers search', False, 'no search box')
+    check('121 (addresses): no script errors', not errs, '; '.join(errs))
+    b.close()
+
+    # ---- a shared phone number: the real search and pick, against stand-in Homeworks records
+    people = [
+        {'id': 71, 'fullName': 'Jamie Example', 'email': 'jamie@example.invalid', 'phone': '(250) 555-0101', 'cell': '', 'status': 'ACTIVE', 'address': {'street1': '100 Sample Road', 'street2': '', 'city': 'Parksville', 'zip': ''}, 'properties': []},
+        {'id': 72, 'fullName': 'Morgan Example', 'email': '', 'phone': '250.555.0101', 'cell': '', 'status': 'ACTIVE', 'address': {'street1': '100 Sample Road', 'street2': '', 'city': 'Parksville', 'zip': ''}, 'properties': []}]
+    def hw(route):
+        body = json.loads(route.request.post_data or '{}'); w = (body.get('variables') or {}).get('w') or {}
+        def hit(m, o):
+            for k, v in o.items():
+                if k == 'address':
+                    return str(v['street1']['contains']).lower() in m['address']['street1'].lower()
+                if k == 'id':
+                    return m['id'] == v.get('equals')
+                c = v.get('contains', v.get('equals'))
+                if c is not None and str(c).lower() in str(m.get(k) or '').lower():
+                    return True
+            return False
+        out = [m for m in people if any(hit(m, o) for o in (w.get('OR') or []))]
+        route.fulfill(status=200, content_type='application/json', body=json.dumps({'data': {'customers': out}}))
+    def panel(name, phone, email=''):
+        b, pg, errs = open_app(p, demo=False)
+        pg.route('https://hw.test/**', hw)
+        pg.evaluate("""() => { localStorage.setItem('oce-hw', JSON.stringify({ access: 'test', exp: Date.now() + 3600e3 })); localStorage.setItem('oce-hw-gql', 'https://hw.test/graphql'); }""")
+        if pg.locator('[data-act=newJob]').count():
+            pg.locator('[data-act=newJob]').first.click(); pg.wait_for_timeout(600)
+        fill_client(pg, name, '100 Sample Road', '', phone, email)
+        new_area(pg); add_work(pg, *RETEST_SVC)
+        go(pg, 'send'); pg.click('[data-act=sendHW]'); pg.wait_for_timeout(600)
+        if pg.locator('[data-ovr]').count():
+            pg.fill('[data-ovr]', 'retest of the shared phone rule'); pg.dispatch_event('[data-ovr]', 'input')
+            pg.click('[data-act=sendOverride]'); pg.wait_for_timeout(600)
+        pg.wait_for_selector('[data-act=hwPick]', timeout=8000); pg.wait_for_timeout(500)
+        st = {'listed': pg.evaluate("[...document.querySelectorAll('[data-act=hwPick]')].map(x => x.dataset.v)"),
+              'chosen': pg.evaluate("[...document.querySelectorAll('[data-act=hwPick].on')].map(x => x.dataset.v)"),
+              'create': pg.locator('[data-act=hwGo]').first.is_enabled()}
+        return b, pg, errs, st
+    b, pg, errs, st = panel('Jamie Example', '2505550101')
+    check('121: the search returns both customers on the shared number', {'71', '72'} <= set(st['listed']), st)
+    check('121: an exact name on a shared number waits for a choice (nothing preselected, Create off)', st['chosen'] in ([], ['new']) and '71' not in st['chosen'] and not st['create'], st)
+    pg.locator('[data-act=hwPick][data-v="71"]').first.click(); pg.wait_for_timeout(300)
+    if pg.locator('[data-act=hwProp][data-v=new]').count():
+        pg.locator('[data-act=hwProp][data-v=new]').first.click(); pg.wait_for_timeout(300)
+    check('121: Derek can still choose the customer by hand', pg.evaluate("[...document.querySelectorAll('[data-act=hwPick].on')].map(x => x.dataset.v)") == ['71'] and pg.locator('[data-act=hwGo]').first.is_enabled())
+    check('121 (shared phone): no script errors', not errs, '; '.join(errs)); b.close()
+    b, pg, errs, st = panel('Someone New', '250-555-0101')
+    check('121: an unrelated name on the shared number waits', '71' not in st['chosen'] and '72' not in st['chosen'] and not st['create'], st); b.close()
+    people.pop()  # control: Morgan moves to another number, Jamie alone has it
+    b, pg, errs, st = panel('Jamie Example', '2505550101', 'jamie@example.invalid')
+    check('121: control: one customer on the number with the exact name and email is still preselected', st['chosen'] == ['71'], st); b.close()
+
+
+SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120, 'retest121': retest121}
 if __name__ == '__main__':
     want = sys.argv[1:] or list(SECTIONS)
     with sync_playwright() as p:

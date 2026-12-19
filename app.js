@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19c';
+const APP_VERSION = '2026.12.19d';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -145,7 +145,7 @@ function saveBar() {
 }
 // a quiet confirmation under the client name that the last change is stored on the tablet
 let tickT = null;
-function savedTick() { const el = $('#hSub'); if (!el || !job) return; el.dataset.base = job.prop.street || 'No address yet'; el.textContent = el.dataset.base + ' · Saved'; clearTimeout(tickT); tickT = setTimeout(() => { el.textContent = el.dataset.base; }, 1500); }
+function savedTick() { const el = $('#hSub'); if (!el || !job) return; el.dataset.base = (job.prop.street && addrLine({ street: job.prop.street, unit: job.prop.unit }, false)) || 'No address yet'; el.textContent = el.dataset.base + ' · Saved'; clearTimeout(tickT); tickT = setTimeout(() => { el.textContent = el.dataset.base; }, 1500); }
 // write straight away when the app is hidden, switched away from or closed
 function flushSave() { clearTimeout(saveTimer); return writePending(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
@@ -385,7 +385,7 @@ function confidence0(j) {
 function updateHeader() {
   if (!job || !E) { $('#hTitle').textContent = 'Estimator'; $('#hSub').textContent = ''; $('#hTotal').textContent = ''; return; }
   $('#hTitle').textContent = job.client.name || 'New estimate';
-  $('#hSub').textContent = [job.prop.street, job.prop.unit].filter(Boolean).join(', ') || 'No address yet';
+  $('#hSub').textContent = (job.prop.street && addrLine({ street: job.prop.street, unit: job.prop.unit }, false)) || 'No address yet';
   // price comes last in the proposal: keep it out of the header while the client is looking
   const t = TOT(job); $('#hTotal').textContent = view === 'present' ? '' : t.total ? money0(t.total) : '';
 }
@@ -647,7 +647,7 @@ function jcSheet() {
   const n = JC.sel.size, photos = jobs.filter(j => JC.sel.has(j.id)).reduce((a, j) => a + j.areas.reduce((b, x) => b + (x.photos || []).length, 0), 0);
   const tag = j => j.hw && j.hw.complete ? `<span class="tag">draft #${esc(j.hw.number)} in Homeworks</span>` : j.status === 'exported' ? '<span class="tag">job file saved</span>' : '<span class="tag w">not sent</span>';
   return head + `<div class="mut sm">Removes estimates and their photos from this tablet only. Homeworks is not changed. Preselected: demo estimates, and estimates already in Homeworks that have not changed for 30 days.</div>
-  ${[...jobs].sort((a, b) => (a.updated || '').localeCompare(b.updated || '')).map(j => `<label class="cfrow drrow"><input type="checkbox" data-jc="${j.id}" ${JC.sel.has(j.id) ? 'checked' : ''}><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b> ${tag(j)}<div class="mut sm">${esc(j.prop.street || 'No address')} · last changed ${esc(ago(Math.floor((Date.now() - new Date(j.updated || 0).getTime()) / 86400000)))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items · ${j.areas.reduce((a, x) => a + (x.photos || []).length, 0)} photos</div></div></label>`).join('')}
+  ${[...jobs].sort((a, b) => (a.updated || '').localeCompare(b.updated || '')).map(j => `<label class="cfrow drrow"><input type="checkbox" data-jc="${j.id}" ${JC.sel.has(j.id) ? 'checked' : ''}><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b> ${tag(j)}<div class="mut sm">${esc((j.prop.street && addrLine({ street: j.prop.street, unit: j.prop.unit }, false)) || 'No address')} · last changed ${esc(ago(Math.floor((Date.now() - new Date(j.updated || 0).getTime()) / 86400000)))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items · ${j.areas.reduce((a, x) => a + (x.photos || []).length, 0)} photos</div></div></label>`).join('')}
   <div class="bar" style="margin-top:12px"><button class="o" data-act="backup">Save a backup first</button><button class="d" data-act="jcDel" ${n ? '' : 'disabled'}>Delete ${n} estimate${n === 1 ? '' : 's'}${photos ? ` and ${photos} photo${photos === 1 ? '' : 's'}` : ''}</button></div>`;
 }
 // ---------- direct send to Homeworks ----------
@@ -695,7 +695,7 @@ function hwSheet() {
   <button class="opt ${H.choice === 'new' ? 'on' : ''}" data-act="hwPick" data-v="new"><b>Create new customer</b><span class="mut sm">${esc(c.fullName || 'No name')} · ${esc([c.email, c.phone].filter(Boolean).join(' · ') || 'no contact details')}</span></button>
   <div class="row" style="margin-top:6px"><label>Search another name<input id="hwQ" type="search"></label></div><div class="bar"><button class="s o" data-act="hwFind">Search</button></div>
   <h3>Property</h3>${H.prop == null ? `<div class="flag">No property matches ${esc([c.address.street1, c.address.street2].filter(Boolean).join(' ') || 'the address')} exactly, unit included. Pick one.</div>` : ''}${props.map(p => `<button class="opt ${H.prop === p.id ? 'on' : ''}" data-act="hwProp" data-v="${p.id}"><b>${esc(p.name || 'Property')}</b><span class="mut sm">${esc([p.address && [p.address.street1, p.address.street2].filter(Boolean).join(' '), p.address && p.address.city].filter(Boolean).join(', '))}</span></button>`).join('')}
-  ${c.address.street1 ? `<button class="opt ${H.prop === 'new' ? 'on' : ''}" data-act="hwProp" data-v="new"><b>Add property</b><span class="mut sm">${esc([c.address.street1, c.address.city].filter(Boolean).join(', '))}</span></button>` : ''}
+  ${c.address.street1 ? `<button class="opt ${H.prop === 'new' ? 'on' : ''}" data-act="hwProp" data-v="new"><b>Add property</b><span class="mut sm">${esc([c.address.street1, c.address.street2, c.address.city].filter(Boolean).join(', '))}</span></button>` : ''}
   <button class="opt ${H.prop === 'none' ? 'on' : ''}" data-act="hwProp" data-v="none"><b>No property on the lines</b></button>
   ${!c.fullName && H.choice === 'new' ? '<div class="flag">Add the client name before creating a new customer.</div>' : ''}
   ${job.hwPending && job.hwPending.progress && job.hwPending.progress.draft ? `<div class="flag">An earlier try made draft #${esc(job.hwPending.progress.draft.number)} and did not finish. Sending the same estimate again finishes that draft instead of making another.</div>` : ''}
@@ -765,9 +765,9 @@ function vJobs() {
   return `<h1>Estimates</h1>
   <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
-  <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
+  <div class="card">${list.length ? list.filter(j => !JOBQ || (h => JOBQ.toLowerCase().split(/[\s,]+/).filter(Boolean).every(w => h.includes(w)))([j.client.name, j.prop.street, j.prop.unit, j.prop.city, j.prop.zip].filter(Boolean).join(' ').toLowerCase())).map(j => {
     let t; try { t = TOT(j); } catch (err) { t = { total: 0 }; } // a damaged estimate still lists and opens for repair
-    return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${j.hw && j.hw.complete ? ` · <span class="tag ${j.hw.verified === false ? 'w' : ''}">draft #${esc(j.hw.number)} in Homeworks${j.hw.verified === false ? ', check it' : j.hw.verified ? ', checked' : ''}</span>` : j.hw ? ` · <span class="tag w">draft #${esc(j.hw.number)} unfinished</span>` : ''}${j.revising ? ' · <span class="tag w">revision</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
+    return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc((j.prop.street && addrLine({ street: j.prop.street, unit: j.prop.unit }, false)) || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${j.hw && j.hw.complete ? ` · <span class="tag ${j.hw.verified === false ? 'w' : ''}">draft #${esc(j.hw.number)} in Homeworks${j.hw.verified === false ? ', check it' : j.hw.verified ? ', checked' : ''}</span>` : j.hw ? ` · <span class="tag w">draft #${esc(j.hw.number)} unfinished</span>` : ''}${j.revising ? ' · <span class="tag w">revision</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
       <div class="p money">${money0(t.total)}</div>${j.prop.street ? `<a class="btn s o" href="${esc(mapsUrl(j.prop))}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
   <div class="card"><h2>Backup</h2><div class="mut">Estimates live on this tablet only. Save a backup now and then (Drive, email or a computer). Restoring adds any estimates that aren't on the tablet already and keeps the ones that are.</div>
@@ -804,8 +804,11 @@ function suggHtml(sg, areaOpts) {
 // on site: directions, call or text, and quick notes (Dec 2026: there was no way to get directions, and the notes were at the bottom of each area)
 const NOTE_CHIPS = ['Gate or side access', 'Dog in the yard', 'Park on the street', 'Heavy leaves', 'Lots of weeds', 'Overgrown shrubs', 'Moss in the lawn', 'Steep or slippery', 'Big debris pile', 'Hose tap nearby'];
 const VISIT_CHIPS = ['Call before arriving', 'Wants it done soon', 'Wants spring and fall', 'Watching the budget', 'Send photos after', 'Gate code or lock box'];
-const addrLine = p => [p.street, p.city, p.zip].filter(Boolean).join(', ');
-const mapsUrl = p => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(addrLine(p) + ', BC, Canada');
+// one formatter for every address people read (retest 121): street, unit, town, then postal code where the view shows it.
+// Map routing keeps its own line without the unit; the job file and Homeworks keep street1 and street2 separate.
+const addrLine = (p, zip = true) => [p.street, p.unit, p.city, zip && p.zip].map(x => String(x || '').trim()).filter(Boolean).join(', ');
+const routeLine = p => [p.street, p.city, p.zip].filter(Boolean).join(', ');
+const mapsUrl = p => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(routeLine(p) + ', BC, Canada');
 const phoneDigits = c => String(c.phone || c.cell || '').replace(/[^\d+]/g, '');
 function noteChips(scope) {
   const list = scope === 'job' ? VISIT_CHIPS : NOTE_CHIPS, cur = String((scope === 'job' ? job.notes : (area() || {}).notes) || '').split('\n').map(x => x.trim());
@@ -1754,7 +1757,7 @@ function vPresent() {
   const obs = observations(), days = Math.max(1, Math.ceil(tC.crewDays || 0));
   return `<div class="cv">
   <div class="cover"><div><img class="wm" src="icons/logo-white.png" alt="Outside Concepts Landscaping"><h1>${esc(job.client.name ? 'Landscape proposal for ' + job.client.name : 'Your landscape proposal')}</h1>
-    <div class="lead">${esc([job.prop.street, job.prop.city].filter(Boolean).join(', '))}${job.prop.street ? ' · ' : ''}${today.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</div></div>
+    <div class="lead">${esc(addrLine(job.prop, false))}${job.prop.street ? ' · ' : ''}${today.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</div></div>
     ${ready ? '<button class="s o noprint" data-act="print">Save as PDF</button>' : ''}</div>
 
   ${photos.length || obs.length ? `<h2 class="cv-area">Your property</h2>${photos.length ? `<div class="cv-photos">${photos.map(p => `<figure><img data-photo="${esc(p.id)}" alt="${esc(p.a)}"><figcaption>${esc(p.a)}</figcaption></figure>`).join('')}</div>` : ''}${obs.length ? `<div class="cv-item"><div class="body"><div class="mut">What we noted on site</div><ul>${obs.map(o => `<li>${esc(o)}</li>`).join('')}</ul></div></div>` : ''}` : ''}
@@ -1921,7 +1924,7 @@ function crewSheet(j) {
   if (ord.length) blocks.push({ h: 1, t: 'Materials to order (whole job)', li: ord.map(x => `${x.name}: ${num(x.q, 2)} ${x.unit}`) });
   const lg = (tot.logi || []).filter(x => x.on && x.key !== 'travel' && !/fuel/i.test(x.label) && (x.sell > 0 || x.q > 0));
   if (lg.length) blocks.push({ h: 1, t: 'Deliveries and disposal', li: lg.map(x => `${x.label}: ${num(x.q, 2)} ${x.unit}`) });
-  const head = { h: 1, t: 'Crew sheet', sub: [j.client.name, [j.prop.street, j.prop.city].filter(Boolean).join(', ')].filter(Boolean).join(' · '), li: [`${num(tot.ph, 1)} person-hours · about ${num(tot.crewDays, 1)} days for a crew of ${j.settings.crew}`].concat(j.prop.notes ? ['Property: ' + j.prop.notes] : []) };
+  const head = { h: 1, t: 'Crew sheet', sub: [j.client.name, addrLine(j.prop, false)].filter(Boolean).join(' · '), li: [`${num(tot.ph, 1)} person-hours · about ${num(tot.crewDays, 1)} days for a crew of ${j.settings.crew}`].concat(j.prop.notes ? ['Property: ' + j.prop.notes] : []) };
   const all = [head].concat(blocks);
   return { html: notesHtml(all), text: notesText(all) };
 }

@@ -155,6 +155,13 @@
   // the customer to preselect: one active match, clearly ahead of the next, in the typed town. Several close matches, or
   // a match in another town, wait for the estimator (null). No candidate at all: a new customer.
   function autoPick(c, matches) {
+    // a full phone number shared by two or more returned customers: the estimator chooses, even when a name or email matches
+    // exactly (retest 121). Each customer counts once, phone and cell together; an estimate already linked to one keeps it.
+    const want = [c.phone, c.cell].map(x => String(x || '').replace(/\D/g, '')).filter(x => x.length >= 10).map(digits);
+    if (want.length && !(c.homeworksId && (matches || []).some(m => m.id === c.homeworksId))) {
+      const sharing = (matches || []).filter(m => [m.phone, m.cell].some(x => { const d = String(x || '').replace(/\D/g, ''); return d.length >= 10 && want.includes(digits(d)); }));
+      if (sharing.length > 1) return null;
+    }
     const sc = (matches || []).map(m => ({ m, s: score(c, m) })).sort((a, b) => b.s - a.s);
     const top = sc[0];
     const lower = x => String(x || '').trim().toLowerCase(), alsoNamed = m => (c.homeworksId && m.id === c.homeworksId) || (c.email && lower(m.email) === lower(c.email)) || (c.fullName && lower(m.fullName) === lower(c.fullName));

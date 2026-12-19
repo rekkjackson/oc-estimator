@@ -204,6 +204,35 @@ async function sendUntil(S, jf, tries = 4) { let r; for (let k = 0; k < tries; k
     check('the search asks Homeworks by phone', calls.some(b => (b.variables.w.OR || []).some(o => o.phone && o.phone.contains === '0142')));
   }
 
+  // ---------- retest 121, item 2: a full phone number shared by returned customers always waits ----------
+  { const people = [
+      { id: 71, fullName: 'Jamie Example', email: 'jamie@example.invalid', phone: '(250) 555-0101', cell: '', status: 'ACTIVE', address: { street1: '100 Sample Road', city: 'Parksville' }, properties: [] },
+      { id: 72, fullName: 'Morgan Example', email: '', phone: '', cell: '250.555.0101', status: 'ACTIVE', address: { street1: '100 Sample Road', city: 'Parksville' }, properties: [] },
+      { id: 73, fullName: 'Pat Elsewhere', email: '', phone: '(250) 555-7101', cell: '', status: 'ACTIVE', address: { street1: '9 Elm', city: 'Parksville' }, properties: [] }];
+    const ls = { 'oce-hw': JSON.stringify({ access: 't', exp: Date.now() + 3600e3 }), 'oce-hw-gql': 'https://hw.test/graphql' };
+    const ctx = { self: {}, localStorage: { getItem: k => ls[k] ?? null, setItem: (k, v) => { ls[k] = v; } }, location: { origin: 'https://x.test', pathname: '/' }, URL, URLSearchParams, setTimeout, console,
+      fetch: async (url, init) => { const w = JSON.parse(init.body).variables.w;
+        const out = people.filter(p => (w.OR || []).some(o => (o.phone && p.phone.includes(o.phone.contains)) || (o.cell && p.cell.includes(o.cell.contains)) || (o.fullName && p.fullName.includes(o.fullName.contains)) || (o.email && p.email && p.email.includes(o.email.contains))));
+        return { status: 200, ok: true, json: async () => ({ data: { customers: out } }) }; } };
+    vm.createContext(ctx); vm.runInContext(hw, ctx); const H = ctx.self.OCHW;
+    const addr = { street1: '100 Sample Road', city: 'Parksville' };
+    const jamie = { fullName: 'Jamie Example', phone: '2505550101', address: addr };
+    const got = await H.findCustomers(jamie, null);
+    check('121: the search returns both customers on the shared number (one by phone, one by cell)', [71, 72].every(id => got.some(m => m.id === id)), got.map(m => m.id));
+    check('121: an exact name on a shared number waits for a choice', H.autoPick(jamie, got) === null, H.autoPick(jamie, got));
+    const jamieMail = Object.assign({}, jamie, { email: 'jamie@example.invalid' });
+    check('121: an exact name and email on a shared number still waits', H.autoPick(jamieMail, await H.findCustomers(jamieMail, null)) === null);
+    check('121: an unrelated name on the shared number waits', H.autoPick({ fullName: 'Someone New', phone: '250-555-0101', address: addr }, await H.findCustomers({ fullName: 'Someone New', phone: '250-555-0101', address: addr }, null)) === null);
+    check('121: the number written +1 (250) 555-0101 counts as the same number', H.autoPick(Object.assign({}, jamie, { phone: '+1 (250) 555-0101' }), got) === null);
+    check('121: a number given only as the cell counts too', H.autoPick({ fullName: 'Jamie Example', cell: '250 555 0101', address: addr }, got) === null);
+    check('121: a customer whose phone and cell are both the number counts once', H.autoPick(jamie, [Object.assign({}, people[0], { cell: '2505550101' })]) === 71);
+    check('121: one customer on the number with the exact name is still picked', H.autoPick(jamie, [people[0]]) === 71);
+    check('121: a customer sharing only the last four digits does not block a clear match', H.autoPick(jamie, [people[0], people[2]]) === 71);
+    check('121: an estimate already linked to one of them keeps it', H.autoPick(Object.assign({}, jamie, { homeworksId: 71, email: 'jamie@example.invalid' }), got) === 71);
+    check('121: a choice made in the panel is not undone (the pick list keeps both)', got.length >= 2);
+    check('121: no phone given: name and email decide as before', H.autoPick({ fullName: 'Jamie Example', email: 'jamie@example.invalid', address: addr }, got) === 71);
+  }
+
   // every field the app asks Homeworks for exists (checked against the live schema, 2026-12-19). Property has deletedStatus, not status.
   const FIELDS = { Customer: 'id fullName email phone cell status address properties isDeleted createdAt', Property: 'id name deletedStatus address isDeleted createdAt customerId notes',
     Estimate: 'id number status isSent isDeleted subtotal tax total lineItems customerId title terms tags createdAt internalNotes', EstimateLineItem: 'id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1' };
