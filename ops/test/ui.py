@@ -474,6 +474,17 @@ def planfee(p):
     b.close()
 
 
+RETEST_SVC = ('474987', {'len': '100'})  # garden lights by the foot; a local fixture run may swap it
+# scales the price data stored on the tablet, as a price update would; a local fixture run may swap it
+RETEST_REPRICE = """f => new Promise((ok, no) => { const r = indexedDB.open('oce'); r.onerror = no; r.onsuccess = () => {
+  const tx = r.result.transaction('kv', 'readwrite'), st = tx.objectStore('kv'), g = st.get('master');
+  g.onsuccess = () => { const m = g.result.v; for (const k in m.rates) if (typeof m.rates[k] === 'number') m.rates[k] *= f;
+    (m.tasks || []).forEach(t => { if (typeof t.rate === 'number') t.rate *= f; });
+    (m.services || []).forEach(sv => ['base', 'inc_price', 'inc2_price', 'min'].forEach(k => { if (typeof sv[k] === 'number') sv[k] *= f; }));
+    (m.materials || []).forEach(x => { if (typeof x.landed === 'number') x.landed *= f; });
+    st.put(g.result); }; tx.oncomplete = () => ok(true); tx.onerror = no; }; })"""
+
+
 def retest120(p):
     """Independent retest of 2026.12.19b (items 2 and 3), with real clicks and reloads: a second draft keeps the saved
     pricing version on every surface; a deliberate revision moves them all; the unit is carried with a linked property."""
@@ -484,15 +495,18 @@ def retest120(p):
         HWSIM.drafts.push({ pre: jf.estimate.totals.pre, total: jf.estimate.totals.total }); await onP(P);
         return { ok: true, created: true, verified: true, id: P.draft.id, number: P.draft.number, problems: [], customerId: typeof cust === 'number' ? cust : 5001, propertyId: typeof prop === 'number' ? prop : 7001 }; };
       true"""  # end on a value: Playwright calls an expression that ends in a function
+    GATES = []  # sends that went through the under-95% reason screen
+
     def send(pg):
         pg.evaluate(mock)
         go(pg, 'send')
         pg.click('[data-act=sendHW]'); pg.wait_for_timeout(600)
         if pg.locator('[data-ovr]').count():
             pg.fill('[data-ovr]', 'retest of the second-draft rule'); pg.dispatch_event('[data-ovr]', 'input')
-            pg.click('[data-act=sendOverride]'); pg.wait_for_timeout(600)
+            pg.click('[data-act=sendOverride]'); pg.wait_for_timeout(600); GATES.append(1)
         pg.wait_for_selector('[data-act=hwGo]', timeout=8000); pg.wait_for_timeout(400)
         pg.click('[data-act=hwGo]'); pg.wait_for_timeout(900)
+        close_sheet(pg)
         return pg.evaluate('window.HWSIM.drafts.slice(-1)[0]')
     def surfaces(pg):
         with pg.expect_download() as d:
@@ -505,22 +519,18 @@ def retest120(p):
                 pg.locator(f'[data-act=pinKey][data-k="{k}"]').first.click(); pg.wait_for_timeout(100)
             pg.wait_for_timeout(400)
         return {'file': e['totals']['total'], 'proposal': prop}
-    def calibrate(pg, f):  # a price change that does not edit the estimate: a calibration file loaded in Settings
-        path = os.path.join(tempfile.mkdtemp(), 'cal.json')
-        json.dump({'format': 'oc-calibration', 'saved': '2026-12-19', 'factors': {'474987': {'f': f, 'n': 3}}}, open(path, 'w'))
-        go(pg, 'settings') if pg.locator('[data-act=go][data-v=settings]').count() else pg.evaluate("document.querySelector('[data-act=settings]')?.click()")
-        pg.wait_for_timeout(400); pg.set_input_files('#calIn', path); pg.wait_for_timeout(600); os.remove(path)
+    def reprice(pg, f):  # new price data arrives (rates and service prices up), the estimate itself is not touched
+        pg.evaluate(RETEST_REPRICE, f); pg.reload(); pg.wait_for_timeout(1500)
     b, pg, errs = open_app(p, demo=False)
     if pg.locator('[data-act=newJob]').count():
         pg.locator('[data-act=newJob]').first.click(); pg.wait_for_timeout(600)
     go(pg, 'client')
     for f, v in [('client.name', 'QA Retest'), ('client.email', 'qa@example.invalid'), ('prop.street', '100 Sample Road')]:
         pg.fill(f'[data-bind="{f}"]', v); pg.dispatch_event(f'[data-bind="{f}"]', 'change')
-    new_area(pg); add_work(pg, '474987', {'len': '100'})
+    new_area(pg); add_work(pg, *RETEST_SVC)
     first = send(pg); s1 = surfaces(pg)
     check('retest 120: first draft matches the file and proposal', first and abs(first['total'] - s1['file']) < 0.005 and abs(s1['proposal'] - s1['file']) < 0.005, [first, s1])
-    calibrate(pg, 1.5)
-    pg.reload(); pg.wait_for_timeout(1500)
+    reprice(pg, 1.125)
     s2 = surfaces(pg)
     check('retest 120: a price change without an edit leaves the held draft price on every surface', s2 == s1, [s1, s2])
     second = send(pg); s3 = surfaces(pg)
@@ -533,14 +543,14 @@ def retest120(p):
     check('retest 120: an edit (revision) moves the proposal and file together', abs(s4['file'] - s4['proposal']) < 0.005, s4)
     third = send(pg); s5 = surfaces(pg)
     check('retest 120: the revision is sent at the price shown', third and abs(third['total'] - s4['file']) < 0.005 and s5 == s4, [third, s4, s5])
-    # the unit (street2) of a linked property is carried to the file
-    go(pg, 'client'); pg.fill('[data-bind="prop.street"]', ''); pg.dispatch_event('[data-bind="prop.street"]', 'change')
-    pg.evaluate("""() => { const p = document.querySelector('[data-bind="prop.unit"]'); p.value = 'Unit B'; p.dispatchEvent(new Event('change', { bubbles: true })); }""")
-    pg.fill('[data-bind="prop.street"]', '100 Sample Road'); pg.dispatch_event('[data-bind="prop.street"]', 'change')
+    # the unit (street2) typed on a linked estimate: the link to a property without that unit is dropped, the unit is kept and exported
+    go(pg, 'client'); pg.fill('[data-bind="prop.unit"]', 'Unit B'); pg.dispatch_event('[data-bind="prop.unit"]', 'change'); pg.wait_for_timeout(300)
     with pg.expect_download() as d:
         go(pg, 'send'); pg.locator('[data-act=download]').first.click()
-    path = os.path.join(tempfile.mkdtemp(), 'job.json'); d.value.save_as(path); c = json.load(open(path))['customer']; os.remove(path)
+    path = os.path.join(tempfile.mkdtemp(), 'job.json'); d.value.save_as(path); jf = json.load(open(path)); os.remove(path); c = jf['customer']
     check('retest 120: the unit goes into the file as street2', c['address'].get('street2') == 'Unit B' and c['address']['street1'] == '100 Sample Road', c['address'])
+    check('retest 120: a unit the linked Homeworks property lacks drops the property link', c.get('propertyId') is None, c.get('propertyId'))
+    print(f'  retest 120: {len(GATES)} of 3 sends went through the under-95% reason screen')
     check('retest 120: no script errors', not errs, '; '.join(errs))
     b.close()
 
