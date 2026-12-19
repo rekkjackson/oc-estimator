@@ -475,13 +475,17 @@ def planfee(p):
 
 
 RETEST_SVC = ('474987', {'len': '100'})  # garden lights by the foot; a local fixture run may swap it
-# scales the price data stored on the tablet, as a price update would; a local fixture run may swap it
-RETEST_REPRICE = """f => new Promise((ok, no) => { const r = indexedDB.open('oce'); r.onerror = no; r.onsuccess = () => {
+# edits the price data stored on the tablet, as a price update would: o.f scales rates and prices; o.low marks one service's
+# hours as unvalidated so a send needs a written reason (the under-95% screen). A local fixture run may swap it.
+RETEST_EDIT = """o => new Promise((ok, no) => { const r = indexedDB.open('oce'); r.onerror = no; r.onsuccess = () => {
   const tx = r.result.transaction('kv', 'readwrite'), st = tx.objectStore('kv'), g = st.get('master');
-  g.onsuccess = () => { const m = g.result.v; for (const k in m.rates) if (typeof m.rates[k] === 'number') m.rates[k] *= f;
+  g.onsuccess = () => { const m = g.result.v, f = o.f || 1;
+    for (const k in m.rates) if (typeof m.rates[k] === 'number') m.rates[k] *= f;
     (m.tasks || []).forEach(t => { if (typeof t.rate === 'number') t.rate *= f; });
     (m.services || []).forEach(sv => ['base', 'inc_price', 'inc2_price', 'min'].forEach(k => { if (typeof sv[k] === 'number') sv[k] *= f; }));
     (m.materials || []).forEach(x => { if (typeof x.landed === 'number') x.landed *= f; });
+    if (o.low) { const sv = (m.services || []).find(x => String(x.id) === String(o.low)); if (sv) { sv.conf = 0.5; const ids = new Set(sv.tasks || []); (m.tasks || []).forEach(t => { if (ids.has(t.id)) t.conf = 0.5; }); }
+      m.calibrated_services = (m.calibrated_services || []).filter(x => String(x) !== String(o.low)); }
     st.put(g.result); }; tx.oncomplete = () => ok(true); tx.onerror = no; }; })"""
 
 
@@ -519,9 +523,11 @@ def retest120(p):
                 pg.locator(f'[data-act=pinKey][data-k="{k}"]').first.click(); pg.wait_for_timeout(100)
             pg.wait_for_timeout(400)
         return {'file': e['totals']['total'], 'proposal': prop}
-    def reprice(pg, f):  # new price data arrives (rates and service prices up), the estimate itself is not touched
-        pg.evaluate(RETEST_REPRICE, f); pg.reload(); pg.wait_for_timeout(1500)
+    def edit_data(pg, o):  # the stored price data changes; the estimate itself is not touched
+        pg.route('**/data/*.enc', lambda r: r.abort())  # keep the edited copy: no background refresh replaces it
+        pg.evaluate(RETEST_EDIT, o); pg.reload(); pg.wait_for_timeout(1500)
     b, pg, errs = open_app(p, demo=False)
+    edit_data(pg, {'low': RETEST_SVC[0]})  # sends go through the under-95% reason screen, the path that re-priced drafts
     if pg.locator('[data-act=newJob]').count():
         pg.locator('[data-act=newJob]').first.click(); pg.wait_for_timeout(600)
     go(pg, 'client')
@@ -530,7 +536,7 @@ def retest120(p):
     new_area(pg); add_work(pg, *RETEST_SVC)
     first = send(pg); s1 = surfaces(pg)
     check('retest 120: first draft matches the file and proposal', first and abs(first['total'] - s1['file']) < 0.005 and abs(s1['proposal'] - s1['file']) < 0.005, [first, s1])
-    reprice(pg, 1.125)
+    edit_data(pg, {'f': 1.125, 'low': RETEST_SVC[0]})
     s2 = surfaces(pg)
     check('retest 120: a price change without an edit leaves the held draft price on every surface', s2 == s1, [s1, s2])
     second = send(pg); s3 = surfaces(pg)
@@ -550,7 +556,7 @@ def retest120(p):
     path = os.path.join(tempfile.mkdtemp(), 'job.json'); d.value.save_as(path); jf = json.load(open(path)); os.remove(path); c = jf['customer']
     check('retest 120: the unit goes into the file as street2', c['address'].get('street2') == 'Unit B' and c['address']['street1'] == '100 Sample Road', c['address'])
     check('retest 120: a unit the linked Homeworks property lacks drops the property link', c.get('propertyId') is None, c.get('propertyId'))
-    print(f'  retest 120: {len(GATES)} of 3 sends went through the under-95% reason screen')
+    check('retest 120: the sends went through the under-95% reason screen', len(GATES) >= 2, f'{len(GATES)} of 3')
     check('retest 120: no script errors', not errs, '; '.join(errs))
     b.close()
 
