@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19d';
+const APP_VERSION = '2026.12.19e';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -41,6 +41,8 @@ const DB = (() => {
   const tx = async (st, mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction(st, mode); const s = t.objectStore(st); const out = fn(s); t.oncomplete = () => res(typeof IDBRequest !== 'undefined' && out instanceof IDBRequest ? out.result : out); t.onerror = () => rej(t.error); }); };
   return {
     put: (st, v) => tx(st, 'readwrite', s => s.put(v)),
+    // Atomically reject a second import of the same design revision, including concurrent tabs.
+    importDesignJob: async j => { const db=await open(); return new Promise((res,rej)=>{ const t=db.transaction('jobs','readwrite'), st=t.objectStore('jobs'); let result={created:false,id:null}; const req=st.getAll(); req.onsuccess=()=>{ const other=req.result.find(x=>OCDesignImport.same(x.designImport,j.designImport)); if(other){result.id=other.id;return} st.add(j);result={created:true,id:j.id}; }; t.oncomplete=()=>res(result); t.onerror=()=>rej(t.error||new Error('Design import failed')); t.onabort=()=>rej(t.error||new Error('Design import aborted')); }); },
     putMany: (st, vs) => tx(st, 'readwrite', s => { vs.forEach(v => s.put(v)); }),
     get: (st, k) => tx(st, 'readonly', s => s.get(k)),
     del: (st, k) => tx(st, 'readwrite', s => s.delete(k)),
@@ -320,6 +322,7 @@ const TOT = (j, force, live) => {
   Object.assign(t, E.settle({ once: t.once, visit: t.visit, logi: lg.reduce((x, y) => x + y.sell, 0), winterPct: j.winter ? WINTER_PCT : 0, plan: planAmt(j), floor: t.floor, minOn: j.settings.minOn, tm: t.tm, items: t.items }));
   t.margin = t.pre - t.cost; t.mpct = t.pre ? t.margin / t.pre : 0;
   lg.filter(x => x.on && x.feeMissing).forEach(x => t.issues.push({ aid: null, iid: 'logi:' + x.key, t: 'X', msg: `Travel fee missing: ${j.prop.city || 'the community'} is not in the travel table. Enter the fee per appointment, or switch travel off` }));
+  const designOpen=j.designImport?OCDesignImport.unresolved(j):0; if(designOpen) t.issues.push({aid:null,iid:'design:review',t:'X',msg:'Check measurement: '+designOpen+' imported design item(s) need scope review'});
   t.list = t.pre;
   // a sent estimate keeps the price it was sent at (audit 07). Estimates sent before this version are recorded on first open.
   if (!force && !live && (j.status === 'sent' || j.status === 'verified') && !j.issued) { j.issued = { at: (j.hw && j.hw.at) || new Date().toISOString(), number: j.hw && j.hw.number, tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]])) }; j.issued.until = new Date(Date.parse(j.issued.at) + (M.valid_days || 30) * 864e5).toISOString(); persist(j); }
@@ -569,6 +572,7 @@ function issuesHtml(t, all) {
   raw.forEach(x => { const k = x.iid + '|' + issueText(x), y = list.find(z => z.k === k); if (y) y.ts.push(x.t); else list.push(Object.assign({ k, ts: [x.t] }, x)); });
   if (!list.length) return '';
   return `<div class="issues">${list.map(x => { const a = job.areas.find(y => y.id === x.aid), it = a && a.items.find(y => y.id === x.iid);
+    if (!it && x.iid === 'design:review') return `<button class="issue" data-act="go" data-v="site"><span><b>Design Studio handoff</b><br><span class="why">${esc(x.msg)}</span></span><span class="go">Review</span></button>`;
     if (!it) return String(x.iid).startsWith('logi:') ? `<button class="issue" data-act="go" data-v="site"><span><b>Delivery, disposal and travel</b><br><span class="why">${esc(x.msg)}</span></span><span class="go">Fix</span></button>` : '';
     const multi = E.itemTiers(it).length > 1;
     return `<button class="issue ${BLOCK.test(x.msg) ? '' : 'info'}" data-act="fixIssue" data-a="${a.id}" data-i="${it.id}" data-t="${x.t}" data-g="${esc(x.msg)}"><span><b>${esc(itemTitle(it))}</b>${multi ? x.ts.map(z => ` <span class="tag ${z}">${TN[z]}</span>`).join('') : ''}<span class="mut sm"> · ${esc(a.name)}</span><br><span class="why">${esc(issueText(x))}</span></span><span class="go">${BLOCK.test(x.msg) ? 'Fix' : 'Open'}</span></button>`; }).join('')}</div>`;
@@ -647,7 +651,7 @@ function jcSheet() {
   const n = JC.sel.size, photos = jobs.filter(j => JC.sel.has(j.id)).reduce((a, j) => a + j.areas.reduce((b, x) => b + (x.photos || []).length, 0), 0);
   const tag = j => j.hw && j.hw.complete ? `<span class="tag">draft #${esc(j.hw.number)} in Homeworks</span>` : j.status === 'exported' ? '<span class="tag">job file saved</span>' : '<span class="tag w">not sent</span>';
   return head + `<div class="mut sm">Removes estimates and their photos from this tablet only. Homeworks is not changed. Preselected: demo estimates, and estimates already in Homeworks that have not changed for 30 days.</div>
-  ${[...jobs].sort((a, b) => (a.updated || '').localeCompare(b.updated || '')).map(j => `<label class="cfrow drrow"><input type="checkbox" data-jc="${j.id}" ${JC.sel.has(j.id) ? 'checked' : ''}><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b> ${tag(j)}<div class="mut sm">${esc((j.prop.street && addrLine({ street: j.prop.street, unit: j.prop.unit }, false)) || 'No address')} · last changed ${esc(ago(Math.floor((Date.now() - new Date(j.updated || 0).getTime()) / 86400000)))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items · ${j.areas.reduce((a, x) => a + (x.photos || []).length, 0)} photos</div></div></label>`).join('')}
+  ${[...jobs].sort((a, b) => (a.updated || '').localeCompare(b.updated || '')).map(j => `<label class="cfrow drrow"><input type="checkbox" data-jc="${j.id}" ${JC.sel.has(j.id) ? 'checked' : ''}><div class="n"><b>${esc(j.client.name || j.designImport?.source?.name || 'Unnamed client')}</b> ${tag(j)}<div class="mut sm">${esc((j.prop.street && addrLine({ street: j.prop.street, unit: j.prop.unit }, false)) || 'No address')} · last changed ${esc(ago(Math.floor((Date.now() - new Date(j.updated || 0).getTime()) / 86400000)))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items · ${j.areas.reduce((a, x) => a + (x.photos || []).length, 0)} photos</div></div></label>`).join('')}
   <div class="bar" style="margin-top:12px"><button class="o" data-act="backup">Save a backup first</button><button class="d" data-act="jcDel" ${n ? '' : 'disabled'}>Delete ${n} estimate${n === 1 ? '' : 's'}${photos ? ` and ${photos} photo${photos === 1 ? '' : 's'}` : ''}</button></div>`;
 }
 // ---------- direct send to Homeworks ----------
@@ -763,11 +767,11 @@ let JOBQ = '';
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   return `<h1>Estimates</h1>
-  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
+  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><span class="btn o file">Import design measurements<input type="file" accept="application/json,.json" id="designIn"></span><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
-  <div class="card">${list.length ? list.filter(j => !JOBQ || (h => JOBQ.toLowerCase().split(/[\s,]+/).filter(Boolean).every(w => h.includes(w)))([j.client.name, j.prop.street, j.prop.unit, j.prop.city, j.prop.zip].filter(Boolean).join(' ').toLowerCase())).map(j => {
+  <div class="card">${list.length ? list.filter(j => !JOBQ || (h => JOBQ.toLowerCase().split(/[\s,]+/).filter(Boolean).every(w => h.includes(w)))([j.client.name, j.prop.street, j.prop.unit, j.prop.city, j.prop.zip, j.designImport?.source?.name].filter(Boolean).join(' ').toLowerCase())).map(j => {
     let t; try { t = TOT(j); } catch (err) { t = { total: 0 }; } // a damaged estimate still lists and opens for repair
-    return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc((j.prop.street && addrLine({ street: j.prop.street, unit: j.prop.unit }, false)) || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${j.hw && j.hw.complete ? ` · <span class="tag ${j.hw.verified === false ? 'w' : ''}">draft #${esc(j.hw.number)} in Homeworks${j.hw.verified === false ? ', check it' : j.hw.verified ? ', checked' : ''}</span>` : j.hw ? ` · <span class="tag w">draft #${esc(j.hw.number)} unfinished</span>` : ''}${j.revising ? ' · <span class="tag w">revision</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
+    return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc((j.prop.street && addrLine({ street: j.prop.street, unit: j.prop.unit }, false)) || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.designImport ? ' · <span class="tag w">design handoff</span>' : ''}${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${j.hw && j.hw.complete ? ` · <span class="tag ${j.hw.verified === false ? 'w' : ''}">draft #${esc(j.hw.number)} in Homeworks${j.hw.verified === false ? ', check it' : j.hw.verified ? ', checked' : ''}</span>` : j.hw ? ` · <span class="tag w">draft #${esc(j.hw.number)} unfinished</span>` : ''}${j.revising ? ' · <span class="tag w">revision</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
       <div class="p money">${money0(t.total)}</div>${j.prop.street ? `<a class="btn s o" href="${esc(mapsUrl(j.prop))}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
   <div class="card"><h2>Backup</h2><div class="mut">Estimates live on this tablet only. Save a backup now and then (Drive, email or a computer). Restoring adds any estimates that aren't on the tablet already and keeps the ones that are.</div>
@@ -827,6 +831,7 @@ function visitCard() {
 function vSite() {
   const t = TOT(job);
   return `<h1>Site walk</h1>
+  ${designImportCard()}
   ${visitCard()}
   <div class="card"><h2>Areas</h2>
   ${job.areas.length ? t.areas.map(({ a, total }) => `<div class="it"><div class="n"><b>${esc(a.name)}</b><div class="mut">${a.items.length} items · ${a.photos.length} photos${factorTags(a.f)}</div></div><div class="p money">${money(total)}</div><button class="s" data-act="openArea" data-id="${a.id}">Open</button></div>`).join('') : '<div class="mut">No areas yet. Add the first area you walk.</div>'}
@@ -834,6 +839,20 @@ function vSite() {
   <div class="row"><label>Or name it<input id="newArea" placeholder="e.g. Pool side"></label><div style="align-self:end;margin-bottom:10px"><button class="o w" data-act="addAreaNamed">Add area</button></div></div></div>
   ${logiCard(t)}
   ${totalsCard(t)}`;
+}
+function designImportCard() {
+  const d=job.designImport;if(!d||!Array.isArray(d.rows))return '';
+  const items=job.areas.flatMap(a=>a.items.map(it=>({a,it}))),pending=OCDesignImport.unresolved(job);
+  return '<div class="card" id="designReview"><h2>Design Studio measurements</h2><div class="mut sm">Imported '+esc(d.source.name||'Landscape concept')+' · revision '+esc(d.source.revision)+' · '+d.rows.length+' proposed objects. '+pending+' unresolved. Measurements only; confirm site conditions, service scope and material selections. No construction layers, earthwork, depth, perimeter, plants or prices are copied to priced work automatically.</div>'+
+   (d.issues||[]).map(x=>'<div class="flag">'+esc(x)+'</div>').join('')+
+   '<details '+(pending?'open':'')+'><summary>Review imported measurements</summary>'+d.rows.map((row,i)=>{
+    const linked=items.filter(x=>x.it.designSource===row.id),resolution=row.resolution,choices=OCDesignImport.candidates(row,E),done=resolution?.kind==='mapped'&&linked.length===1&&linked[0].it.id===resolution.itemId||resolution?.kind==='manual'&&linked.length===0&&resolution.note?.trim().length>=8;
+    return '<div class="it" style="display:block"><b>'+esc(row.name)+'</b> · '+esc(num(row.quantity,3))+' '+esc(row.unit)+' '+(done?'<span class="tag">Reviewed</span>':'<span class="tag w">Review</span>')+'<div class="mut sm">'+esc([row.type,row.assetId,row.paletteId].filter(Boolean).join(' · '))+(row.perimeterFt!=null?' · perimeter '+num(row.perimeterFt,2)+' ft (reference only)':'')+(row.depthIn!=null?' · depth '+num(row.depthIn,2)+' in (reference only)':'')+'</div>'+(row.note?'<div class="mut sm">'+esc(row.note)+'</div>':'')+
+    (linked.length?linked.map(({a,it})=>'<button class="s o" data-act="fixIssue" data-a="'+esc(a.id)+'" data-i="'+esc(it.id)+'" data-t="X" data-g="">Open '+esc(itemTitle(it))+'</button>').join(' ')+(linked.length>1?'<div class="flag">Duplicate linked items. Remove extras before continuing.</div>':''):
+    resolution?.kind==='manual'?'<div class="mut sm">Manual review: '+esc(resolution.note)+'</div><button class="s o" data-act="designReopen" data-i="'+i+'">Reopen review</button>':
+    (choices.length?'<label>Choose current Master service<select id="designSvc'+i+'"><option value="">Select…</option>'+choices.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+' · '+esc(s.unit||s.kind)+'</option>').join('')+'</select></label><button class="s" data-act="designMap" data-i="'+i+'">Add measured draft item</button>':'<div class="mut sm">No compatible candidate. Add planting, feature or custom work manually through the normal estimator.</div>')+
+    '<label>Manual handling / omission reason<input id="designNote'+i+'" maxlength="350" placeholder="e.g. Added in planting schedule; or not in scope"></label><button class="s o" data-act="designManual" data-i="'+i+'">Record manual handling</button>')+'</div>'
+   }).join('')+'</details><p class="mut sm">All rows must be reviewed before presenting or transferring. Confirm all normal estimator measurements and options. Imported exclusions and removals are not priced; add separately where needed. Separate material assembly quantities must not be added to the same service allowance twice.</p></div>';
 }
 function logiCard(t) {
   const lg = t.logi || [];
@@ -2090,6 +2109,7 @@ function exportEstimate() {
   return buildPayload();
 }
 async function jobFile() {
+  if(job?.designImport&&OCDesignImport.unresolved(job))throw Error('Review imported design measurements before exporting a job file.');
   const pl = exportEstimate();
   const photos = [], missing = [];
   for (const a of job.areas) for (const id of a.photos) { const p = await DB.get('photos', id).catch(() => null); const name = `${a.name.replace(/\W+/g, '-')}-${id}.jpg`; if (p && p.dataUrl) photos.push(Object.assign({ name, area: a.name, dataUrl: p.dataUrl }, (a.hidePhotos || []).includes(id) ? { clientHidden: true } : {})); else missing.push(name); }
@@ -2484,12 +2504,20 @@ document.addEventListener('click', async e => {
   if (CLIENT && view === 'present' && !['cvAll', 'cvPick', 'cvSel', 'cvAdd', 'print', 'pinOpen', 'pinKey', 'pinDel', 'pinCancel'].includes(a)) return; // the client can pick options and finishes, nothing else
   const A = area(), it = itemOf();
   switch (a) {
-    case 'go': view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) { CLIENT = true; ls.set('oce-client', job && job.id); } window.scrollTo(0, 0); render(); break;
+    case 'go': if(d.v==='present'&&job?.designImport&&OCDesignImport.unresolved(job)){view='site';render();toast('Review all imported design items first');break} view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) { CLIENT = true; ls.set('oce-client', job && job.id); } window.scrollTo(0, 0); render(); break;
     case 'cityList': job.prop.cityOther = false; job.prop.city = ''; save(); render(); break;
     case 'pinOpen': sheet = { type: 'pin', v: '' }; render(); break;
     case 'pinKey': if (sheet && sheet.type === 'pin' && sheet.v.length < 4) { sheet.v += d.k; if (sheet.v.length === 4) { if (sheet.v === exitPin()) { CLIENT = false; ls.set('oce-client', null); sheet = null; view = 'site'; window.scrollTo(0, 0); render(); toast('Back in estimator view'); } else { sheet.v = ''; renderSheet(); toast('Wrong PIN'); } } else renderSheet(); } break;
     case 'pinDel': if (sheet && sheet.type === 'pin') { sheet.v = sheet.v.slice(0, -1); renderSheet(); } break;
     case 'pinCancel': sheet = null; render(); break;
+    case 'designMap': {
+      try{const row=job?.designImport?.rows[+d.i];if(!row||row.resolution?.kind==='manual')throw Error('Reopen this review first.');if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))throw Error('A linked item already exists.');const service=E.S[Number($('#designSvc'+d.i)?.value)],m=OCDesignImport.measurements(row,service||{},E);const ni=newItem(String(service.id));OCQ.apply(ni,E);Object.assign(ni.m,m);ni.designSource=row.id;
+      const ar=ensureArea('Design plan');ar.items.push(ni);row.resolution={kind:'mapped',itemId:ni.id,serviceId:+service.id};save();areaId=ar.id;itemId=ni.id;tierTab=null;view='item';render();toast('Measured draft item added. Review scope and choices.');}catch(err){toast(err.message)}break;
+    }
+    case 'designManual': {
+      const row=job?.designImport?.rows[+d.i],note=($('#designNote'+d.i)?.value||'').trim();if(!row||note.length<8){toast('Enter a specific reason or explain where the work was added.');break}if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id))){toast('Remove linked items first.');break}row.resolution={kind:'manual',note:note.slice(0,350)};save();render();break;
+    }
+    case 'designReopen': {const row=job?.designImport?.rows[+d.i];if(row?.resolution?.kind==='manual'){row.resolution=null;save();render()}break}
     case 'newJob': job = blankJob(); jobs.push(job); await storeNew(job); ls.set('oce-current', job.id); view = 'client'; render(); break;
     case 'demoJob': {
       const j = blankJob(); j.client = { name: 'Demo Client', email: '', phone: '', cell: '' }; j.prop = { street: '123 Demo Road', city: 'Parksville', zip: '', notes: 'Demo estimate for testing.' };
@@ -2726,6 +2754,13 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target, it = itemOf(), A = area();
+  if (t.id === 'designIn' && t.files && t.files[0]) {
+    if(CLIENT||view!=='jobs')return;const file=t.files[0];t.value='';
+    try{if(file.size>5*1024*1024)throw Error('Design handoff exceeds 5 MB.');const p=OCDesignImport.parse(JSON.parse(await file.text()));if(CLIENT||view!=='jobs')throw Error('Return to Estimates to import.');if(!(await flushSave()))throw Error('Unsaved estimates: retry saving before importing.');const j=blankJob();j.rev=0;j.title='Design concept — review';j.prop.city='';j.designImport=p;j.notes='Design Studio revision '+p.source.revision+'. Proposed measurement review only. Confirm site, scope, materials and removal work separately.';const result=await DB.importDesignJob(j);
+      if(!result.created){toast('This design revision is already imported. Open its existing estimate.');return}
+      known(j);jobs.push(j);if(view==='jobs'&&!CLIENT){job=j;ls.set('oce-current',j.id);view='site';render()}else toast('Design draft created in Estimates.');toast('Design measurements staged. No priced items added.');}
+    catch(err){toast(err.message||'Design import failed.')}return;
+  }
   if (t.id === 'restoreIn' && t.files && t.files[0]) {
     try { const r = await restoreBackup(JSON.parse(await t.files[0].text()));
       toast(`Restored ${r.nj} estimates and ${r.np} photos${r.nc ? `; ${r.nc} that differ from the tablet's copy added as "(from backup)"` : ''}${r.same ? `; ${r.same} already here` : ''}${r.missing ? `; ${r.missing} photos missing from the file were left out` : ''}`); }
