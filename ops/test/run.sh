@@ -21,7 +21,7 @@ key = hashlib.pbkdf2_hmac('sha256', os.environ['OC_PASS'].encode(), base64.b64de
 open(sys.argv[1], 'wb').write(gzip.decompress(AESGCM(key).decrypt(base64.b64decode(env['iv']), base64.b64decode(env['ct']), None)))
 PY
 
-step "scripts parse" bash -c 'for f in app.js engine.js questions.js choices.js atlas.js hw.js sw.js quote/quote.js ops/test/planting.js ops/test/prices.js; do node --check "$f" || exit 1; done'
+step "scripts parse" bash -c 'for f in app.js engine.js questions.js choices.js atlas.js hw.js sw.js quote/quote.js ops/test/planting.js ops/test/prices.js ops/test/transfer.js; do node --check "$f" || exit 1; done'
 stale() { node ops/quote/build_prices.js "$T/master.json" > "$T/prices.json" && node -e '
   const a=require(process.argv[1]), b=require(process.argv[2]); delete a.published; delete b.published;
   if (JSON.stringify(a)!==JSON.stringify(b)) { console.error("quote/prices.json is out of date with the master: run ops/quote/refresh.sh"); process.exit(1); }' "$T/prices.json" "$PWD/quote/prices.json"; }
@@ -32,6 +32,7 @@ filer() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outfile=
 step "quote filer" filer
 step "quote security headers and landing images" node ops/quote/test_headers.mjs
 step "planting logic (made-up stock list, no passcode needed)" node ops/test/planting.js
+step "Homeworks transfer: read-back, retries, property match (no passcode needed)" node ops/test/transfer.js
 step "price sanity sweep" node ops/test/prices.js "$T/master.json"
 node ops/test/prices.js "$T/master.json" --scenarios > "$T/scenarios.json"
 if [ "$ACCEPT" = 1 ]; then step "record reference prices" python3 ops/test/golden.py accept "$T/scenarios.json"

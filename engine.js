@@ -7,6 +7,11 @@
   const WALLS = [474976, 474977, 474824];
   const RAISED = 478122;
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  // GST on a pre-tax amount, in whole cents and rounded half up (5% of $4.30 is $0.22, never $0.21 from float error).
+  // The website quote (quote/quote.js) uses the same rule, so both show the same cents.
+  const gstOf = (pre, rate) => Math.round(Math.round((+pre || 0) * 100) * Math.round((rate || 0) * 10000) / 10000) / 100;
+  // what stops an estimate being shown as final, printed or sent (the app uses the same list)
+  const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement|finish is not priced|not in the price data|Overlap:|Travel fee missing/;
   const ceilTo = (n, step) => n <= 0 ? 0 : Math.ceil(n / step - 1e-9) * step;
 
   function Engine(M) {
@@ -203,13 +208,13 @@
       });
       (opts.first ? (item.extra || []) : []).filter(x => x.tier == null || x.tier === 'all' || x.tier === opts.tier).forEach(x => {
         if (x.t === 'mat') {
-          const mat = MAT[x.id]; if (!mat) return;
+          const mat = MAT[x.id]; if (!mat) { o.flags.push('Added material ' + (x.id || '(blank)') + ': not in the price data. Remove it or pick another'); return; }
           const ord = orderQty((+x.q || 0) * (1 + (+x.waste || 0) / 100), mat.unit);
           const cp = mp(opts, mat), line = { slot: 'extra', label: 'Added', id: mat.id, name: mat.name, unit: mat.unit, q: +x.q || 0, ord, tasks: [], landed: cp, markup: mat.markup || 0, confirmed: !!(opts.mp && opts.mp[mat.id] != null) };
           if (cp == null) { line.flag = 'No price'; o.flags.push(mat.name + ': no price'); } else { line.cost = ord * cp; line.sell = line.cost * (1 + line.markup); }
           o.mats.push(line);
         } else if (x.t === 'rent') {
-          const r = REN[x.id]; if (!r) return;
+          const r = REN[x.id]; if (!r) { o.flags.push('Added rental ' + (x.id || '(blank)') + ': not in the price data. Remove it or pick another'); return; }
           const q = +x.q || 0;
           o.mats.push({ slot: 'rental', label: 'Rental', id: r.id, name: r.name, unit: r.period, q, ord: q, tasks: [], cost: q * (r.direct || 0), sell: q * r.sell });
         } else if (x.t === 'custom') {
@@ -393,7 +398,7 @@
       o.finish = 0;
       const bed = cnum((item.q || {}).bed) || 0;
       if (any && item.lv === 2 && item.finish !== false && tier !== 'F') {
-        if (!(bed > 0)) o.flags.push('No bed area entered: the soil and mulch finish is not priced');
+        if (!(bed > 0)) o.flags.push('No bed area entered: the soil and mulch finish is not priced. Enter the bed area, or switch the finish off');
         else PLANTING.finish.forEach(fn => {
           const m = MAT[fn.mat], s = S[fn.svc]; if (!m || !s || !s.inc) return;
           const yd = bed * fn.depth / 12 / 27, lab = yd * s.inc_price / s.inc, ph = s.inc_ph ? yd * s.inc_ph / s.inc : lab / rate;
@@ -454,6 +459,7 @@
       const rec = item.kind !== 'planting' && parts.some(p => (M.recurring || []).includes(p.sid));
       const v = 1; // charged per visit
       parts.forEach(p => { res.sell += p.sell * v; res.lab += p.lab * v; res.mat += p.mat * v; res.ph += p.ph * v; res.cost += p.cost * v; res.flags.push(...p.flags); });
+      res.sell = r2(res.sell); // every line goes to Homeworks in whole cents: the totals add up the same rounded amounts
       res.visits = v; res.recurring = rec;
       res.parts = parts;
       res.tm = parts.some(p => p.mode === 'tm');
@@ -477,21 +483,49 @@
       [...new Set(sidList || [])].forEach(id => { const s = S[id]; if (s && +s.min_alone > M.job_min && (!best || +s.min_alone > +best.min_alone)) best = s; });
       return best ? { min: +best.min_alone, sid: best.id } : { min: M.job_min, sid: null };
     }
-    const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement/;
+    // ---- settling a job: minimum, adjustments, GST, deposit (the app adds delivery, winter rate and plan fee through the same rule) ----
+    // x: once (one-time work), visit (recurring work, per visit), logi (delivery, disposal, travel), winterPct, plan (+ fee charged,
+    // - fee credited), floor (the job minimum for the one-time work), minOn, tm (T&M work), items (all work)
+    // The minimum applies to one-time work only (Derek, 2026-12-18): a recurring visit is charged at its own per-visit price, as on the
+    // website. A plan fee credit comes off after the minimum, so a $300 credit on a $400 job leaves $100.
+    function settle(x) {
+      const once = r2(x.once || 0), visit = r2(x.visit || 0), logi = r2(x.logi || 0), wp = +x.winterPct || 0;
+      const work = r2(once + visit + logi);
+      const winter = wp ? -r2(Math.max(0, work) * wp) : 0;
+      const charge = x.plan > 0 ? +x.plan : 0;
+      const base = once > 0 ? r2((once + logi) * (1 - wp) + charge) : charge; // one-time work, with its delivery and travel
+      const top = x.minOn !== false && base > 0 && base < (x.floor || 0) ? r2(x.floor - base) : 0;
+      let sub = r2(work + winter + charge);
+      const credit = x.plan < 0 ? -Math.min(-x.plan, Math.max(0, r2(sub + top))) : 0; // a credit never takes an estimate below zero
+      sub = r2(sub + credit);
+      const pre = r2(sub + top), gst = gstOf(pre, M.gst), total = r2(pre + gst);
+      // T&M deposit: half of the T&M share of the final total, after winter rate and credits
+      const share = x.items > 0 ? Math.min(1, (x.tm || 0) / x.items) : 0;
+      return { once, visit, logiSum: logi, winter, plan: charge || credit, sub, top, pre, gst, total, deposit: r2(total * share * (M.tm_deposit || 0)) };
+    }
+    // the same layer placed twice on one bed (a planting's mulch finish and a bed refresh): each later item is held until the
+    // estimator marks it a different bed (it.sep) or removes one
+    function layersOf(r) {
+      const out = new Set();
+      r.parts.forEach(p => (p.mats || []).forEach(m => { const b = m.fin || String(m.slot || '').split('.')[0]; if ((b === 'mulch' || b === 'soil') && ((m.ord || m.q || 0) > 0)) out.add(b); }));
+      return out;
+    }
     function jobTotals(job, P, force, cal, mpx) {
       const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal, mp: mpx || null };
-      let sub = 0, cost = 0, ph = 0, tm = 0, flags = [], issues = [];
-      const sids = new Set();   // services with a price in this job: a service can carry its own visit minimum (min_alone)
+      let sub = 0, once = 0, visit = 0, cost = 0, ph = 0, tm = 0, flags = [], issues = [];
+      const sids = new Set();   // one-time services with a price in this job: a service can carry its own visit minimum (min_alone)
       let rec = false;          // recurring work in the job (mowing) waives it
       const areas = job.areas.map(a => {
         const opts = Object.assign({ f: a.f }, opts0);
-        let at = 0;
+        let at = 0; const placed = {};
         const items = a.items.map(it => {
           const ts = itemTiers(it);
           const t = force ? (ts.includes(force) ? force : (ts.length === 1 ? ts[0] : chosenTier(it))) : chosenTier(it);
           const r = priceItem(it, t, opts, P);
           at += r.sell; cost += r.cost; ph += r.ph; if (r.tm) tm += r.sell;
-          if (r.sell > 0) { sids.add(it.kind === 'svc' ? it.svc : 'other:' + (it.fam || it.kind)); if (r.recurring) rec = true; }
+          if (r.recurring) visit += r.sell; else once += r.sell;
+          if (r.sell > 0) { if (r.recurring) rec = true; else sids.add(it.kind === 'svc' ? it.svc : 'other:' + (it.fam || it.kind)); }
+          layersOf(r).forEach(l => { if (placed[l] && !it.sep) r.flags.push(`Overlap: ${l} is also placed by ${placed[l]} in this area. Mark this one as a different bed, or remove one`); if (!placed[l]) placed[l] = it.title || (it.kind === 'planting' ? 'the planting' : 'another item'); });
           r.flags.forEach(x => flags.push(it.title ? it.title + ': ' + x : x));
           r.flags.forEach(x => issues.push({ aid: a.id, iid: it.id, t, msg: x }));
           // blocking problems on the other options show in the proposal too
@@ -499,17 +533,17 @@
           return { it, r };
         });
         sub += at;
-        return { a, total: at, items };
+        return { a, total: r2(at), items };
       });
-      const fl = jobFloor([...sids], rec), top = (job.settings.minOn !== false && sub > 0 && sub < fl.min) ? fl.min - sub : 0;
-      const pre = sub + top, gst = pre * M.gst;
-      return { areas, sub, top, floor: fl.min, floorSvc: fl.sid, pre, gst, total: pre + gst, cost, margin: pre - cost, mpct: pre ? (pre - cost) / pre : 0, ph,
-        crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: tm * M.tm_deposit * (1 + M.gst), flags, issues };
+      const fl = jobFloor([...sids], rec);
+      const st = settle({ once, visit, floor: fl.min, minOn: job.settings.minOn, tm, items: sub });
+      return { areas, items: r2(sub), sub: st.sub, once: st.once, visit: st.visit, top: st.top, floor: fl.min, floorSvc: fl.sid, pre: st.pre, gst: st.gst, total: st.total, cost, margin: st.pre - cost, mpct: st.pre ? (st.pre - cost) / st.pre : 0, ph,
+        crewDays: (job.settings.crew > 0) ? ph / (job.settings.crew * M.day_bh) : 0, tm, deposit: st.deposit, flags, issues };
     }
 
-    return { M, S, T, MAT, REN, FAM, assessFee, TIERS, TIER_NAME, LIMITS, DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, sizeFt, hedgeFloor, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, jobFloor, taskFactor, serviceFactor, unitQty, slotQty, r2 };
+    return { M, S, T, MAT, REN, FAM, assessFee, TIERS, TIER_NAME, LIMITS, BLOCK, settle, gstOf: p => gstOf(p, M.gst), DIG_MACHINE_MIN, digDepth, digVol, cnum, matrix, priceService, priceItem, pricePlanting, sizeFt, hedgeFloor, PLANTING, plantHours, plantQty, potNum, itemTiers, chosenTier, jobTotals, jobFloor, taskFactor, serviceFactor, unitQty, slotQty, r2 };
   }
 
-  const api = { Engine, TIERS, TIER_NAME };
+  const api = { Engine, TIERS, TIER_NAME, BLOCK, gstOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCE = api;
 })(typeof self !== 'undefined' ? self : this);

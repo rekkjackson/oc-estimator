@@ -12,7 +12,7 @@ const M = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), E = OCE.Engine(M
 const app = fs.readFileSync(path.join(R, 'app.js'), 'utf8');
 const grab = (a, b) => { const i = app.search(a), j = app.slice(i).search(b); return app.slice(i, i + j); };
 const src = grab(/const ORGANIC = /, /\n\/\/ ---------- measuring/) + '\n' + grab(/const ZONE_BY_TOWN = /, /\n/) + '\nfunction zoneFor(j) { if (!j) return 1; if (j.settings.zone) return +j.settings.zone; const c = (j.prop.city || "").trim().toLowerCase(); return ZONE_BY_TOWN[c] || 1; }';
-const ctx = { E, M, PIDX: {}, job: null, calMap: () => null, num: (n, d) => (+n).toFixed(d == null ? 0 : d), money: n => '$' + (+n).toFixed(2), Math, console };
+const ctx = { E, M, PIDX: {}, job: null, calMap: () => null, optsJ: (j, a) => ({ level: j.settings.level, hourly: j.settings.hourly, f: a.f }), num: (n, d) => (+n).toFixed(d == null ? 0 : d), money: n => '$' + (+n).toFixed(2), Math, console };
 vm.createContext(ctx); vm.runInContext(src + '\nthis.logistics = logistics;', ctx);
 
 function jobOf(base, m, f, tier, qa) {

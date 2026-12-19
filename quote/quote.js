@@ -8,6 +8,8 @@
 (function (root) {
   'use strict';
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  // GST in whole cents, half up: the same rule as the field estimator (engine.js gstOf), so both show the same total
+  const gstOf = (pre, rate) => Math.round(Math.round((+pre || 0) * 100) * Math.round((rate || 0) * 10000) / 10000) / 100;
   const TIER_NAME = { F: 'Foundation', S: 'Signature', P: 'Premier', X: '' };
 
   // the engine item for one offering at one size; qf = labour factor (the estimator's site-question factor)
@@ -74,9 +76,9 @@
     const fSub = r2(vSub + extraFirst);
     return {
       once: (() => { const fl = floorOf(P, lines), minTop = P.online && P.online.jobMin && P.job_min && oSub > 0 && oSub < fl.min ? r2(fl.min - oSub) : 0, pre = r2(oSub + minTop);
-        return { lines: once, sub: oSub, minTop, floor: fl.min, floorSvc: fl.sid, pre, gst: r2(pre * gst), total: r2(pre * (1 + gst)) }; })(),
-      visit: { lines: visit, sub: vSub, gst: r2(vSub * gst), total: r2(vSub * (1 + gst)),
-        firstExtra: extraFirst, firstSub: fSub, firstTotal: r2(fSub * (1 + gst)) },
+        const g = gstOf(pre, gst); return { lines: once, sub: oSub, minTop, floor: fl.min, floorSvc: fl.sid, pre, gst: g, total: r2(pre + g) }; })(),
+      visit: { lines: visit, sub: vSub, gst: gstOf(vSub, gst), total: r2(vSub + gstOf(vSub, gst)),
+        firstExtra: extraFirst, firstSub: fSub, firstTotal: r2(fSub + gstOf(fSub, gst)) },
       check: lines.filter(l => !l.book && l.check),
       book: lines.filter(l => l.book),
       included: all.filter(l => l.included),

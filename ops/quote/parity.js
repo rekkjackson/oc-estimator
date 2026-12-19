@@ -3,7 +3,8 @@
    trigger any job-level estimator charge (delivery, fuel, dump fees, dump runs) that the website leaves out.
    Run on the full decrypted master.  node parity.js <decrypted master.json> <quote/prices.json>  (exit 1 on any problem)
    One-time totals (job minimum included) must equal the estimator's total for a job in any V9P town (Parksville, Nanoose Bay, Fairwinds), where travel is $0.
-   Website rules on purpose: instant prices only in the local area (V9P); recurring visits carry no job minimum. */
+   Website rules on purpose: instant prices only in the local area (V9P); recurring visits carry no job minimum, in both.
+   Recurring and mixed jobs: the estimator's final total equals the website's (one-time total plus per-visit total). */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const OCE = require(path.join(__dirname, '../../engine.js'));
@@ -14,7 +15,7 @@ const EF = OCE.Engine(M), EP = OCE.Engine(PUB);
 const app = fs.readFileSync(path.join(__dirname, '../../app.js'), 'utf8');
 const grab = (startRe, endRe) => { const a = app.search(startRe); const b = app.slice(a).search(endRe); return app.slice(a, a + b); };
 const src = grab(/const ORGANIC = /, /\n\/\/ ---------- measuring/) + '\n' + grab(/const ZONE_BY_TOWN = /, /\n/) + '\nfunction zoneFor(j) { if (!j) return 1; if (j.settings.zone) return +j.settings.zone; const c = (j.prop.city || "").trim().toLowerCase(); return ZONE_BY_TOWN[c] || 1; }';
-const ctx = { E: EF, M, PIDX: {}, job: null, calMap: () => null, num: n => String(n), money: n => String(n), Math, console };
+const ctx = { E: EF, M, PIDX: {}, job: null, calMap: () => null, optsJ: (j, a) => ({ level: j.settings.level, hourly: j.settings.hourly, f: a.f }), num: n => String(n), money: n => String(n), Math, console };
 vm.createContext(ctx); vm.runInContext(src + '\nthis.logistics = logistics;', ctx);
 const job = (ls, town) => ({ areas: ls.map((l, i) => ({ id: 'a' + i, f: l.f, items: [Object.assign({ id: 'i' + i, title: l.name }, l.it, { pick: l.tier })] })), prop: { city: town }, settings: { level: 1, crew: 2, minOn: true, hourly: 'flat' }, logi: {} });
 const F = [{}, { condition: 'heavy', slope: 'steep', access: 'restricted', ground: 'rock' }, { condition: 'light', slope: 'moderate', ground: 'roots' }];
@@ -44,6 +45,18 @@ for (const f of F) for (const c of combos) for (const town of V9P) {
   const ls = c.map(([o, t, q]) => Q.line(EP, o, t, q, f)); n++;
   const T = Q.totals(PUB, ls), want = estTotal(ls, town);
   if (Math.abs(T.once.total - want) > 0.02) fail('TOTAL', town, ls.map(l => l.id + ':' + l.tier + '@' + l.q).join('+'), JSON.stringify(f), 'estimator', want.toFixed(2), 'quote', T.once.total);
+}
+// recurring and mixed final totals (Dec 2026 field audit, 01): a visit carries no job minimum, one-time work does, and the
+// estimator's final total for the same work is the website's to the cent (one-time total + per-visit total, GST included)
+const visitOffers = priced.filter(o => o.per === 'visit' && !o.photo);
+const vjob = ls => ({ areas: [{ id: 'a', f: {}, items: ls.map((l, i) => Object.assign({ id: 'i' + i }, l.it, { pick: l.tier })) }], prop: { city: 'parksville' }, settings: { level: 1, crew: 2, minOn: true, hourly: 'flat' }, logi: {} });
+for (const v of visitOffers) for (const t of Q.tiersOf(v)) for (const [, q] of PUB.sizes[v.size].presets) for (const freq of v.biweekly ? ['1w', '2w'] : ['1w']) {
+  const lv = Q.line(EP, v, t, q, {}, { freq }); n++;
+  const T = Q.totals(PUB, [lv]), f = EF.jobTotals(vjob([lv]), {}, null, null, null);
+  if (Math.abs(f.total - T.visit.total) > 0.001 || f.top !== 0) fail('VISIT TOTAL', v.id, t, q, freq, 'estimator', f.total, 'quote', T.visit.total);
+  for (const o of one) { const lo = Q.line(EP, o, Q.tiersOf(o)[0], PUB.sizes[o.size].presets[0][1], {}); n++;
+    const T2 = Q.totals(PUB, [lo, lv]), f2 = EF.jobTotals(vjob([lo, lv]), {}, null, null, null), web = Math.round((T2.once.pre + T2.visit.sub) * 100) / 100;
+    if (Math.abs(f2.pre - web) > 0.001 || Math.abs(f2.top - T2.once.minTop) > 0.001) fail('MIXED', v.id, q, freq, o.id, 'estimator', f2.pre, 'quote', web); }
 }
 console.log(JSON.stringify({ checked: n, problems: bad }));
 process.exit(bad ? 1 : 0);
