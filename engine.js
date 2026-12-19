@@ -11,7 +11,7 @@
   // The website quote (quote/quote.js) uses the same rule, so both show the same cents.
   const gstOf = (pre, rate) => Math.round(Math.round((+pre || 0) * 100) * Math.round((rate || 0) * 10000) / 10000) / 100;
   // what stops an estimate being shown as final, printed or sent (the app uses the same list)
-  const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement|finish is not priced|not in the price data|Overlap:|Travel fee missing/;
+  const BLOCK = /Measurement missing|Enter hours|No labour|no price|No plants picked|no [A-Za-z]+ size|Check measurement|finish is not priced|not in the price data|Missing from the price data|Overlap:|Travel fee missing|Whole number/;
   const ceilTo = (n, step) => n <= 0 ? 0 : Math.ceil(n / step - 1e-9) * step;
 
   function Engine(M) {
@@ -73,7 +73,9 @@
 
     // ---- material slot quantity ----
     function slotQty(s, sl, st, m) {
-      const mat = MAT[st.mid] || MAT[sl.def];
+      // the material picked for this slot; the default only when nothing was picked. A picked or default material that is
+      // no longer in the price data is reported, never swapped for another (repair register 09)
+      const mat = st.mid != null && st.mid !== '' ? MAT[st.mid] : MAT[sl.def];
       const b = sl.slot.split('.')[0];
       const area = +m.area || 0, len = +m.len || 0, ht = +m.height || 0;
       const depth = st.depth != null ? +st.depth : (sl.depth || 3);
@@ -171,7 +173,7 @@
     function priceService(sid, item, opts) {
       const s = S[sid];
       const o = { sid, name: s ? s.name : '(missing ' + sid + ')', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], need: [], mode: 'fixed' };
-      if (!s) { o.flags.push('Service not in data'); return o; }
+      if (!s) { o.flags.push(`Missing from the price data: service ${sid}. Replace this item`); return o; }
       const cfg = (item.cfg && item.cfg[sid]) || {};
       const m = item.m || {};
       const f = Object.assign({}, opts.f || {}, (item.fo || {})[sid] || {});   // a site question can stand in for an area factor (cleanup: Leaves and debris sets Condition)
@@ -198,7 +200,7 @@
         const st = Object.assign({ on: sl.on, mid: choiceMid[sl.slot] || sl.def }, (cfg.slots || {})[sl.slot] || {});
         if (!st.on) return;
         const { q, auto, mat } = slotQty(s, sl, st, m);
-        if (!mat) return;
+        if (!mat) { o.flags.push(`Missing from the price data: ${sl.label || sl.slot} material ${st.mid || sl.def || ''}. Pick a material for it, or switch it off`); return; }
         const waste = st.waste != null ? +st.waste : (mat.unit === 'sq ft' && sl.slot.split('.')[0] === 'pavers' ? 5 : mat.unit === 'sq ft' && sl.slot.split('.')[0] === 'stone' ? 10 : 0);
         const ord = orderQty(q * (1 + waste / 100), mat.unit);
         const cp = mp(opts, mat), line = { slot: sl.slot, label: sl.label, id: mat.id, name: mat.name, unit: mat.unit, q: r2(q), ord, auto, tasks: sl.tasks, landed: cp, markup: mat.markup || 0, confirmed: !!(opts && opts.mp && opts.mp[mat.id] != null) };
@@ -400,10 +402,13 @@
       if (any && item.lv === 2 && item.finish !== false && tier !== 'F') {
         if (!(bed > 0)) o.flags.push('No bed area entered: the soil and mulch finish is not priced. Enter the bed area, or switch the finish off');
         else PLANTING.finish.forEach(fn => {
-          const m = MAT[fn.mat], s = S[fn.svc]; if (!m || !s || !s.inc) return;
+          const m = MAT[fn.mat], s = S[fn.svc];
+          if (!m || !s || !s.inc) { o.flags.push(`Missing from the price data: ${fn.name} (${!m ? fn.mat : 'service ' + fn.svc}). The finish cannot be priced`); return; }
+          const cp = mp(opts, m); // a supplier price confirmed for this job counts here too (repair register 08)
+          if (cp == null) { o.flags.push(`${m.name}: no price, quote required`); return; }
           const yd = bed * fn.depth / 12 / 27, lab = yd * s.inc_price / s.inc, ph = s.inc_ph ? yd * s.inc_ph / s.inc : lab / rate;
-          const sell = yd * m.landed * (1 + (m.markup || 0));
-          o.mats.push({ id: fn.mat, name: m.name, unit: 'yd³', q: yd, ord: yd, cost: yd * m.landed, sell, fin: fn.id, depth: fn.depth });
+          const sell = yd * cp * (1 + (m.markup || 0));
+          o.mats.push({ id: fn.mat, name: m.name, unit: 'yd³', q: yd, ord: orderQty(yd, 'yd³'), landed: cp, markup: m.markup || 0, confirmed: !!(opts && opts.mp && opts.mp[m.id] != null), cost: yd * cp, sell, fin: fn.id, slot: fn.id, depth: fn.depth });
           o.parts.push({ sid: fn.svc, name: fn.name + ', ' + fn.depth + ' in over ' + bed + ' sq ft', count: 0, lab, ph, extra: true });
           o.finish += sell + lab;
         });
@@ -418,7 +423,7 @@
 
     // ---- item: one tier variant ----
     function itemTiers(item) {
-      if (item.kind === 'family') return Object.keys(FAM[item.fam].tiers);
+      if (item.kind === 'family') return FAM[item.fam] ? Object.keys(FAM[item.fam].tiers) : ['X'];
       if (item.kind === 'planting') return TIERS;
       return ['X'];
     }
@@ -449,11 +454,15 @@
       const big = item.kind === 'planting' ? [] : tooBig(item.m);
       big.forEach(k => res.flags.push(`Check measurement: ${LIMITS[k][1]} ${(+item.m[k]).toLocaleString('en-CA')}${LIMITS[k][2] ? ' ' + LIMITS[k][2] : ''} looks too big`));
       res.big = big;
+      // counts are whole: half an irrigation zone or 1.5 shrubs is a typing slip (repair register P2)
+      if (item.kind !== 'planting') ['zones', 'count', 'visits'].forEach(k => { const v = +item.m[k]; if (v > 0 && Math.abs(v - Math.round(v)) > 1e-9) res.flags.push(`Whole number needed: ${LIMITS[k][1]} ${v}`); });
+      if (item.lenFrom === 'shapes' && +item.m.len > 0) res.flags.push('Check measurement: the length is the sum of shape outlines (shared sides count twice, a triangle is taken as right-angled). Measure the exposed edge and type it in');
       let parts = [];
       if (item.kind === 'planting') {
         const p = pricePlanting(item, tier, opts, P); parts = [p];
       } else {
-        const sids = item.kind === 'family' ? (FAM[item.fam].tiers[tier] || []) : [item.svc];
+        if (item.kind === 'family' && !FAM[item.fam]) res.flags.push(`Missing from the price data: service package ${item.fam}. Replace this item`);
+        const sids = item.kind === 'family' ? ((FAM[item.fam] || { tiers: {} }).tiers[tier] || []) : [item.svc];
         parts = sids.map((sid, i) => priceService(sid, item, Object.assign({}, opts, { tier, first: i === 0 })));
       }
       const rec = item.kind !== 'planting' && parts.some(p => (M.recurring || []).includes(p.sid));
@@ -461,6 +470,7 @@
       parts.forEach(p => { res.sell += p.sell * v; res.lab += p.lab * v; res.mat += p.mat * v; res.ph += p.ph * v; res.cost += p.cost * v; res.flags.push(...p.flags); });
       res.sell = r2(res.sell); // every line goes to Homeworks in whole cents: the totals add up the same rounded amounts
       res.visits = v; res.recurring = rec;
+      res.planVisits = item.kind === 'planting' ? 0 : parts.reduce((n, p) => n + (PLAN_VISITS[p.sid] || 0), 0); // appointments a year in a care plan
       res.parts = parts;
       res.tm = parts.some(p => p.mode === 'tm');
       res.assess = parts.length > 0 && parts.every(p => p.mode === 'assess');
@@ -488,20 +498,24 @@
     // - fee credited), floor (the job minimum for the one-time work), minOn, tm (T&M work), items (all work)
     // The minimum applies to one-time work only (Derek, 2026-12-18): a recurring visit is charged at its own per-visit price, as on the
     // website. A plan fee credit comes off after the minimum, so a $300 credit on a $400 job leaves $100.
+    // Everything in whole cents (repair register 13): the winter reduction is worked out once, rounded half up, and the
+    // minimum is tested on the one-time balance after it; a credit comes off last.
     function settle(x) {
-      const once = r2(x.once || 0), visit = r2(x.visit || 0), logi = r2(x.logi || 0), wp = +x.winterPct || 0;
-      const work = r2(once + visit + logi);
-      const winter = wp ? -r2(Math.max(0, work) * wp) : 0;
-      const charge = x.plan > 0 ? +x.plan : 0;
-      const base = once > 0 ? r2((once + logi) * (1 - wp) + charge) : charge; // one-time work, with its delivery and travel
-      const top = x.minOn !== false && base > 0 && base < (x.floor || 0) ? r2(x.floor - base) : 0;
-      let sub = r2(work + winter + charge);
-      const credit = x.plan < 0 ? -Math.min(-x.plan, Math.max(0, r2(sub + top))) : 0; // a credit never takes an estimate below zero
-      sub = r2(sub + credit);
-      const pre = r2(sub + top), gst = gstOf(pre, M.gst), total = r2(pre + gst);
+      const C = v => Math.round((+v || 0) * 100), half = (c, bp) => Math.sign(c) * Math.floor((Math.abs(c) * bp + 5000) / 10000);
+      const bp = Math.round((+x.winterPct || 0) * 10000);
+      const once = C(x.once), visit = C(x.visit), logi = C(x.logi), work = once + visit + logi, charge = x.plan > 0 ? C(x.plan) : 0, floor = C(x.floor);
+      const base = once > 0 ? once + logi : 0;                       // one-time work with its delivery and travel
+      const winter = bp ? -(half(base, bp) + half(Math.max(0, work - base), bp)) : 0;
+      const after = base - (bp ? half(base, bp) : 0) + charge;        // what the minimum is tested on
+      const top = x.minOn !== false && after > 0 && after < floor ? floor - after : 0;
+      let sub = work + winter + charge;
+      const credit = x.plan < 0 ? -Math.min(C(-x.plan), Math.max(0, sub + top)) : 0; // a credit never takes an estimate below zero
+      sub += credit;
+      const pre = sub + top, gst = Math.round(pre * Math.round((M.gst || 0) * 10000) / 10000), total = pre + gst;
       // T&M deposit: half of the T&M share of the final total, after winter rate and credits
       const share = x.items > 0 ? Math.min(1, (x.tm || 0) / x.items) : 0;
-      return { once, visit, logiSum: logi, winter, plan: charge || credit, sub, top, pre, gst, total, deposit: r2(total * share * (M.tm_deposit || 0)) };
+      const $ = c => c / 100;
+      return { once: $(once), visit: $(visit), logiSum: $(logi), winter: $(winter), plan: $(charge || credit), sub: $(sub), top: $(top), pre: $(pre), gst: $(gst), total: $(total), deposit: r2($(total) * share * (M.tm_deposit || 0)) };
     }
     // the same layer placed twice on one bed (a planting's mulch finish and a bed refresh): each later item is held until the
     // estimator marks it a different bed (it.sep) or removes one
@@ -510,6 +524,10 @@
       r.parts.forEach(p => (p.mats || []).forEach(m => { const b = m.fin || String(m.slot || '').split('.')[0]; if ((b === 'mulch' || b === 'soil') && ((m.ord || m.q || 0) > 0)) out.add(b); }));
       return out;
     }
+    // what each irrigation care plan already covers (repair register 11): Foundation = spring startup + winterization,
+    // Signature adds the summer tune-up, Premier adds a second optimization visit. Visits per year drive travel.
+    const PLAN_COVERS = { 474959: [474953, 474954], 474960: [474953, 474954, 474955], 474961: [474953, 474954, 474955] };
+    const PLAN_VISITS = { 474959: 2, 474960: 3, 474961: 4 };
     function jobTotals(job, P, force, cal, mpx) {
       const opts0 = { level: job.settings.level, hourly: job.settings.hourly, cal: job.settings.useCal === false ? null : cal, mp: mpx || null };
       let sub = 0, once = 0, visit = 0, cost = 0, ph = 0, tm = 0, flags = [], issues = [];
@@ -535,6 +553,15 @@
         sub += at;
         return { a, total: r2(at), items };
       });
+      // a startup, winterization or tune-up priced on its own while a care plan on the same estimate already includes it:
+      // held in either order, unless marked as an extra visit or another system (it.sep)
+      const covered = new Map();
+      areas.forEach(ar => ar.items.forEach(({ r }) => r.parts.forEach(p => (PLAN_COVERS[p.sid] || []).forEach(v => covered.set(v, p.name)))));
+      if (covered.size) areas.forEach(ar => ar.items.forEach(({ it, r }) => {
+        if (it.sep || !r.parts.length || r.parts.some(p => PLAN_COVERS[p.sid]) || !r.parts.every(p => covered.has(p.sid))) return;
+        const msg = `Overlap: ${r.parts.map(p => p.name).join(', ')} is already in ${covered.get(r.parts[0].sid)} on this estimate. Remove it, or mark it as an extra visit or another system`;
+        r.flags.push(msg); flags.push(msg); issues.push({ aid: ar.a.id, iid: it.id, t: r.tier, msg });
+      }));
       const fl = jobFloor([...sids], rec);
       const st = settle({ once, visit, floor: fl.min, minOn: job.settings.minOn, tm, items: sub });
       return { areas, items: r2(sub), sub: st.sub, once: st.once, visit: st.visit, top: st.top, floor: fl.min, floorSvc: fl.sid, pre: st.pre, gst: st.gst, total: st.total, cost, margin: st.pre - cost, mpct: st.pre ? (st.pre - cost) / st.pre : 0, ph,

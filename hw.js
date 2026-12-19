@@ -126,127 +126,175 @@
     try { return (await gql(`query Find($w: CustomerFilter) { customers(take: 12, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR: withAddr } })).customers || []; }
     catch (e) { if (e.code === 'graphql' && /address/.test(e.message) && OR.length) return (await gql(`query Find($w: CustomerFilter) { customers(take: 12, where: $w) { ${CF} } }`, { w: { isDeleted: false, OR } })).customers || []; throw e; }
   }
-  // a full street address, unit included, in one comparable form: "100 Sample Rd., Unit B" = "100 sample rd b"
-  const normAddr = a => String([a && a.street1, a && a.street2].filter(Boolean).join(' ')).toLowerCase().replace(/[.,#\-/]/g, ' ').replace(/\b(unit|suite|ste|apt|apartment|no)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  // a street address with its unit, in one comparable form: "100 Sample Rd., Unit B" = "100 sample rd b". A town written
+  // into the street line ("1450 Driftwood Lane, Nanoose Bay") is set aside; the town is compared on its own.
+  const UNITW = /^\s*(unit|suite|ste|apt|apartment|no|#)\b|^\s*#|^\s*[a-z]\s*$|\d/i;
+  const streetParts = a => { const p = String((a && a.street1) || '').split(','); return [p[0]].concat(p.slice(1).filter(x => UNITW.test(x)), [(a && a.street2) || '']); };
+  const normAddr = a => streetParts(a).join(' ').toLowerCase().replace(/[.,#\-/]/g, ' ').replace(/\b(unit|suite|ste|apt|apartment|no)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const townOf = a => { if (!a) return ''; if (a.city) return String(a.city).trim().toLowerCase(); const p = String(a.street1 || '').split(',').slice(1).filter(x => !UNITW.test(x)); return p.length ? p[p.length - 1].trim().toLowerCase() : ''; };
+  const sameTown = (a, b) => { const x = townOf(a), y = townOf(b); return !x || !y || x === y; };
   const digits = v => String(v || '').replace(/\D/g, '').slice(-10);
-  // match strength: id, email, phone, name, the full address with its unit. A customer who is not active never wins on its own.
+  const active = m => !m.status || m.status === 'ACTIVE';
+  // match strength: id, email, phone, name, the full address with its unit in the same town. A customer who is not active
+  // never reaches the automatic threshold (repair register 03).
   function score(c, m) {
     let s = 0;
     if (c.homeworksId && m.id === c.homeworksId) s += 10;
     if (c.email && m.email && m.email.toLowerCase() === c.email.toLowerCase()) s += 3;
     const ph = digits(c.phone || c.cell); if (ph.length === 10 && [m.phone, m.cell].some(x => digits(x) === ph)) s += 3;
     if (c.fullName && m.fullName && m.fullName.toLowerCase() === c.fullName.toLowerCase()) s += 2;
-    const want = normAddr(c.address);
-    if (want && (normAddr(m.address) === want || (m.properties || []).some(p => normAddr(p.address) === want))) s += 2;
-    if (m.status && m.status !== 'ACTIVE') s -= 5;
-    return s;
+    const want = normAddr(c.address), at = x => x && normAddr(x) === want && sameTown(c.address, x);
+    if (want && (at(m.address) || (m.properties || []).some(p => propLive(p) && at(p.address)))) s += 2;
+    return active(m) ? s : Math.min(s, 2);
   }
-  // the property for this estimate: the one already linked, else the single property whose full address (unit included)
-  // matches; null when the estimator has to choose (audit 04: unit B was matched to unit A on the first ten characters)
+  // the customer to preselect: one active match, clearly ahead of the next, in the typed town. Several close matches, or
+  // a match in another town, wait for the estimator (null). No candidate at all: a new customer.
+  function autoPick(c, matches) {
+    const sc = (matches || []).map(m => ({ m, s: score(c, m) })).sort((a, b) => b.s - a.s);
+    const top = sc[0];
+    if (top && active(top.m) && top.s >= 3 && !(sc[1] && sc[1].s >= top.s - 1) && (c.homeworksId === top.m.id || !c.address || sameTown(c.address, top.m.address) || (top.m.properties || []).some(p => sameTown(c.address, p.address)))) return top.m.id;
+    return sc.some(x => x.s >= 2) ? null : 'new';
+  }
   // Homeworks marks a property's state in deletedStatus (Property has no status field)
   const propLive = p => (p.deletedStatus || p.status || 'ACTIVE') === 'ACTIVE';
+  // the property for this estimate: the linked one if it is still the typed address, else the single active property whose
+  // full address (unit included) and town match; null when the estimator has to choose
   function pickProperty(c, props) {
-    const live = (props || []).filter(propLive);
-    if (c.propertyId && live.some(p => p.id === c.propertyId)) return c.propertyId;
-    const want = normAddr(c.address); if (!want) return live.length ? null : 'none';
-    const hit = live.filter(p => normAddr(p.address) === want);
+    const live = (props || []).filter(propLive), want = normAddr(c.address);
+    const linked = c.propertyId && live.find(p => p.id === c.propertyId);
+    if (linked && (!want || (normAddr(linked.address) === want && sameTown(c.address, linked.address)))) return linked.id;
+    if (!want) return live.length ? null : 'none';
+    const hit = live.filter(p => normAddr(p.address) === want && sameTown(c.address, p.address));
     return hit.length === 1 ? hit[0].id : live.length ? null : 'new';
   }
+
   // jf: the job file object; customerId: number or 'new'; propertyChoice: number | 'new' | 'none'
-  // jf.progress carries what an earlier, interrupted try already made (customer, property, draft), so trying again finishes
-  // that draft instead of making a second one (audit 04). onProgress(progress) is called after each step so the app can keep it.
+  // jf.progress records each step (repair register 05): before any create, the intent is stored; if the reply is lost, the
+  // next try looks for the record that create may have made before making another. One match is adopted, none is made
+  // again, several are held for review. A draft that was sent, deleted or is gone is never replaced without a new revision.
+  // onProgress(progress) is awaited after each step so the app keeps it on the tablet.
   async function upload(jf, customerId, propertyChoice, log, onProgress) {
     const e = jf.estimate, c = jf.customer, P = jf.progress = jf.progress || {}; let est = null, propertyId = typeof propertyChoice === 'number' ? propertyChoice : null;
     const note = async () => { if (onProgress) await onProgress(P); };
+    const hold = (message, code, extra) => Object.assign({ ok: false, hold: true, message, code }, extra || {});
+    const recent = (x, at) => !x.createdAt || Date.parse(x.createdAt) >= (at || 0) - 15 * 60000;
+    const text = h => String(h == null ? '' : h).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+    const cents = v => Math.round(+v * 100);
+    async function step(name, find, make) {
+      if (P.pending && P.pending.step === name) {
+        const hits = await find(P.pending.at);
+        if (hits.length === 1) { log(`Found the ${name} the earlier try made`); P.pending = null; await note(); return hits[0]; }
+        if (hits.length > 1) throw Object.assign(new Error(`Homeworks has ${hits.length} possible ${name}s from the earlier try. Check them in Homeworks, delete the extra, then send again.`), { code: 'ambiguous' });
+      }
+      P.pending = { step: name, at: Date.now() }; await note();
+      const out = await make();
+      P.pending = null; await note();
+      return out;
+    }
     try {
       if (customerId === 'new') {
         if (P.customerId) { customerId = P.customerId; log('Using the customer made on the earlier try'); }
         else {
-          log('Creating customer…');
-          const r = await gql('mutation C($i: CustomerInput!) { createCustomer(input: $i) { id fullName } }', { i: { fullName: c.fullName, email: c.email || undefined, phone: c.phone || undefined, address: c.address && c.address.street1 ? c.address : undefined } });
-          customerId = P.customerId = r.createCustomer.id; await note(); log('Customer created: ' + r.createCustomer.fullName);
+          customerId = await step('customer',
+            async at => ((await gql('query RC($n: String!) { customers(take: 20, where: { isDeleted: false, fullName: { equals: $n } }) { id createdAt email } }', { n: c.fullName })).customers || []).filter(x => recent(x, at) && (!c.email || String(x.email || '').toLowerCase() === c.email.toLowerCase())).map(x => x.id),
+            async () => { log('Creating customer…'); return (await gql('mutation C($i: CustomerInput!) { createCustomer(input: $i) { id fullName } }', { i: { fullName: c.fullName, email: c.email || undefined, phone: c.phone || undefined, address: c.address && c.address.street1 ? c.address : undefined } })).createCustomer.id; });
+          P.customerId = customerId; await note(); log('Customer ready');
         }
       }
       if (propertyChoice === 'new') {
         if (P.propertyId) propertyId = P.propertyId;
         else {
-          log('Adding property…');
-          const r = await gql('mutation P($i: PropertyInput!) { createProperty(input: $i) { id name } }', { i: { customerId, name: c.address.street1, address: c.address } });
-          propertyId = P.propertyId = r.createProperty.id; await note(); log('Property added: ' + r.createProperty.name);
+          propertyId = await step('property',
+            async at => ((await gql(`query RP($s: String!) { properties(take: 20, where: { customerId: { equals: ${Number(customerId)} }, address: { street1: { equals: $s } } }) { id createdAt deletedStatus } }`, { s: c.address.street1 })).properties || []).filter(x => recent(x, at) && propLive(x)).map(x => x.id),
+            async () => { log('Adding property…'); return (await gql('mutation P($i: PropertyInput!) { createProperty(input: $i) { id name } }', { i: { customerId, name: c.address.street1, address: c.address } })).createProperty.id; });
+          P.propertyId = propertyId; await note(); log('Property ready');
         }
       }
-      // an earlier try made a draft: read it back before writing anything
-      let have = null;
       if (P.draft) {
-        const ex = ((await gql(`query Q { estimates(take: 1, where: { id: { equals: ${Number(P.draft.id)} } }) { id number status isSent isDeleted lineItems { id sortOrder isIncluded } } }`)).estimates || [])[0];
-        if (!ex || ex.isDeleted || ex.isSent || (ex.status && ex.status !== 'DRAFT')) { log(`Draft #${P.draft.number} from the earlier try is gone or was sent: making a new draft.`, true); P.draft = null; await note(); }
-        else {
-          est = { id: P.draft.id, number: ex.number != null ? ex.number : P.draft.number }; have = ex.lineItems || [];
-          log(`Found draft #${est.number} from the earlier try (${have.length} of ${e.lines.length} lines)`);
-          if (have.length && have.length !== e.lines.length) return { ok: false, partial: est, message: `Draft #${est.number} from the earlier try has ${have.length} of ${e.lines.length} lines. Delete it in Homeworks (or with Clean up drafts), then send again.`, code: 'partial' };
-        }
+        const ex = ((await gql(`query Q { estimates(take: 1, where: { id: { equals: ${Number(P.draft.id)} } }) { id number status isSent isDeleted lineItems { id sortOrder } } }`)).estimates || [])[0];
+        const state = !ex ? 'no longer in Homeworks' : ex.isDeleted ? 'deleted' : ex.isSent || ex.status === 'PENDING' ? 'already sent to the client' : ex.status !== 'DRAFT' ? 'marked ' + String(ex.status).toLowerCase() : null;
+        if (state) return hold(`Draft #${P.draft.number} from the earlier try is ${state}. Start a new revision to send this estimate again.`, 'closed', { draft: P.draft });
+        est = { id: P.draft.id, number: ex.number != null ? ex.number : P.draft.number }; log(`Continuing draft #${est.number} from the earlier try`);
+      } else {
+        est = await step('draft',
+          async at => ((await gql(`query RE { estimates(take: 20, where: { customerId: { equals: ${Number(customerId)} }, createdAt: { gte: ${JSON.stringify(new Date((at || Date.now()) - 15 * 60000).toISOString())} }, isDeleted: false }) { id number title tags status isSent createdAt } }`)).estimates || []).filter(x => x.title === e.title && /Estimator app/.test(x.tags || '') && x.status === 'DRAFT' && !x.isSent).map(x => ({ id: x.id, number: x.number })),
+          async () => { log('Creating estimate…'); const r = (await gql('mutation E($i: CreateEstimateInput) { createEstimate(input: $i) { id number } }', { i: { customerId, title: e.title, notes: e.notes, terms: e.terms, internalNotes: e.internalNotes, tags: 'Estimator app' } })).createEstimate; return { id: r.id, number: r.number }; });
+        P.draft = { id: est.id, number: est.number }; await note(); log('Draft estimate #' + est.number + ' ready');
       }
-      if (!est) {
-        log('Creating estimate…');
-        est = (await gql('mutation E($i: CreateEstimateInput) { createEstimate(input: $i) { id number } }', { i: { customerId, title: e.title, notes: e.notes, terms: e.terms, internalNotes: e.internalNotes, tags: 'Estimator app' } })).createEstimate;
-        P.draft = { id: est.id, number: est.number }; await note();
-        log('Draft estimate #' + est.number + ' created');
-      }
-      if (!have || !have.length) {
-        // each service card as it is in Homeworks now (current banner), with this job's "Your estimate" filled in, unless the
-        // card's wording changed since the estimate was priced: then the estimate keeps the wording the client was shown (audit 04)
-        const ids = [...new Set(e.lines.map(l => l.itemId).filter(Boolean).map(Number))]; let cards = {};
-        if (ids.length) try { (await gql(`query I { items(take: ${ids.length}, where: { id: { in: [${ids.join(',')}] } }) { id name description } }`)).items.forEach(it => { cards[it.id] = it; }); }
-        catch (err) { log('Could not read the service cards; using the copies in the app.'); }
-        const words = h => String(h || '').replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').replace(/<[^>]+>/g, ' ').replace(/&[#a-z0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-        const changed = [];
-        const descOf = l => {
-          const cd = cards[Number(l.itemId)], own = l.description || '';
-          if (l.local || !cd || l.est == null || !cd.description) return own;
-          const mine = own.endsWith(l.est) ? own.slice(0, own.length - l.est.length) : own;
-          if (words(cd.description) !== words(mine)) { changed.push(l.name); return own; }
-          return cd.description.replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').trim() + l.est;
-        };
-        for (let k = 0; k < e.lines.length; k += 8) {
-          const vars = {}, defs = [], body = [];
-          e.lines.slice(k, k + 8).forEach((l, j) => {
-            const i = k + j, input = { name: l.name, description: descOf(l), price: +l.price, quantity: +(l.quantity || 1), taxPercent1: +(l.taxPercent1 ?? 5), budgetedHours: +(l.budgetedHours || 0), sortOrder: i + 1 };
-            if (l.itemId) input.itemId = l.itemId; if (propertyId) input.propertyId = propertyId;
-            vars['i' + i] = input; defs.push(`$i${i}: EstimateLineItemInput`); body.push(`l${i}: createEstimateLineItem(estimateId: ${est.id}, input: $i${i}) { id }`);
-          });
-          await gql(`mutation L(${defs.join(', ')}) { ${body.join(' ')} }`, vars);
-          log(`Lines ${k + 1}–${Math.min(k + 8, e.lines.length)} of ${e.lines.length} added`);
-        }
-        if (changed.length) log(`${changed.length} service card${changed.length === 1 ? '' : 's'} changed in Homeworks since these prices were built (${changed.join('; ')}): kept the estimate's own wording. Check the card.`, true);
-      } else log('Lines already on the draft');
-      const read = async () => ((await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id lineItems { id sortOrder isIncluded name price quantity budgetedHours } } }`)).estimates[0] || {}).lineItems || [];
+      // the words for each line: the service card as it is in Homeworks now (current banner) with this job's "Your estimate",
+      // unless the card's wording changed since the estimate was priced: then the estimate keeps the wording the client saw
+      const ids = [...new Set(e.lines.map(l => l.itemId).filter(Boolean).map(Number))]; let cards = {};
+      if (ids.length) try { (await gql(`query I { items(take: ${ids.length}, where: { id: { in: [${ids.join(',')}] } }) { id name description } }`)).items.forEach(it => { cards[it.id] = it; }); }
+      catch (err) { log('Could not read the service cards; using the copies in the app.'); }
+      const words = h => text(String(h || '').replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '')).toLowerCase(), changed = [];
+      const descs = e.lines.map(l => {
+        const cd = cards[Number(l.itemId)], own = l.description || '';
+        if (l.local || !cd || l.est == null || !cd.description) return own;
+        const mine = own.endsWith(l.est) ? own.slice(0, own.length - l.est.length) : own;
+        if (words(cd.description) !== words(mine)) { changed.push(l.name); return own; }
+        return cd.description.replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').trim() + l.est;
+      });
+      const read = async () => ((await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id lineItems { id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1 } } }`)).estimates[0] || {}).lineItems || [];
+      // lines: only the ones not there yet, by position, so a retry never doubles a line
       let items = await read();
-      const offs = e.lines.map((l, i) => ({ l, i })).filter(x => !x.l.include).map(x => items.find(it => it.sortOrder === x.i + 1)).filter(it => it && it.isIncluded);
+      const pos = new Map(items.map(x => [x.sortOrder, x]));
+      if (items.length > e.lines.length || pos.size !== items.length || items.some(x => !(x.sortOrder >= 1 && x.sortOrder <= e.lines.length)))
+        return hold(`Draft #${est.number} has lines this estimate did not send (extra or repeated). Delete it in Homeworks, then start a new revision.`, 'conflict', { partial: est });
+      const todo = e.lines.map((l, i) => i).filter(i => !pos.has(i + 1));
+      if (items.length && todo.length) log(`${items.length} of ${e.lines.length} lines are already on the draft; adding the other ${todo.length}`);
+      for (let k = 0; k < todo.length; k += 8) {
+        const vars = {}, defs = [], body = [];
+        todo.slice(k, k + 8).forEach(i => {
+          const l = e.lines[i], input = { name: l.name, description: descs[i], price: +l.price, quantity: +(l.quantity || 1), taxPercent1: +(l.taxPercent1 ?? 5), budgetedHours: +(l.budgetedHours || 0), sortOrder: i + 1 };
+          if (l.itemId) input.itemId = l.itemId; if (propertyId) input.propertyId = propertyId;
+          vars['i' + i] = input; defs.push(`$i${i}: EstimateLineItemInput`); body.push(`l${i}: createEstimateLineItem(estimateId: ${est.id}, input: $i${i}) { id }`);
+        });
+        await gql(`mutation L(${defs.join(', ')}) { ${body.join(' ')} }`, vars);
+        log(`Lines added: ${Math.min(k + 8, todo.length)} of ${todo.length}`);
+      }
+      if (changed.length) log(`${changed.length} service card${changed.length === 1 ? '' : 's'} changed in Homeworks since these prices were built (${changed.join('; ')}): kept the estimate's own wording. Check the card.`, true);
+      if (todo.length) items = await read();
+      const offs = e.lines.map((l, i) => ({ l, i })).filter(x => !x.l.include).map(x => items.find(it => it.sortOrder === x.i + 1)).filter(it => it && it.isIncluded !== false);
       for (let k = 0; k < offs.length; k += 10) await gql(`mutation T { ${offs.slice(k, k + 10).map((it, j) => `t${j}: toggleEstimateLineItem(estimateId: ${est.id}, lineItemId: ${it.id}, include: false) { id }`).join(' ')} }`);
       if (offs.length) { log(offs.length + ' option lines switched off'); items = await read(); }
-      // read-back: every line in order, switched on or off as sent, at the price, quantity and hours sent; then the totals to the cent
-      const problems = [], cents = v => Math.round(+v * 100);
+      // verification (repair register 06): every line, every field, the customer, property, words, terms and the totals.
+      // A field Homeworks does not return counts as a failure, never as a pass.
+      const problems = [], need = (v, what) => { if (v == null) { problems.push(`${what}: not returned by Homeworks`); return false; } return true; };
       if (items.length !== e.lines.length) problems.push(`Homeworks shows ${items.length} lines, the estimate has ${e.lines.length}`);
       e.lines.forEach((l, i) => {
-        const it = items.find(x => x.sortOrder === i + 1); if (!it) { if (items.length) problems.push(`Line ${i + 1} (${l.name}) is missing`); return; }
-        if (it.isIncluded != null && !!it.isIncluded !== !!l.include) problems.push(`Line ${i + 1} (${l.name}) is switched ${it.isIncluded ? 'on' : 'off'}, should be ${l.include ? 'on' : 'off'}`);
-        if (it.price != null && cents(it.price) !== cents(l.price)) problems.push(`Line ${i + 1} (${l.name}) price ${it.price}, sent ${l.price}`);
-        if (it.quantity != null && Math.abs(+it.quantity - +(l.quantity || 1)) > 1e-6) problems.push(`Line ${i + 1} (${l.name}) quantity ${it.quantity}`);
-        if (it.budgetedHours != null && Math.abs(+it.budgetedHours - +(l.budgetedHours || 0)) > 0.005) problems.push(`Line ${i + 1} (${l.name}) hours ${it.budgetedHours}, sent ${l.budgetedHours}`);
-        if (it.name != null && it.name !== l.name) problems.push(`Line ${i + 1} is named "${it.name}", sent "${l.name}"`);
+        const it = items.find(x => x.sortOrder === i + 1), w = `Line ${i + 1} (${l.name})`;
+        if (!it) { problems.push(`${w} is missing`); return; }
+        if (need(it.isIncluded, w + ' on/off') && !!it.isIncluded !== !!l.include) problems.push(`${w} is switched ${it.isIncluded ? 'on' : 'off'}, should be ${l.include ? 'on' : 'off'}`);
+        if (need(it.name, w + ' name') && it.name !== l.name) problems.push(`${w} is named "${it.name}"`);
+        if (need(it.price, w + ' price') && cents(it.price) !== cents(l.price)) problems.push(`${w} price ${it.price}, sent ${l.price}`);
+        if (need(it.quantity, w + ' quantity') && Math.abs(+it.quantity - +(l.quantity || 1)) > 1e-6) problems.push(`${w} quantity ${it.quantity}`);
+        if (need(it.budgetedHours, w + ' hours') && Math.abs(+it.budgetedHours - +(l.budgetedHours || 0)) > 0.005) problems.push(`${w} hours ${it.budgetedHours}, sent ${l.budgetedHours}`);
+        if (need(it.taxPercent1, w + ' tax rate') && Math.abs(+it.taxPercent1 - +(l.taxPercent1 ?? 5)) > 1e-6) problems.push(`${w} tax rate ${it.taxPercent1}%`);
+        if (need(it.description, w + ' description') && text(it.description) !== text(descs[i])) problems.push(`${w} description differs from what was sent`);
+        if ((it.itemId == null ? null : +it.itemId) !== (l.itemId ? +l.itemId : null)) problems.push(`${w} is linked to catalogue item ${it.itemId == null ? 'none' : it.itemId}, sent ${l.itemId || 'none'}`);
+        if ((it.propertyId == null ? null : +it.propertyId) !== (propertyId ? +propertyId : null)) problems.push(`${w} is on property ${it.propertyId == null ? 'none' : it.propertyId}, should be ${propertyId || 'none'}`);
       });
-      const fin = (await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id number status subtotal tax total } }`)).estimates[0];
-      const inc = e.lines.filter(l => l.include);
-      const want = e.totals.list != null ? +e.totals.list : e.totals.pre != null ? +e.totals.pre : inc.reduce((a, l) => a + +l.price * +(l.quantity || 1), 0);
-      const wantTax = e.totals.gst != null ? +e.totals.gst : Math.round(inc.reduce((a, l) => a + +l.price * +(l.quantity || 1) * +(l.taxPercent1 ?? 5), 0)) / 100;
-      const slack = inc.length; // Homeworks may round the tax line by line: at most half a cent a line
-      if (cents(fin.subtotal) !== cents(want)) problems.push(`Subtotal ${(+fin.subtotal).toFixed(2)} in Homeworks, ${want.toFixed(2)} in the app`);
-      if (Math.abs(cents(fin.tax) - cents(wantTax)) > slack) problems.push(`GST ${(+fin.tax).toFixed(2)} in Homeworks, ${wantTax.toFixed(2)} in the app`);
-      if (Math.abs(cents(fin.total) - cents(want + wantTax)) > slack || Math.abs(cents(fin.total) - cents(fin.subtotal) - cents(fin.tax)) > 1) problems.push(`Total ${(+fin.total).toFixed(2)} in Homeworks, ${(want + wantTax).toFixed(2)} in the app`);
-      if (fin.status && fin.status !== 'DRAFT') problems.push('The estimate is no longer a draft (' + fin.status + ')');
+      const fin = (await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id number status isSent customerId title terms subtotal tax total } }`)).estimates[0] || {};
+      if (need(fin.customerId, 'Customer') && +fin.customerId !== +customerId) problems.push(`The draft belongs to customer ${fin.customerId}, should be ${customerId}`);
+      if (need(fin.status, 'Draft status') && (fin.status !== 'DRAFT' || fin.isSent)) problems.push('The estimate is no longer a draft (' + fin.status + ')');
+      if (need(fin.title, 'Title') && fin.title !== e.title) problems.push('The title differs from what was sent');
+      if (need(fin.terms, 'Terms') && text(fin.terms) !== text(e.terms)) problems.push('The terms differ from what was sent');
+      need(fin.number, 'Estimate number');
+      // Homeworks keeps the estimate's GST unrounded (5% of $838.50 is stored as 41.925) and rounds the total half up
+      // ($880.43): the check follows the same rule, and the total must equal the app's total to the cent
+      const inc = e.lines.filter(l => l.include), wantC = inc.reduce((a, l) => a + Math.round(+l.price * 100 * +(l.quantity || 1)), 0);
+      const taxX = inc.reduce((a, l) => a + Math.round(+l.price * 100 * +(l.quantity || 1)) * +(l.taxPercent1 ?? 5) / 100, 0) / 100, totC = Math.round(wantC + taxX * 100 + 1e-7);
+      const appC = e.totals.list != null ? cents(e.totals.list) : e.totals.pre != null ? cents(e.totals.pre) : wantC;
+      if (appC !== wantC) problems.push(`The switched-on lines add up to ${(wantC / 100).toFixed(2)}, the app's total is ${(appC / 100).toFixed(2)}`);
+      if (need(fin.subtotal, 'Subtotal') && cents(fin.subtotal) !== wantC) problems.push(`Subtotal ${(+fin.subtotal).toFixed(2)} in Homeworks, ${(wantC / 100).toFixed(2)} sent`);
+      if (need(fin.tax, 'GST') && Math.abs(+fin.tax - taxX) > 0.0006) problems.push(`GST ${(+fin.tax).toFixed(3)} in Homeworks, ${taxX.toFixed(3)} expected`);
+      if (need(fin.total, 'Total') && cents(fin.total) !== totC) problems.push(`Total ${(+fin.total).toFixed(2)} in Homeworks, ${(totC / 100).toFixed(2)} expected`);
+      if (e.totals.total != null && cents(e.totals.total) !== totC) problems.push(`Total ${(totC / 100).toFixed(2)} in Homeworks, ${(+e.totals.total).toFixed(2)} in the app`);
+      const taxC = totC - wantC;
       problems.forEach(x => log(x, true));
-      return { ok: true, id: est.id, number: fin.number != null ? fin.number : est.number, subtotal: +fin.subtotal, tax: +fin.tax, total: +fin.total, match: !problems.length, problems, want };
-    } catch (err) { return { ok: false, partial: est, message: err.message, code: err.code }; }
+      const number = fin.number != null ? fin.number : est.number;
+      return { ok: true, created: true, verified: !problems.length, match: !problems.length, problems, id: est.id, number, subtotal: fin.subtotal == null ? null : +fin.subtotal, tax: fin.tax == null ? null : +fin.tax, total: fin.total == null ? null : +fin.total, want: wantC / 100, wantTax: taxC / 100, customerId, propertyId };
+    } catch (err) { return err.code === 'ambiguous' ? hold(err.message, 'ambiguous', { partial: est }) : { ok: false, partial: est, message: err.message, code: err.code }; }
   }
 
   // ---------- draft cleanup ----------
@@ -273,10 +321,10 @@
 
   // full customer list for on-tablet matching (same shape the Send page saves)
   async function customerList() {
-    const d = await gql('query All { customers(take: 20000, where: { isDeleted: false }) { id fullName email phone cell address { street1 city zip } properties { id name address { street1 city zip } } } }');
-    return (d.customers || []).map(c => ({ id: c.id, n: c.fullName, e: c.email || '', ph: c.phone || c.cell || '', a: c.address && c.address.street1 || '', c: c.address && c.address.city || '', z: c.address && c.address.zip || '',
-      p: (c.properties || []).map(q => ({ id: q.id, n: q.name, a: q.address && q.address.street1 || '', c: q.address && q.address.city || '', z: q.address && q.address.zip || '' })) }));
+    const d = await gql('query All { customers(take: 20000, where: { isDeleted: false }) { id fullName email phone cell status address { street1 street2 city zip } properties { id name deletedStatus address { street1 street2 city zip } } } }');
+    return (d.customers || []).map(c => ({ id: c.id, n: c.fullName, e: c.email || '', ph: c.phone || c.cell || '', s: c.status || 'ACTIVE', a: c.address && c.address.street1 || '', a2: c.address && c.address.street2 || '', c: c.address && c.address.city || '', z: c.address && c.address.zip || '',
+      p: (c.properties || []).filter(propLive).map(q => ({ id: q.id, n: q.name, a: q.address && q.address.street1 || '', a2: q.address && q.address.street2 || '', c: q.address && q.address.city || '', z: q.address && q.address.zip || '' })) }));
   }
-  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, customerList, score, pickProperty, propLive, normAddr, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
+  const api = { RELAY, API, normRelay, checkRelay, connect, handleCallback, gql, status, disconnect, findCustomers, customerList, score, autoPick, pickProperty, propLive, normAddr, sameTown, upload, listDrafts, deleteDrafts, restoreDrafts, REDIR, ISS, GQL, HWError };
   root.OCHW = api;
 })(self);

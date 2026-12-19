@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.18b';
+const APP_VERSION = '2026.12.19';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -37,12 +37,18 @@ const DB = (() => {
     });
     return dbp;
   }
-  const tx = async (st, mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction(st, mode); const s = t.objectStore(st); const out = fn(s); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); }); };
+  // a request's result once the transaction completes: a missing record reads as undefined, never as the request itself
+  const tx = async (st, mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction(st, mode); const s = t.objectStore(st); const out = fn(s); t.oncomplete = () => res(typeof IDBRequest !== 'undefined' && out instanceof IDBRequest ? out.result : out); t.onerror = () => rej(t.error); }); };
   return {
     put: (st, v) => tx(st, 'readwrite', s => s.put(v)),
+    putMany: (st, vs) => tx(st, 'readwrite', s => { vs.forEach(v => s.put(v)); }),
     get: (st, k) => tx(st, 'readonly', s => s.get(k)),
     del: (st, k) => tx(st, 'readwrite', s => s.delete(k)),
     all: (st) => tx(st, 'readonly', s => s.getAll()),
+    // write an estimate only if the stored copy is still the revision this tablet last read or wrote; else return it
+    casJob: async (j, base) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('jobs', 'readwrite'), st = t.objectStore('jobs'); let out = 'ok';
+      const g = st.get(j.id); g.onsuccess = () => { const cur = g.result; if (cur && (cur.rev || 0) !== base) { out = { stale: cur }; return; } st.put(j); };
+      t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('write aborted')); }); },
   };
 })();
 const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
@@ -60,19 +66,73 @@ function blankJob() {
     settings: Object.assign({ level: 1, crew: 2, minOn: true, hourly: 'flat' }, ls.get('oce-defaults', {})),
     areas: [] };
 }
-// Edits are written a moment later, all at once. Each edited estimate is kept in PENDING until it is written, so switching
-// to another estimate inside that moment never loses the last edit (audit 07, Dec 2026). An estimate already sent to
-// Homeworks keeps its sent price; editing it starts a revision.
-const PENDING = new Map();
+// ---------- saving (audit 07, repair register 02, Dec 2026) ----------
+// Edits are written a moment later, one write at a time. Each edited estimate waits in PENDING until it is stored, so
+// switching estimates never loses the last edit. Every stored estimate carries a revision number: a write only lands on
+// the revision this tablet last read or wrote, so an older copy (another window, a stale object) can never overwrite newer
+// work: it is kept beside it instead. A failed write stays pending, is retried, and blocks automatic reloads until stored.
+// A deleted estimate cancels its pending writes and is never written again. An estimate already sent keeps its sent
+// price; editing it starts a revision.
+const PENDING = new Map(), BASE = new Map(), DELETED = new Set();
+let WRITING = Promise.resolve(), INFLIGHT = 0, DIRTY = false, retryT = null;
+const known = j => { BASE.set(j.id, j.rev || 0); return j; };
 function save() { if (!job) return; LAST_EDIT = Date.now(); job.updated = new Date().toISOString(); if (job.issued && !job.revising) job.revising = job.updated; PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
-function writePending() { saveTimer = null; const list = [...PENDING.values()]; PENDING.clear(); return Promise.all(list.map(j => DB.put('jobs', j))).then(savedTick).catch(() => toast('Could not save on this device')); }
-// written straight away, without counting as an edit (sending, recording the sent price)
-function persist(j) { PENDING.delete(j.id); return DB.put('jobs', j).catch(() => toast('Could not save on this device')); }
+async function writeJob(j) {
+  if (DELETED.has(j.id)) return true;
+  const base = BASE.has(j.id) ? BASE.get(j.id) : (j.rev || 0), old = j.rev;
+  j.rev = base + 1;
+  let r; try { r = await DB.casJob(j, base); } catch (e) { j.rev = old; throw e; }
+  if (r === 'ok') { BASE.set(j.id, j.rev); return true; }
+  // the stored estimate moved on without this tablet's copy: keep both, show the stored one
+  j.rev = old; const cur = r.stale, c = JSON.parse(JSON.stringify(j)); c.id = uid(); c.rev = 0; c.client.name = (c.client.name || 'Client') + ' (edited elsewhere)';
+  ['hw', 'hwPending', 'issued', 'revising', 'override'].forEach(k => delete c[k]); if (c.status === 'sent' || c.status === 'verified') c.status = 'draft';
+  await DB.put('jobs', c); known(c); jobs.push(c);
+  const i = jobs.indexOf(j); if (i >= 0) jobs[i] = cur; if (job === j) job = cur; known(cur);
+  toast('This estimate was changed somewhere else. Your version is kept beside it as "(edited elsewhere)".');
+  if (typeof render === 'function') setTimeout(render, 0);
+  return true;
+}
+function writePending() {
+  saveTimer = null; clearTimeout(retryT);
+  const list = [...PENDING.values()]; PENDING.clear();
+  if (!list.length) return WRITING.then(() => !DIRTY);
+  INFLIGHT++;
+  const run = WRITING.then(async () => {
+    let failed = 0;
+    for (const j of list) { try { await writeJob(j); } catch (e) { failed++; if (!DELETED.has(j.id) && !PENDING.has(j.id)) PENDING.set(j.id, j); } }
+    DIRTY = failed > 0; saveBar();
+    if (failed) retryT = setTimeout(writePending, 4000); else savedTick();
+    return !failed;
+  }).finally(() => { INFLIGHT--; });
+  WRITING = run.catch(() => false);
+  return run;
+}
+// written now, without counting as an edit (sending, recording the sent price)
+function persist(j) { PENDING.set(j.id, j); return writePending(); }
+// a new estimate goes in as revision 0
+function storeNew(j) { j.rev = 0; known(j); return DB.put('jobs', j); }
+// deleting: cancel pending writes, wait for any write in progress, then remove the estimates and only the photos no other
+// estimate uses (repair register 01, 02)
+async function removeJobs(ids) {
+  ids.forEach(id => { PENDING.delete(id); DELETED.add(id); });
+  await WRITING;
+  const keep = new Set(jobs.filter(j => !ids.includes(j.id)).flatMap(j => j.areas.flatMap(a => a.photos || [])));
+  for (const id of ids) { const j = jobs.find(x => x.id === id); if (j) for (const a of j.areas) for (const pid of (a.photos || [])) if (!keep.has(pid)) await DB.del('photos', pid).catch(() => { }); await DB.del('jobs', id); BASE.delete(id); }
+  jobs = jobs.filter(j => !ids.includes(j.id));
+}
+// a photo leaves storage only when no estimate refers to it
+async function dropPhoto(pid) { if (!jobs.some(j => j.areas.some(a => (a.photos || []).includes(pid)))) await DB.del('photos', pid).catch(() => { }); }
+// a red bar while changes are not stored on the tablet
+function saveBar() {
+  let el = document.getElementById('saveBar');
+  if (!DIRTY) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'saveBar'; el.setAttribute('role', 'alert'); el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;background:#9b2c2c;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between'; el.innerHTML = '<span>Changes are not saved on this tablet yet. Retrying…</span><button class="s o" data-act="retrySave" style="background:#fff;color:#9b2c2c">Retry now</button>'; document.body.appendChild(el); }
+}
 // a quiet confirmation under the client name that the last change is stored on the tablet
 let tickT = null;
 function savedTick() { const el = $('#hSub'); if (!el || !job) return; el.dataset.base = job.prop.street || 'No address yet'; el.textContent = el.dataset.base + ' · Saved'; clearTimeout(tickT); tickT = setTimeout(() => { el.textContent = el.dataset.base; }, 1500); }
 // write straight away when the app is hidden, switched away from or closed
-function flushSave() { if (saveTimer || PENDING.size) { clearTimeout(saveTimer); return writePending(); } return Promise.resolve(); }
+function flushSave() { clearTimeout(saveTimer); return writePending(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 window.addEventListener('pagehide', flushSave);
 const area = () => job && job.areas.find(a => a.id === areaId);
@@ -148,7 +208,7 @@ function fixPlants(j) {
 }
 async function relinkPlants(quiet) {
   let moved = 0, gone = 0;
-  for (const j of jobs) { const r = fixPlants(j); moved += r.moved; gone += r.gone; if (r.touched) await DB.put('jobs', j).catch(() => { }); }
+  for (const j of jobs) { const r = fixPlants(j); moved += r.moved; gone += r.gone; if (r.touched) await persist(j).catch(() => { }); }
   if (!quiet && moved) toast(`${moved} plant size${moved === 1 ? '' : 's'} re-matched to the new stock list. Look for "check size" on the plant schedule.`);
   return { moved, gone };
 }
@@ -192,17 +252,17 @@ const CLEARING = [[CUSTOM_ID, 'Anything else, by your hour guess: stumps to cut 
   [474982, 'Blackberry, ivy, broom'], [474983, 'Fallen limbs and storm debris'], [478121, 'Trees to take down (check if an arbutus needs a permit)'], [474947, 'Shrubs to dig out'], [474984, 'Piles to load and haul away']];
 function itemTitle(it) {
   if (it.label && it.kind === 'svc') return it.label;
-  if (it.kind === 'family') return E.FAM[it.fam].name;
+  if (it.kind === 'family') return (E.FAM[it.fam] || { name: 'Service package missing from the price data' }).name;
   if (it.kind === 'planting') return it.name || (it.hedge ? 'Hedge planting' : 'Planting');
   return (E.S[it.svc] || {}).name || 'Service';
 }
-function tierSvcs(it, t) { return it.kind === 'family' ? (E.FAM[it.fam].tiers[t] || []) : it.kind === 'svc' ? [it.svc] : [474944]; }
+function tierSvcs(it, t) { return it.kind === 'family' ? (((E.FAM[it.fam] || { tiers: {} }).tiers)[t] || []) : it.kind === 'svc' ? [it.svc] : [474944]; }
 function tierWhat(it, t) {
   // lv 2 (planting items made since the levels were reworked): a level is how finished the bed is on day one
   if (it.kind === 'planting' && it.hedge) return hedgeLine(it, t) ? (hedgeWhen(it, t) || hedgeLine(it, t)) + (t !== 'F' && it.finish !== false ? '. Garden soil and a bark mulch finish along the hedge.' : '.') : 'Hedge: enter the length and choose the plant.';
   if (it.kind === 'planting' && it.lv === 2) { const fin = it.finish !== false ? ', with garden soil and a bark mulch finish' : ''; return { F: 'Young plants at wider spacing. The bed fills in over a few seasons.', S: 'Established plants at standard spacing' + fin + '.', P: 'Mature plants set close for a full bed in the first year, with a feature plant' + (fin ? ', garden soil and a bark mulch finish' : '') + '.' }[t]; }
   if (it.kind === 'planting') return { F: 'Starter sizes (#1 to #2 pots)', S: 'Established sizes (#2 to #3 pots)', P: 'Feature sizes (#5 to #7 pots)' }[t];
-  const sids = tierSvcs(it, t), fam = it.kind === 'family' ? E.FAM[it.fam].name : '';
+  const sids = tierSvcs(it, t), fam = it.kind === 'family' ? (E.FAM[it.fam] || { name: '' }).name : '';
   const ac = it.kind === 'family' && self.OCA ? OCA.card(it.fam, t) : (self.OCA && OCA.SVC[it.svc]); if (ac && !((E.S[sids[0]] || {}).kind === 'assess' && it.mode === 'custom')) return ac[0];
   if (it.kind === 'family' && it.fam === 'lawnreno') return sids.map(s => E.S[s].name.replace('Lawn ', '').replace(' & Thickening', '')).join(', ');
   const s = E.S[sids[0]]; if (!s) return '';
@@ -226,7 +286,11 @@ const PLAN_FEE = 300;
 // Winter rate (Dec 2026, for slow-season work such as farm cleanups): job.winter takes WINTER_PCT off the work, disposal
 // and travel, in exchange for flexible scheduling November to March, on dry days that suit the crew.
 const WINTER_PCT = 0.10;
-const planAmt = j => (j && j.plan === 'charge') ? PLAN_FEE : (j && j.plan === 'credit') ? -PLAN_FEE : 0;
+// the plan fee is for projects (Derek, 2026-12-19): an estimate of maintenance work only (mowing, garden and irrigation care,
+// cleanups, pruning, lawn treatments and the like) carries no plan fee or credit
+const MAINT = new Set([474902, 474904, 474905, 474906, 474907, 474908, 474909, 474910, 474911, 474912, 474913, 474914, 474915, 474916, 474917, 474918, 474919, 474920, 474921, 474922, 474953, 474954, 474955, 474956, 474959, 474960, 474961, 474975, 474981, 474982, 474983, 474984, 474985, 474986, 474987, 474988]);
+const maintOnly = j => { const its = (j.areas || []).flatMap(a => a.items); return its.length > 0 && its.every(it => it.kind !== 'planting' && (it.kind === 'family' ? Object.values(((E && E.FAM[it.fam]) || { tiers: {} }).tiers).flat() : [it.svc]).every(sid => MAINT.has(+sid))); };
+const planAmt = j => !j || maintOnly(j) ? 0 : j.plan === 'charge' ? PLAN_FEE : j.plan === 'credit' ? -PLAN_FEE : 0;
 // what the client pays: the engine's settle() over the work, delivery, winter rate and plan fee. The minimum applies to
 // one-time work only; a recurring visit keeps its own price (Derek, 2026-12-18). A plan fee credit comes off after the minimum.
 const ISSUED_KEYS = ['sub', 'top', 'pre', 'gst', 'total', 'deposit', 'winter', 'plan', 'logiSum', 'once', 'visit', 'list'];
@@ -243,7 +307,7 @@ const TOT = (j, force, live) => {
   lg.filter(x => x.on && x.feeMissing).forEach(x => t.issues.push({ aid: null, iid: 'logi:' + x.key, t: 'X', msg: `Travel fee missing: ${j.prop.city || 'the community'} is not in the travel table. Enter the fee per appointment, or switch travel off` }));
   t.list = t.pre;
   // a sent estimate keeps the price it was sent at (audit 07). Estimates sent before this version are recorded on first open.
-  if (!force && !live && j.status === 'sent' && !j.issued) { j.issued = { at: (j.hw && j.hw.at) || new Date().toISOString(), number: j.hw && j.hw.number, tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]])) }; j.issued.until = new Date(Date.parse(j.issued.at) + (M.valid_days || 30) * 864e5).toISOString(); persist(j); }
+  if (!force && !live && (j.status === 'sent' || j.status === 'verified') && !j.issued) { j.issued = { at: (j.hw && j.hw.at) || new Date().toISOString(), number: j.hw && j.hw.number, tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]])) }; j.issued.until = new Date(Date.parse(j.issued.at) + (M.valid_days || 30) * 864e5).toISOString(); persist(j); }
   if (!force && !live && j.issued && !j.revising) { t.live = { pre: t.pre, total: t.total }; Object.assign(t, j.issued.tot); t.frozen = j.issued; }
   return t;
 };
@@ -253,7 +317,8 @@ const UNSURE = /ALLOWANCE|BALLPARK|PROXY|BOOK RATE|PUBLIC LIST|REFERENCE|QUOTE R
 const CONF_CHECKED = 0.95, CONF_PRICE = 0.97, CONF_GATE = 0.95;
 let GATE = false, GATE_PASS = false, OVR_TXT = '';
 // an override stays good while the price and confidence are unchanged
-const ovrSig = j => Math.round(confidence(j).score * 1000) + '|' + TOT(j).total.toFixed(2);
+// an override is for this exact estimate: same confidence, total, customer, address and scope (repair register 07)
+const ovrSig = j => Math.round(confidence(j).score * 1000) + '|' + TOT(j, null, true).total.toFixed(2) + '|' + sigOf([j.client.name, j.client.email, j.client.phone, j.prop.street, j.prop.city, j.prop.zip, j.notes, j.areas.map(a => [a.f, a.items.map(it => [it.kind, it.svc, it.fam, it.m, it.q, it.pick, it.lv, it.finish, it.plants, it.extra, it.sel, it.cfg, it.qa, it.sep])])]);
 // how sure a material price is: confirmed on site, supplier quote, published list or book rate, or an allowance
 function matConf(mt, confirmed) { if (confirmed) return CONF_PRICE; const st = mt.status || ''; if (!UNSURE.test(st) && mt.landed != null) return 0.95; if (/PUBLIC LIST|PUBLISHED|BOOK RATE/i.test(st)) return 0.85; return 0.7; }
 function matSource(st) { st = st || ''; return /QUOTE REQUIRED/i.test(st) ? 'No price source: quote needed' : /BALLPARK|PROXY|REFERENCE/i.test(st) ? 'Web estimate' : /PUBLIC LIST|PUBLISHED/i.test(st) ? 'Published list price' : /BOOK RATE/i.test(st) ? 'Book rate' : 'Company allowance'; }
@@ -318,16 +383,19 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = fal
 
 
 // ---------- Homeworks customer matching (offline list saved on the tablet) ----------
+// active customers only; the address counts only when the street, unit and town all match (repair register 03)
 function custMatches() {
   if (!CUST || !job) return [];
-  const n = (job.client.name || '').trim().toLowerCase(), em = (job.client.email || '').trim().toLowerCase(), st = (job.prop.street || '').trim().toLowerCase();
-  if (n.length < 2 && !em && st.length < 4) return [];
+  const T = job.typed || { name: job.client.name, email: job.client.email, phone: job.client.phone, street: job.prop.street, city: job.prop.city };
+  const n = (T.name || '').trim().toLowerCase(), em = (T.email || '').trim().toLowerCase(), ph = String(T.phone || '').replace(/\D/g, '').slice(-10), want = { street1: T.street || '', city: T.city || '' }, wn = OCHW.normAddr(want);
+  if (n.length < 2 && !em && ph.length < 10 && wn.length < 4) return [];
   const sc = c => { let x = 0; const fn = (c.n || '').toLowerCase();
     if (em && (c.e || '').toLowerCase() === em) x += 5;
+    if (ph.length === 10 && String(c.ph || '').replace(/\D/g, '').slice(-10) === ph) x += 4;
     if (n.length >= 2) { if (fn === n) x += 4; else if (fn.includes(n)) x += 2; else if (n.split(/\s+/).every(w => w.length > 1 && fn.includes(w))) x += 2; }
-    if (st.length >= 4 && [c.a, ...(c.p || []).map(p => p.a)].some(a => (a || '').toLowerCase().startsWith(st.slice(0, 10)))) x += 2;
+    if (wn.length >= 4 && [{ street1: c.a, street2: c.a2, city: c.c }, ...(c.p || []).map(p => ({ street1: p.a, street2: p.a2, city: p.c }))].some(a => OCHW.normAddr(a) === wn && OCHW.sameTown(want, a))) x += 2;
     return x; };
-  return CUST.list.map(c => [sc(c), c]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
+  return CUST.list.filter(c => !c.s || c.s === 'ACTIVE').map(c => [sc(c), c]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 5).map(x => x[1]);
 }
 // live refresh of the customer list straight from Homeworks when the tablet is connected
 let CUSTBUSY = false;
@@ -349,15 +417,68 @@ function custMatchHtml() {
   if (!m.length) return (c.name || '').trim().length >= 2 ? `<div class="mut sm">No Homeworks match. A new customer is created when you send.${live ? ' <button class="lnk" data-act="custRefresh">Check Homeworks again</button>' : ''}</div>` : '';
   return `<div class="mut sm">Already in Homeworks?</div>${m.map(x => `<div class="it"><div class="n"><b>${esc(x.n)}</b><div class="mut sm">${esc([x.e, x.ph].filter(Boolean).join(' · '))}${x.a ? ' · ' + esc(x.a) : ''}${x.p && x.p.length ? ' · ' + x.p.length + ' propert' + (x.p.length > 1 ? 'ies' : 'y') : ''}</div></div><button class="s" data-act="hwUse" data-id="${x.id}">Use</button></div>`).join('')}`;
 }
+// linking a Homeworks customer: what was typed on site is kept in job.typed, so choosing another customer starts from the
+// typed details, never from the first customer's (repair register 03). The property is the one whose street, unit and town
+// match what was typed; the typed address is never replaced by another unit or town.
 function hwUse(id) {
   const x = CUST.list.find(c => c.id === id); if (!x) return;
   const c = job.client, p = job.prop;
-  c.hwId = x.id; c.name = x.n || c.name; c.email = x.e || c.email; c.phone = x.ph || c.phone;
-  const st = (p.street || '').toLowerCase().slice(0, 10);
-  const prop = (x.p || []).find(q => st && (q.a || '').toLowerCase().startsWith(st)) || ((x.p || []).length === 1 ? x.p[0] : null);
-  if (prop) { p.hwPropId = prop.id; p.street = prop.a || p.street; p.city = prop.c || p.city; p.zip = prop.z || p.zip; }
-  else if (!p.street && x.a) { p.street = x.a; p.city = x.c || p.city; p.zip = x.z || p.zip; }
+  if (!job.typed) job.typed = { name: c.name, email: c.email, phone: c.phone, street: p.street, city: p.city, zip: p.zip };
+  const T = job.typed;
+  c.hwId = x.id; c.name = x.n || T.name || ''; c.email = x.e || T.email || ''; c.phone = x.ph || T.phone || '';
+  p.street = T.street; p.city = T.city; p.zip = T.zip; delete p.hwPropId;
+  const props = (x.p || []).map(q => ({ id: q.id, address: { street1: q.a, street2: q.a2, city: q.c }, z: q.z }));
+  const pid = OCHW.pickProperty({ address: { street1: T.street || '', city: T.city || '' } }, props);
+  if (typeof pid === 'number') { p.hwPropId = pid; p.zip = p.zip || (props.find(q => q.id === pid) || {}).z || ''; }
+  else if (!T.street && props.length === 1) { const q = x.p[0]; p.hwPropId = q.id; p.street = q.a; p.city = q.c || p.city; p.zip = q.z || p.zip; }
   save();
+}
+const TYPED = { 'client.name': 'name', 'client.email': 'email', 'client.phone': 'phone', 'prop.street': 'street', 'prop.city': 'city', 'prop.zip': 'zip' };
+const keepTyped = (k, v) => { if (job.typed && TYPED[k]) job.typed[TYPED[k]] = v; };
+function hwUnlink() { const T = job.typed, c = job.client, p = job.prop; if (T) { c.name = T.name; c.email = T.email; c.phone = T.phone; p.street = T.street; p.city = T.city; p.zip = T.zip; } delete c.hwId; delete p.hwPropId; delete job.typed; save(); }
+
+// ---------- restoring a backup (repair register 01) ----------
+// Everything is checked and staged first, then written. Restoring the same file twice adds nothing the second time. An
+// estimate that is already on the tablet in another version comes back beside it as "(from backup)", cleared of anything
+// sent, approved or linked. Each restored estimate gets its own photo records, so a hidden photo, a deleted copy or a photo
+// missing from the file can never reach another estimate's photos.
+function sigOf(x) { const t = JSON.stringify(x); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + t.length.toString(36); }
+async function restoreBackup(b) {
+  const fail = m => Object.assign(new Error(m), { code: 'backup' });
+  if (!b || b.format !== 'oc-backup' || !Array.isArray(b.jobs)) throw new Error('not a backup');
+  const bad = b.jobs.filter(j => !j || j.id == null || !Array.isArray(j.areas) || !j.client || !j.prop || j.areas.some(a => !a || !Array.isArray(a.items || [])));
+  if (bad.length) throw fail(`${bad.length} estimate${bad.length === 1 ? ' is' : 's are'} damaged in that file: nothing was restored`);
+  await flushSave();
+  const okImg = p => p && p.id != null && typeof p.dataUrl === 'string' && p.dataUrl.startsWith('data:image');
+  const bph = new Map((b.photos || []).filter(okImg).map(p => [p.id, p])), have = new Map((await DB.all('photos')).map(p => [p.id, p]));
+  const stage = { jobs: [], photos: [] }, out = { nj: 0, nc: 0, np: 0, same: 0, missing: 0 };
+  const strip = x => { const y = JSON.parse(JSON.stringify(x)); delete y.rev; delete y.importOf; return y; };
+  for (const src of b.jobs) {
+    const sg = sigOf(strip(src)), mine = jobs.find(x => x.id === src.id);
+    if ((mine && sigOf(strip(mine)) === sg) || jobs.concat(stage.jobs).some(x => x.importOf && x.importOf.id === src.id && x.importOf.sig === sg)) { out.same++; continue; }
+    const j = JSON.parse(JSON.stringify(src)), copy = !!mine || stage.jobs.some(x => x.id === src.id);
+    if (copy) { j.id = uid(); j.client.name = (j.client.name || 'Client') + ' (from backup)';
+      ['hw', 'hwPending', 'issued', 'revising', 'override', 'tok'].forEach(k => delete j[k]); delete j.client.hwId; delete j.prop.hwPropId; if (j.status === 'sent' || j.status === 'verified') j.status = 'draft'; }
+    j.importOf = { id: src.id, sig: sg }; j.rev = 0;
+    for (const a of j.areas) {
+      const map = {};
+      a.photos = (a.photos || []).flatMap(pid => {
+        const bp = bph.get(pid), cur = have.get(pid);
+        if (bp) { if (!copy && cur && cur.dataUrl === bp.dataUrl && (cur.job == null || cur.job === j.id)) return [pid];
+          const nid = (cur || copy) ? uid() : pid; stage.photos.push(Object.assign({}, bp, { id: nid, job: j.id, area: a.id })); map[pid] = nid; return [nid]; }
+        if (!copy && cur && cur.job === j.id) return [pid]; // the file left the image out, the tablet still has this estimate's own copy
+        out.missing++; return [];
+      });
+      a.hidePhotos = (a.hidePhotos || []).map(pid => map[pid] || pid).filter(pid => a.photos.includes(pid));
+    }
+    stage.jobs.push(j); copy ? out.nc++ : out.nj++;
+  }
+  for (const p of stage.photos) { await DB.put('photos', p); photoCache[p.id] = p.dataUrl; out.np++; }
+  for (const j of stage.jobs) { await DB.put('jobs', j); known(j); jobs.push(j); }
+  await relinkPlants();
+  if (b.customers && !CUST) { CUST = b.customers; await DB.put('kv', { id: 'customers', v: CUST }); }
+  if (b.calibration && !CAL) { CAL = b.calibration; await DB.put('kv', { id: 'calib', v: CAL }); }
+  return out;
 }
 
 // ---------- goal matching ----------
@@ -379,7 +500,7 @@ function suggestions() {
 function targetName(key) {
   if (key === 'planting') return 'Planting (plant picker)';
   if (key === 'hedge') return 'Hedge (by length)';
-  if (key.startsWith('f:')) return E.FAM[key.slice(2)].name + ' (3 options)';
+  if (key.startsWith('f:')) return (E.FAM[key.slice(2)] || { name: key.slice(2) }).name + ' (3 options)';
   return (E.S[+key] || {}).name || key;
 }
 function inJob(key) { return job.areas.some(a => a.items.some(it => (key === 'planting' && it.kind === 'planting' && !it.hedge) || (key === 'hedge' && !!it.hedge) || (key.startsWith('f:') && it.fam === key.slice(2)) || String(it.svc) === key)); }
@@ -494,7 +615,7 @@ function draftSheet() {
 let JC = null;
 function jcOpen() {
   const old = j => (Date.now() - new Date(j.updated || j.created || 0).getTime()) / 86400000;
-  JC = { sel: new Set(jobs.filter(j => /^demo client$/i.test((j.client.name || '').trim()) || ((j.status === 'sent' || (j.hw && j.hw.complete)) && old(j) > 30)).map(j => j.id)) };
+  JC = { sel: new Set(jobs.filter(j => /^demo client$/i.test((j.client.name || '').trim()) || ((['sent', 'verified', 'drafted'].includes(j.status) || (j.hw && j.hw.complete)) && old(j) > 30)).map(j => j.id)) };
   sheet = { type: 'jclean' }; renderSheet();
 }
 function jcSheet() {
@@ -509,17 +630,21 @@ function jcSheet() {
 let HWS = null;
 async function hwOpen() {
   if (!navigator.onLine) { toast('Sending needs signal. The estimate is saved on the tablet.'); return; }
-  const f = await jobFile(); const jf = JSON.parse(await f.text()); jf.photos = [];
-  HWS = { jf, matches: [], choice: null, prop: null, step: 'find', log: [], busy: false, res: null };
+  const J = job; const f = await jobFile(); if (job !== J) return; const jf = JSON.parse(await f.text()); jf.photos = [];
+  const t = TOT(J, null, true);
+  HWS = { jf, jobId: J.id, tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, t[k]])), matches: [], choice: null, prop: null, step: 'find', log: [], busy: false, res: null };
   sheet = { type: 'hw' }; renderSheet(); await hwFind();
 }
+// redraw the Homeworks panel only if it is still the one open
+const hwShow = H => { if (HWS === H && sheet && sheet.type === 'hw') renderSheet(); };
 async function hwFind(q) {
-  HWS.step = 'find'; HWS.err = null; HWS.searching = true; renderSheet();
-  try { HWS.matches = await OCHW.findCustomers(HWS.jf.customer, q || null); const c = HWS.jf.customer;
-    HWS.matches.sort((a, b) => OCHW.score(c, b) - OCHW.score(c, a));
-    HWS.choice = HWS.matches.length && OCHW.score(c, HWS.matches[0]) >= 3 ? HWS.matches[0].id : 'new'; HWS.prop = null; HWS.propSet = false; }
-  catch (err) { HWS.err = err.message + (err.code === 'blocked' || err.code === 'signin' ? '' : ''); }
-  HWS.searching = false; renderSheet();
+  const H = HWS; if (!H) return;
+  H.step = 'find'; H.err = null; H.searching = true; hwShow(H);
+  try { const found = await OCHW.findCustomers(H.jf.customer, q || null), c = H.jf.customer;
+    found.sort((a, b) => OCHW.score(c, b) - OCHW.score(c, a)); H.matches = found;
+    H.choice = OCHW.autoPick(c, found); H.prop = null; H.propSet = false; }
+  catch (err) { H.err = err.message; }
+  H.searching = false; hwShow(H);
 }
 // the property: the linked one, or the only one whose full address and unit match; otherwise the estimator picks (audit 04)
 function hwProps() {
@@ -530,14 +655,15 @@ function hwProps() {
 function hwSheet() {
   const H = HWS, c = H.jf.customer, e = H.jf.estimate, sent = job.hw;
   const head = `<div class="sheet-h"><h2>Send to Homeworks</h2><button class="s o" data-act="closeSheet">Close</button></div>`;
-  if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Checked line by line: every line, option, price, hour and the totals match the app.</div>' : `<div class="flag">Not verified. Open the draft in Homeworks and fix these before it goes to the client:<ul>${(r.problems || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`}</div><div class="mut">Review it in Homeworks, then send it to the client from there. Photos stay on this tablet and in the job file.</div>`
-    : `<div class="flag big">${esc(r.message)}</div>${r.partial ? `<div class="flag">Draft estimate #${esc(r.partial.number)} was created but is not complete. Open it in Homeworks to finish or delete it before sending again.</div>` : ''}<div class="bar"><button class="o" data-act="hwGo">Try again</button></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
+  if (H.res) { const r = H.res; return head + (r.ok ? `<div class="ok-banner" style="display:block"><b>Draft estimate #${esc(r.number)} is in Homeworks. It has not gone to the client: send it from Homeworks.</b><div>Subtotal ${money(r.subtotal)} · GST ${money(r.tax)} · total ${money(r.total)}</div>${r.match ? '<div>Checked line by line: every line, option, price, hour and the totals match the app.</div>' : `<div class="flag">Not verified. Open the draft in Homeworks and fix these before it goes to the client:<ul>${(r.problems || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`}</div><div class="mut">Review it in Homeworks, then send it to the client from there. Photos stay on this tablet and in the job file.</div>`
+    : `<div class="flag big">${esc(r.message)}</div>${r.code === 'closed' ? '<div class="bar"><button data-act="hwNewRev">Start a new revision</button></div>' : ''}${r.partial ? `<div class="flag">Draft estimate #${esc(r.partial.number)} was created but is not complete. Open it in Homeworks to finish or delete it before sending again.</div>` : ''}<div class="bar"><button class="o" data-act="hwGo">Try again</button></div>`) + `<div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`; }
   if (H.busy) return head + `<div class="mut">Uploading. Keep the app open.</div><div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`;
   const props = H.err || H.searching ? [] : hwProps();
   return head + `<div class="mut">${esc(e.title)} · ${money(e.totals.pre)} before GST · ${e.lines.length} lines</div>
-  ${sent ? `<div class="flag">This estimate was already sent as #${esc(sent.number)} on ${esc(new Date(sent.at).toLocaleDateString('en-CA'))}. Sending again makes a second estimate.</div>` : ''}
+  ${sent && sent.complete ? `<div class="flag">This estimate already has draft #${esc(sent.number)} in Homeworks (${esc(new Date(sent.at).toLocaleDateString('en-CA'))}). Sending again makes a second estimate.</div>` : ''}
   <h3>Customer</h3>${H.searching ? '<div class="mut">Searching Homeworks…</div>' : H.err ? `<div class="flag">${esc(H.err)}</div><div class="bar"><button class="o" data-act="hwFind">Try again</button><button class="o" data-act="go" data-v="settings">Settings</button></div>` : `
   ${H.matches.map(m => `<button class="opt ${H.choice === m.id ? 'on' : ''}" data-act="hwPick" data-v="${m.id}"><b>${esc(m.fullName)}</b>${m.status && m.status !== 'ACTIVE' ? ` <span class="tag w">${esc(m.status.toLowerCase().replace('_', ' '))}</span>` : ''}<span class="mut sm">${esc([m.email, m.phone || m.cell, m.address && [m.address.street1, m.address.street2].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</span></button>`).join('')}
+  ${H.choice == null && H.matches.length ? '<div class="flag">More than one close match, or a match in another town. Pick the customer, or create a new one.</div>' : ''}
   <button class="opt ${H.choice === 'new' ? 'on' : ''}" data-act="hwPick" data-v="new"><b>Create new customer</b><span class="mut sm">${esc(c.fullName || 'No name')} · ${esc([c.email, c.phone].filter(Boolean).join(' · ') || 'no contact details')}</span></button>
   <div class="row" style="margin-top:6px"><label>Search another name<input id="hwQ" type="search"></label></div><div class="bar"><button class="s o" data-act="hwFind">Search</button></div>
   <h3>Property</h3>${H.prop == null ? `<div class="flag">No property matches ${esc([c.address.street1, c.address.street2].filter(Boolean).join(' ') || 'the address')} exactly, unit included. Pick one.</div>` : ''}${props.map(p => `<button class="opt ${H.prop === p.id ? 'on' : ''}" data-act="hwProp" data-v="${p.id}"><b>${esc(p.name || 'Property')}</b><span class="mut sm">${esc([p.address && [p.address.street1, p.address.street2].filter(Boolean).join(' '), p.address && p.address.city].filter(Boolean).join(', '))}</span></button>`).join('')}
@@ -545,30 +671,48 @@ function hwSheet() {
   <button class="opt ${H.prop === 'none' ? 'on' : ''}" data-act="hwProp" data-v="none"><b>No property on the lines</b></button>
   ${!c.fullName && H.choice === 'new' ? '<div class="flag">Add the client name before creating a new customer.</div>' : ''}
   ${job.hwPending && job.hwPending.progress && job.hwPending.progress.draft ? `<div class="flag">An earlier try made draft #${esc(job.hwPending.progress.draft.number)} and did not finish. Sending the same estimate again finishes that draft instead of making another.</div>` : ''}
-  <div class="bar" style="margin-top:12px"><button data-act="hwGo" ${(!c.fullName && H.choice === 'new') || H.prop == null ? 'disabled' : ''}>Create draft estimate</button></div>
+  <div class="bar" style="margin-top:12px"><button data-act="hwGo" ${(!c.fullName && H.choice === 'new') || H.choice == null || H.prop == null ? 'disabled' : ''}>Create draft estimate</button></div>
   <div class="mut sm">Creates a draft with options not chosen switched off. Internal notes carry quantities, hours and costs.</div>`}`;
 }
 // one key per version of the estimate and its customer and property choice: a retry of the same version finishes the
 // draft the interrupted try made (audit 04)
-function payKey(e, cust, prop) { const x = JSON.stringify([e.title, e.lines.map(l => [l.name, l.price, l.quantity, l.include, l.budgetedHours]), cust, prop]); let h = 5381; for (let i = 0; i < x.length; i++) h = (h * 33 ^ x.charCodeAt(i)) >>> 0; return h.toString(36); }
+// a key for one version of the estimate: its lines, words, terms and amounts, the customer's details and the customer and
+// property chosen. A retry of the same version finishes the draft the interrupted try made; changing anything that is
+// sent, the customer or the address included, is a new version (repair register 07).
+function payKey(jf, cust, prop) { const e = jf.estimate; return sigOf([e.title, e.notes, e.terms, e.internalNotes, e.totals, e.lines.map(l => [l.name, l.description, l.price, l.quantity, l.include, l.budgetedHours, l.itemId, l.taxPercent1]), jf.customer, cust, prop]); }
+const SENDING = new Set();
+// a transfer belongs to the estimate and panel it started from: switching estimates, closing the panel or deleting the
+// estimate while it runs never moves its result onto anything else (repair register 04)
 async function hwGo() {
-  if (!HWS || HWS.busy) return;
-  if (HWS.prop == null) { toast('Pick the property for this estimate'); return; }
-  HWS.busy = true; HWS.log = []; HWS.res = null; renderSheet();
-  const key = payKey(HWS.jf.estimate, HWS.choice, HWS.prop), pend = job.hwPending && job.hwPending.key === key ? job.hwPending.progress : null;
-  if (job.hwPending && !pend && job.hwPending.progress && job.hwPending.progress.draft) HWS.log.push([`Draft #${job.hwPending.progress.draft.number} from an earlier try was for a different version of this estimate. Delete it in Homeworks.`, true]);
-  HWS.jf.progress = pend ? JSON.parse(JSON.stringify(pend)) : {};
-  const sentTot = TOT(job, null, true);
-  const res = await OCHW.upload(HWS.jf, HWS.choice, HWS.prop, (m, w) => { HWS.log.push([m, w]); renderSheet(); }, async P => { job.hwPending = { key, progress: JSON.parse(JSON.stringify(P)), at: new Date().toISOString() }; await persist(job); });
-  HWS.busy = false; HWS.res = res;
-  const at = new Date().toISOString();
-  if (res.ok) {
-    // drafted, then verified or not; sent to the client and accepted happen in Homeworks
-    job.hw = { id: res.id, number: res.number, at, complete: true, verified: !!res.match, problems: res.problems || [] }; delete job.hwPending; job.status = 'sent';
-    job.issued = { at, number: res.number, until: new Date(Date.now() + (M.valid_days || 30) * 864e5).toISOString(), tot: Object.fromEntries(ISSUED_KEYS.map(k => [k, sentTot[k]])) }; delete job.revising;
-    await persist(job);
-  } else if (res.partial) { job.hw = { id: res.partial.id, number: res.partial.number, at, complete: false }; await persist(job); }
-  renderSheet();
+  const H = HWS; if (!H || H.busy) return;
+  const J = jobs.find(x => x.id === H.jobId);
+  if (!J) { toast('That estimate is no longer on the tablet'); return; }
+  if (H.choice == null) { toast('Pick the customer for this estimate'); return; }
+  if (H.prop == null) { toast('Pick the property for this estimate'); return; }
+  if (SENDING.has(J.id)) return; SENDING.add(J.id);
+  H.busy = true; H.log = []; H.res = null; hwShow(H);
+  const started = J.updated, key = payKey(H.jf, H.choice, H.prop), pend = J.hwPending && J.hwPending.key === key ? J.hwPending.progress : null;
+  if (J.hwPending && !pend && J.hwPending.progress && J.hwPending.progress.draft) H.log.push([`Draft #${J.hwPending.progress.draft.number} from an earlier try was for a different version of this estimate. Delete it in Homeworks.`, true]);
+  H.jf.progress = pend ? JSON.parse(JSON.stringify(pend)) : {};
+  let res;
+  try { res = await OCHW.upload(H.jf, H.choice, H.prop, (m, w) => { H.log.push([m, w]); hwShow(H); }, async P => { if (DELETED.has(J.id)) return; J.hwPending = { key, progress: JSON.parse(JSON.stringify(P)), at: new Date().toISOString() }; await persist(J); }); }
+  finally { SENDING.delete(J.id); H.busy = false; }
+  H.res = res;
+  if (!DELETED.has(J.id)) {
+    const at = new Date().toISOString();
+    if (res.ok) {
+      // created, then checked or not. Sending it to the client and the client accepting happen in Homeworks, later.
+      J.hw = { id: res.id, number: res.number, at, complete: true, verified: !!res.verified, problems: res.problems || [] };
+      J.status = res.verified ? 'verified' : 'drafted';
+      if (res.verified) {
+        delete J.hwPending;
+        J.issued = { at, number: res.number, until: new Date(Date.now() + (M.valid_days || 30) * 864e5).toISOString(), tot: H.tot, estimate: JSON.parse(JSON.stringify(H.jf.estimate)), customer: JSON.parse(JSON.stringify(H.jf.customer)), key };
+        delete J.revising; if (J.updated !== started) J.revising = J.updated; // edited while it was sending: those edits are a revision
+      }
+      await persist(J);
+    } else if (res.partial || res.draft) { const d = res.partial || res.draft; J.hw = { id: d.id, number: d.number, at, complete: false }; await persist(J); }
+  }
+  hwShow(H);
 }
 let JOBQ = '';
 function vJobs() {
@@ -577,7 +721,7 @@ function vJobs() {
   <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
   <div class="card">${list.length ? list.filter(j => !JOBQ || (j.client.name + ' ' + j.prop.street + ' ' + j.prop.city).toLowerCase().includes(JOBQ.toLowerCase())).map(j => {
-    const t = TOT(j);
+    let t; try { t = TOT(j); } catch (err) { t = { total: 0 }; } // a damaged estimate still lists and opens for repair
     return `<div class="it"><div class="n"><b>${esc(j.client.name || 'Unnamed client')}</b><div class="mut">${esc(j.prop.street || 'No address')} · ${esc(new Date(j.updated).toLocaleDateString('en-CA'))} · ${j.areas.reduce((a, x) => a + x.items.length, 0)} items${j.status === 'exported' ? ' · <span class="tag">job file saved</span>' : ''}${j.hw && j.hw.complete ? ` · <span class="tag ${j.hw.verified === false ? 'w' : ''}">draft #${esc(j.hw.number)}${j.hw.verified === false ? ', check it' : j.hw.verified ? ', checked' : ''}</span>` : j.hw ? ` · <span class="tag w">draft #${esc(j.hw.number)} unfinished</span>` : ''}${j.revising ? ' · <span class="tag w">revision</span>' : ''}${(n => n ? ` <span class="tag miss">${n} missing</span>` : '')((t.issues || []).filter(x => BLOCK.test(x.msg)).length)}</div></div>
       <div class="p money">${money0(t.total)}</div>${j.prop.street ? `<a class="btn s o" href="${esc(mapsUrl(j.prop))}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="s o" data-act="openJob" data-id="${j.id}">Open</button><button class="s o" data-act="dupJob" data-id="${j.id}" aria-label="Duplicate">Copy</button></div>`;
   }).join('') : '<div class="mut">No estimates yet. Start one with New estimate.</div>'}</div>
@@ -698,7 +842,7 @@ function vArea() {
 function defHoursOf(it) { const sid = E.itemTiers(it).flatMap(t => tierSvcs(it, t))[0], s = E.S[sid]; return s && s.kind === 'hours' && !(s.tasks || []).length && s.min > 0 ? String(s.min / M.rates.Standard) : ''; }
 function measCard(it, fields, nf) {
   if (!fields.length) return '';
-  return `<div class="card${nf.length ? ' needcard' : ''}" id="measCard"><h2>Measurements</h2><div class="row">${fields.map(k => `<label class="${nf.includes(k) ? 'needl' : ''}">${FIELD_LABEL[k]}${nf.includes(k) ? ` <span class="req">${+it.m[k] > 0 ? 'too big?' : 'needed'}</span>` : ''}<input class="${nf.includes(k) ? 'need' : ''}" type="number" inputmode="decimal" step="any" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : k === 'hours' ? defHoursOf(it) : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>`;
+  return `<div class="card${nf.length ? ' needcard' : ''}" id="measCard"><h2>Measurements</h2><div class="row">${fields.map(k => `<label class="${nf.includes(k) ? 'needl' : ''}">${FIELD_LABEL[k]}${nf.includes(k) ? ` <span class="req">${+it.m[k] > 0 ? 'too big?' : 'needed'}</span>` : ''}<input class="${nf.includes(k) ? 'need' : ''}" type="number" inputmode="${['zones', 'count', 'visits'].includes(k) ? 'numeric' : 'decimal'}" step="${['zones', 'count', 'visits'].includes(k) ? '1' : 'any'}" min="0" data-m="${k}" value="${esc(it.m[k] ?? '')}" placeholder="${k === 'exc' ? '4' : k === 'depth' ? '3' : k === 'hours' ? defHoursOf(it) : ''}"></label>`).join('')}</div><div class="bar" style="margin-top:0"><button class="s o" data-act="measure">Measure shapes</button><button class="s o" data-act="mapMeasure">Measure on map</button></div><div class="mut sm">Shared by every option on this item.</div></div>`;
 }
 const backBar = a => `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="area">← ${esc(a.name)}</button>${RET ? `<button class="s" data-act="go" data-v="${RET}">← Back to ${RET === 'send' ? 'Review and send' : RET === 'present' ? 'the proposal' : RET === 'conf' ? 'confidence' : 'the list'}</button>` : ''}</div>`; // area link, plus a way back to wherever the item was opened from
 // the same layer twice on one bed (audit 02): say which, and offer the two ways out
@@ -707,7 +851,7 @@ function overlapCard(it) {
   if (!ov.length && !it.sep) return '';
   if (!ov.length) return `<div class="mut sm" style="margin:-4px 0 10px">Marked as a different bed from the other soil or mulch work in this area. <button class="lnk" data-act="sepOff">Undo</button></div>`;
   const pl = (area() || { items: [] }).items.find(x => x !== it && x.kind === 'planting' && x.finish !== false && x.lv === 2);
-  return `<div class="flag big">${ov.map(x => esc(x.msg.replace(/^Overlap: /, ''))).join('<br>')}<div class="bar" style="margin-top:8px"><button class="s" data-act="sepOn">Different bed: keep both</button>${pl ? `<button class="s o" data-act="finOff" data-i="${pl.id}">Take the finish off the planting</button>` : ''}</div></div>`;
+  return `<div class="flag big">${ov.map(x => esc(x.msg.replace(/^Overlap: /, ''))).join('<br>')}<div class="bar" style="margin-top:8px"><button class="s" data-act="sepOn">${ov.some(x => /care plan|Irrigation/i.test(x.msg)) ? 'Extra visit or another system: keep both' : 'Different bed: keep both'}</button>${pl ? `<button class="s o" data-act="finOff" data-i="${pl.id}">Take the finish off the planting</button>` : ''}</div></div>`;
 }
 function vItem() {
   const a = area(), it = itemOf(); if (!it) { view = 'area'; return vArea(); }
@@ -1596,7 +1740,8 @@ function vPresent() {
     <li><b>Follow-up.</b> We check in afterwards and stand behind the guarantee above.</li>
   </ol></div></div>
 
-  ${anyTier && ready ? `<h2 class="cv-area" style="font-size:28px">Your investment</h2><div class="tiers" style="margin:0 0 10px">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our recommended finish', P: 'Premium materials and finishes' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
+  ${tC.frozen ? `<div class="mut" style="margin:4px 0 10px">The estimate as sent${tC.frozen.number ? ' (#' + esc(tC.frozen.number) + ')' : ''} on ${esc(new Date(tC.frozen.at).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' }))}. To change a level, we reissue it.</div>` : ''}
+  ${anyTier && ready && !tC.frozen ? `<h2 class="cv-area" style="font-size:28px">Your investment</h2><div class="tiers" style="margin:0 0 10px">${[['F', tF], ['S', tS], ['P', tP]].map(([t, x]) => `<button class="tier ${t} ${allOn === t ? 'on' : ''}" data-act="cvAll" data-t="${t}"><div class="nm">${TN[t]}${t === 'S' ? ' <span class="tag S">Recommended</span>' : ''}</div><div class="pr">${hasAssess(t) ? '<span class="sm" style="font-weight:400">from </span>' : ''}${money0(x.total + fromAdj(t))}</div><div class="what">${{ F: 'Practical, durable choices', S: 'Our recommended finish', P: 'Premium materials and finishes' }[t]}${hasAssess(t) ? '. Custom work is priced after a short assessment.' : ''}</div></button>`).join('')}</div>
    <div class="mut">Totals include GST${logiWords(tC).length ? ', ' + andList(logiWords(tC)) : ''}. Choose one level for everything, or mix and match above.</div>` : ''}
   ${!anyTier && ready && logiWords(tC).length ? `<div class="mut" style="margin-top:6px">Includes GST, ${andList(logiWords(tC))}.</div>` : ''}
   ${!ready ? `<div class="cv-total prov"><div><div>Your selection</div><b>Price to follow</b></div><div class="sm">This is the scope we discussed. ${todo.length} part${todo.length === 1 ? ' is' : 's are'} still to be measured or priced (${esc(andList(todo))}), so the final price, timing and expiry date follow with your estimate.</div></div>`
@@ -1743,6 +1888,11 @@ function autoTitle(j) {
   xs.sort((x, y) => y[1] - x[1]);
   return [...new Set(xs.map(x => x[0]))].slice(0, 3).join(' | ') || (j.plan === 'charge' ? 'Design and detailed proposal' : '');
 }
+function upgradeOk(it, t, delta) {
+  const had = Object.prototype.hasOwnProperty.call(it, 'pick'), keep = it.pick, base = TOT(job, null, true); let alt;
+  it.pick = t; try { alt = TOT(job, null, true); } finally { if (had) it.pick = keep; else delete it.pick; }
+  return isReady(alt) && Math.abs((alt.pre - base.pre) - delta) < 0.005;
+}
 function buildPayload() {
   const lines = [], blocks = [], tot = TOT(job, null, true); // the lines as priced now, with the amounts that go with them
   let sort = 0;
@@ -1760,7 +1910,9 @@ function buildPayload() {
         // to Homeworks: the chosen level plus the next level up as an optional line; internal notes still list every level
         // ...unless the estimate carries a job-level amount worked out on the chosen level (winter rate, job minimum): switching
         // a line in Homeworks would leave that amount wrong, so the upgrade is offered from the app and the estimate reissued (audit 05)
-        const sendIt = t === ch || t === 'X' || (t === NEXT_UP[ch] && r.sell > chSell + 0.5 && !tot.winter && !tot.top);
+        // ...and only if switching it on in Homeworks (and the chosen line off) gives exactly what choosing it here gives: the
+        // whole estimate is worked out again with that level, overlaps, credit, delivery and minimum included (repair register 10)
+        const sendIt = t === ch || t === 'X' || (t === NEXT_UP[ch] && r.sell > chSell + 0.5 && !tot.winter && !tot.top && upgradeOk(it, t, r.sell - chSell));
         if (!sendIt) { /* internal notes only */ }
         else if (it.kind === 'planting') {
           const sid = 474944, S0 = E.S[sid];
@@ -1815,6 +1967,7 @@ function buildPayload() {
   if (cf.mats.length) sum.push('Unconfirmed prices: ' + cf.mats.join('; '));
   { const conf = cf.materials.filter(x => x.confirmed); if (conf.length) sum.push('Prices confirmed: ' + conf.map(x => `${x.name} ${money(x.price)}/${x.unit}${x.book != null ? ' (book ' + money(x.book) + ')' : ''}`).join('; '));
     const chk = cf.labour.filter(x => x.checked); if (chk.length) sum.push('Labour rates checked on site: ' + chk.map(x => `${x.name} ${num(x.hrs, 1)} h`).join('; ')); }
+  if ((tot.logi || []).some(x => x.waived)) sum.push('Travel waived: switched off on the estimate');
   if (tot.logiHours) sum.push(`Includes ${num(tot.logiHours, 2)} person-hours of pickups and dump runs (on the Delivery, disposal and travel line)`);
   if (job.override && cf.score < CONF_GATE) sum.push(`SENT UNDER 95% (${Math.round(cf.score * 100)}%): ${job.override.reason}`);
   if (tot.flags.length) sum.push('CHECK: ' + tot.flags.join(' | '));
@@ -1852,7 +2005,7 @@ function vSend() {
   <div class="grid"><div class="card"><h2>Checklist</h2>${checks.map(([ok, l]) => `<div class="it"><div class="n">${esc(l)}</div><span class="tag ${ok ? '' : 'w'}">${ok ? 'OK' : 'Check'}</span></div>`).join('')}
     ${issuesHtml(t)}${(t.issues || []).some(x => !BLOCK.test(x.msg)) ? `<details class="notes"><summary class="mut sm">Notes (${(t.issues || []).filter(x => !BLOCK.test(x.msg)).length})</summary>${issuesHtml({ issues: t.issues.filter(x => !BLOCK.test(x.msg)) }, true)}</details>` : ''}</div>
   ${totalsCard(t)}</div>
-  <div class="card"><h2>Plan fee</h2><div class="seg">${[['', 'None'], ['charge', `Charge ${money0(PLAN_FEE)}`], ['credit', `Credit ${money0(PLAN_FEE)} paid`]].map(([v, l]) => `<button class="${(job.plan || '') === v ? 'on' : ''}" data-act="plan" data-v="${v}">${l}</button>`).join('')}</div>
+  ${maintOnly(job) ? `<div class="card"><h2>Plan fee</h2><div class="mut sm">Plan fees and credits apply to project work only. This estimate is maintenance${job.plan ? ', so the plan fee set earlier is not charged' : ''}.</div></div>` : ''}<div class="card" ${maintOnly(job) ? 'hidden' : ''}><h2>Plan fee</h2><div class="seg">${[['', 'None'], ['charge', `Charge ${money0(PLAN_FEE)}`], ['credit', `Credit ${money0(PLAN_FEE)} paid`]].map(([v, l]) => `<button class="${(job.plan || '') === v ? 'on' : ''}" data-act="plan" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="mut sm" style="margin-top:6px">For a new customer whose project is likely over $10,000 or needs a drawn plan or phases. The visit stays free: give a price range first. <b>Charge</b> it on its own estimate for the plan and proposal. <b>Credit</b> it on the project estimate once it is paid.</div></div>
   <div class="card"><h2>Winter rate</h2><div class="seg">${[['', 'Off'], ['on', `${Math.round(WINTER_PCT * 100)}% off`]].map(([v, l]) => `<button class="${(job.winter ? 'on' : '') === v ? 'on' : ''}" data-act="winter" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="mut sm" style="margin-top:6px">For slow-season work: ${Math.round(WINTER_PCT * 100)}% off the work, disposal and travel, in exchange for flexible scheduling between November and March, on dry days that suit the crew. Shows on the client's estimate as its own line, with the terms.</div></div>
@@ -1880,7 +2033,7 @@ async function jobFile() {
   const file = { format: 'oc-estimate', v: 1, internal: 'INTERNAL: private notes, costs and crew photos. Do not send to the client.', exported: new Date().toISOString(), app: APP_VERSION, data: M.version,
     photoCount: { expected, included: photos.length, clientHidden: photos.filter(x => x.clientHidden).length, missing },
     customer: { homeworksId: job.client.hwId || null, propertyId: job.prop.hwPropId || null, fullName: job.client.name.trim(), email: job.client.email.trim(), phone: job.client.phone.trim(), address: { street1: job.prop.street.trim(), city: job.prop.city.trim(), state: 'BC', zip: job.prop.zip.trim(), country: 'CA' } },
-    jobId: job.id, estimate: pl, photos };
+    jobId: job.id, estimate: TOT(job).frozen && job.issued.estimate ? job.issued.estimate : pl, photos };
   const name = `internal-estimate-${(job.client.name || 'client').replace(/\W+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
   return new File([JSON.stringify(file)], name, { type: 'application/json' });
 }
@@ -2078,14 +2231,16 @@ function logistics(j, force) {
   if (loads && dr) { const h = (dr.bh[(j.settings.level || 1) - 1] || dr.bh[0]); const rate = j.settings.hourly === 'task' ? dr.rate : M.rates.Standard; out.push({ key: 'dumprun', id: 'DUMP-RUN', label: 'Dump runs: crew travel and unloading', q: loads, unit: 'load', why: `${num(h, 2)} person-hours per load`, price: h * rate, hrs: h }); }
   // travel per appointment by community (FIELD DEFAULTS travel.*)
   const city = (j.prop.city || '').trim().toLowerCase(), fee = (M.travel || {})[city];
-  let oneOffH = 0, visits = 0;
-  j.areas.forEach(a => { const o = optsJ(j, a); a.items.forEach(it => { const ts = E.itemTiers(it), t = force && ts.includes(force) ? force : E.chosenTier(it); const r = E.priceItem(it, t, o, PIDX); if (r.recurring) visits = 1; else oneOffH += r.ph; }); });
-  const appts = Math.ceil(oneOffH / ((+j.settings.crew || 2) * M.day_bh) - 1e-9) + visits;
+  // appointments: days of one-time work (pickups and dump runs included, they can add a day), one per recurring visit, and
+  // every visit of a care plan (Derek, 2026-12-19: travel is per visit on annual care plans)
+  let oneOffH = out.reduce((n, x) => n + (x.hrs ? qOf(x.key) * x.hrs : 0), 0), visits = 0, planV = 0;
+  j.areas.forEach(a => { const o = optsJ(j, a); a.items.forEach(it => { const ts = E.itemTiers(it), t = force && ts.includes(force) ? force : E.chosenTier(it); const r = E.priceItem(it, t, o, PIDX); if (r.recurring) visits = 1; else if (r.planVisits) planV += r.planVisits; else oneOffH += r.ph; }); });
+  const appts = Math.ceil(oneOffH / ((+j.settings.crew || 2) * M.day_bh) - 1e-9) + visits + planV;
   // a community not in the table: the fee is typed in (or travel switched off) before the estimate can go out
   const feeIn = qIn((ov0.travel || {}).fee);
-  if (appts > 0) out.push({ key: 'travel', id: 'TRAVEL', label: `Travel: ${j.prop.city || 'community not set'}`, q: appts, unit: 'appointment', why: fee != null ? `${money(fee)} per appointment` : feeIn != null ? `${money(feeIn)} per appointment, entered` : 'community not in the travel table: enter the fee', price: fee != null ? fee : (feeIn != null ? feeIn : 0), manual: fee == null && feeIn == null, feeAsk: fee == null, feeMissing: fee == null && feeIn == null });
+  if (appts > 0) out.push({ key: 'travel', id: 'TRAVEL', label: `Travel: ${j.prop.city || 'community not set'}`, q: appts, unit: 'appointment', why: (planV ? `${planV} care-plan visit${planV === 1 ? '' : 's'} a year included · ` : '') + (fee != null ? `${money(fee)} per appointment` : feeIn != null ? `${money(feeIn)} per appointment, entered` : 'community not in the travel table: enter the fee'), price: fee != null ? fee : (feeIn != null ? feeIn : 0), feeAsk: fee == null, feeMissing: fee == null && feeIn == null, planV });
   const ov = j.logi || {};
-  return out.map(x => { const o2 = ov[x.key] || {}; const q = qIn(o2.q) != null ? qIn(o2.q) : x.q; const on = o2.on != null ? o2.on : (!x.manual && q > 0); const unit = x.price != null ? x.price : mPrice(x.id); return Object.assign(x, { q, on, auto: o2.q == null || o2.q === '', sell: on ? E.r2(q * unit) : 0, unitPrice: unit, cost: on ? q * (x.unitCost != null ? x.unitCost : x.price != null ? 0 : ((E.MAT[x.id] || {}).landed || 0)) : 0, feeMissing: on && x.feeMissing && q > 0 }); });
+  return out.map(x => { const o2 = ov[x.key] || {}; const q = qIn(o2.q) != null ? qIn(o2.q) : x.q; const on = o2.on != null ? o2.on : (!x.manual && q > 0); const unit = x.price != null ? x.price : mPrice(x.id); return Object.assign(x, { q, on, auto: o2.q == null || o2.q === '', sell: on ? E.r2(q * unit) : 0, unitPrice: unit, cost: on ? q * (x.unitCost != null ? x.unitCost : x.hrs ? x.hrs * (M.plan_cost || 0) : x.price != null ? 0 : ((E.MAT[x.id] || {}).landed || 0)) : 0, feeMissing: on && x.feeMissing && q > 0, waived: x.key === 'travel' && o2.on === false }); }); // crew time on pickups and dump runs costs labour (repair register 12)
 }
 
 // ---------- measuring: shape calculator and satellite map ----------
@@ -2103,7 +2258,8 @@ function measureSheet(it) {
   <div class="chips" style="margin-top:10px">${Object.entries(SHAPES).map(([k, [l]]) => `<button class="chip" data-act="shAdd" data-t="${k}">+ ${l}</button>`).join('')}</div>
   ${list.map((x, i) => `<div class="card" style="margin:8px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${SHAPES[x.t][0]} ${i + 1}</b><div class="bar" style="margin:0"><button class="s ${x.sub ? '' : 'o'}" data-act="shSub" data-i="${i}">${x.sub ? 'Cut-out' : 'Adds'}</button><button class="s d" data-act="shDel" data-i="${i}" aria-label="Remove">×</button></div></div>
     <div class="row">${SHAPES[x.t][1].map((l, j) => `<label>${l}<input type="number" step="any" min="0" inputmode="decimal" data-sh="${i}|${j}" value="${esc((x.v || [])[j] ?? '')}"></label>`).join('')}</div><div class="mut sm">${num(shapeCalc(x).A, 1)} sq ft</div></div>`).join('') || '<div class="mut">Add rectangles, circles and triangles. Mark beds, trees or buildings inside as cut-outs.</div>'}
-  <div class="pricebar" style="margin-top:12px"><div><div class="mut">Total</div><b id="shTot">${num(tot.A, 1)} sq ft</b></div><div class="mut" id="shPer">Outside edge ≈ ${num(tot.P, 1)} ft</div></div>
+  <div class="pricebar" style="margin-top:12px"><div><div class="mut">Total</div><b id="shTot">${num(tot.A, 1)} sq ft</b></div><div class="mut" id="shPer">Sum of outlines ≈ ${num(tot.P, 1)} ft</div></div>
+  ${list.filter(x => !x.sub).length > 1 || list.some(x => x.t === 'tri' && !x.sub) ? `<div class="mut sm">The edge adds every shape's full outline${list.filter(x => !x.sub).length > 1 ? ': sides shared by two shapes count twice' : ''}${list.some(x => x.t === 'tri' && !x.sub) ? '; a triangle is taken as right-angled' : ''}. Used as a length, it is held until you measure the exposed edge and type it in.</div>` : ''}
   <div class="bar"><button data-act="shUse" data-k="area">Use area</button><button class="o" data-act="shUse" data-k="len">Use edge length</button></div></div>`;
 }
 let MAP = null;
@@ -2154,7 +2310,7 @@ async function openMap() {
 }
 
 let LAST_EDIT = 0;
-function safeToReload() { const a = document.activeElement; return !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && Date.now() - LAST_EDIT > 8000 && !sheet; }
+function safeToReload() { const a = document.activeElement; return !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && Date.now() - LAST_EDIT > 8000 && !sheet && !saveTimer && !PENDING.size && !INFLIGHT && !DIRTY; }
 // switch to the new version straight away; price data reloads with it. Fallback reload if the switch is slow.
 let UPDATING = false;
 function applyUpdate(reg) {
@@ -2269,7 +2425,7 @@ document.addEventListener('click', async e => {
     case 'pinKey': if (sheet && sheet.type === 'pin' && sheet.v.length < 4) { sheet.v += d.k; if (sheet.v.length === 4) { if (sheet.v === exitPin()) { CLIENT = false; ls.set('oce-client', null); sheet = null; view = 'site'; window.scrollTo(0, 0); render(); toast('Back in estimator view'); } else { sheet.v = ''; renderSheet(); toast('Wrong PIN'); } } else renderSheet(); } break;
     case 'pinDel': if (sheet && sheet.type === 'pin') { sheet.v = sheet.v.slice(0, -1); renderSheet(); } break;
     case 'pinCancel': sheet = null; render(); break;
-    case 'newJob': job = blankJob(); jobs.push(job); await DB.put('jobs', job); ls.set('oce-current', job.id); view = 'client'; render(); break;
+    case 'newJob': job = blankJob(); jobs.push(job); await storeNew(job); ls.set('oce-current', job.id); view = 'client'; render(); break;
     case 'demoJob': {
       const j = blankJob(); j.client = { name: 'Demo Client', email: '', phone: '', cell: '' }; j.prop = { street: '123 Demo Road', city: 'Parksville', zip: '', notes: 'Demo estimate for testing.' };
       j.wants = { text: 'Patchy lawn, want a patio out back, tidy up the beds and some colour by the front door. Deer come through.', tiles: ['Outdoor living', 'Better lawn', 'Colour'] };
@@ -2281,16 +2437,17 @@ document.addEventListener('click', async e => {
       front.items.push({ id: uid(), kind: 'family', fam: 'beds', pick: 'S', m: { area: 400, len: 90, hours: 6, depth: 3 }, cfg: {} });
       const pl = { id: uid(), kind: 'planting', name: 'Front door planting', plants: [], q: { sun: 'P', deer: 'heavy', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: 'deer', bed: 120 }, pick: 'S', m: {} };
       const r = buildPlan(pl, 4242); pl.plants = r.plants || []; pl.planSeed = 4242; front.items.push(pl);
-      j.areas = [back, front]; job = j; jobs.push(j); await DB.put('jobs', j); ls.set('oce-current', j.id); view = 'present'; window.scrollTo(0, 0); render(); toast('Demo estimate loaded: this is the client view'); break;
+      j.areas = [back, front]; job = j; jobs.push(j); await storeNew(j); ls.set('oce-current', j.id); view = 'present'; window.scrollTo(0, 0); render(); toast('Demo estimate loaded: this is the client view'); break;
     }
     case 'openJob': job = jobs.find(j => j.id === d.id); ls.set('oce-current', job.id); view = 'site'; render(); break;
     case 'dupJob': { const src = jobs.find(j => j.id === d.id); const c = JSON.parse(JSON.stringify(src)); c.id = uid(); c.created = c.updated = new Date().toISOString(); c.status = 'draft'; c.client.name = (c.client.name || 'Client') + ' (copy)'; c.areas.forEach(x => { x.photos = []; x.hidePhotos = []; });
       // a copy is a new estimate: nothing sent, no override, no Homeworks customer or property until it is matched again (audit 07)
       ['hw', 'hwPending', 'issued', 'revising', 'override', 'title'].forEach(k => delete c[k]); delete c.client.hwId; delete c.prop.hwPropId;
-      jobs.push(c); await DB.put('jobs', c); toast('Copied without photos. Match the customer again before sending.'); render(); break; }
-    case 'delJob': if (!window.confirm('Delete this estimate from the tablet?')) return; for (const x of job.areas) for (const id of x.photos) await DB.del('photos', id).catch(() => { }); await DB.del('jobs', job.id); jobs = jobs.filter(j => j.id !== job.id); job = null; view = 'jobs'; render(); break;
+      delete c.tok; jobs.push(c); await storeNew(c); toast('Copied without photos. Match the customer again before sending.'); render(); break; }
+    case 'delJob': { if (!window.confirm('Delete this estimate from the tablet?')) return; const id = job.id; job = null; view = 'jobs'; await removeJobs([id]); render(); break; }
+    case 'retrySave': { const ok = await flushSave(); toast(ok ? 'Saved' : 'Still not saved: free some space on the tablet or keep the app open'); break; }
     case 'hwUse': hwUse(+d.id); rerenderKeepScroll(); toast('Linked to the Homeworks customer'); break;
-    case 'hwUnlink': delete job.client.hwId; delete job.prop.hwPropId; save(); rerenderKeepScroll(); break;
+    case 'hwUnlink': hwUnlink(); rerenderKeepScroll(); break;
     case 'tile': { const t = d.t, l = job.wants.tiles; const i = l.indexOf(t); i < 0 ? l.push(t) : l.splice(i, 1); save(); rerenderKeepScroll(); break; }
     case 'addSug': {
       const sel = $('#sgArea'); let tgt;
@@ -2303,12 +2460,12 @@ document.addEventListener('click', async e => {
     case 'openArea': areaId = d.id; view = 'area'; window.scrollTo(0, 0); render(); break;
     case 'renameArea': sheet = null; $('#sheet').innerHTML = `<div class="in"><h2>Rename area</h2><label>Name<input id="renIn" value="${esc(A.name)}"></label><div class="bar"><button data-act="renSave">Save</button><button class="o" data-act="closeSheet">Cancel</button></div></div>`; $('#sheet').hidden = false; break;
     case 'renSave': { const n = ($('#renIn').value || '').trim(); if (n) { A.name = n; save(); } $('#sheet').hidden = true; render(); break; }
-    case 'delArea': if (A.items.length && !window.confirm(`Delete ${A.name} and its ${A.items.length} items?`)) return; for (const id of A.photos) await DB.del('photos', id).catch(() => { }); job.areas = job.areas.filter(x => x !== A); save(); view = 'site'; render(); break;
+    case 'delArea': if (A.items.length && !window.confirm(`Delete ${A.name} and its ${A.items.length} items?`)) return; const gone = A.photos.slice(); job.areas = job.areas.filter(x => x !== A); for (const id of gone) await dropPhoto(id); save(); view = 'site'; render(); break;
     case 'factor': A.f[d.k] = d.v; save(); rerenderKeepScroll(); break;
     case 'noteChip': { const tg = d.s === 'job' ? job : A; if (!tg) break; const lines = String(tg.notes || '').split('\n'), i = lines.findIndex(x => x.trim() === d.t);
       if (i >= 0) lines.splice(i, 1); else { while (lines.length && lines[lines.length - 1].trim() === '') lines.pop(); lines.push(d.t); }
       tg.notes = lines.join('\n'); save(); rerenderKeepScroll(); break; }
-    case 'delPhoto': A.photos = A.photos.filter(x => x !== d.id); await DB.del('photos', d.id).catch(() => { }); save(); rerenderKeepScroll(); break;
+    case 'delPhoto': A.photos = A.photos.filter(x => x !== d.id); A.hidePhotos = (A.hidePhotos || []).filter(x => x !== d.id); await dropPhoto(d.id); save(); rerenderKeepScroll(); break;
     case 'addWork': sheet = { type: 'add', q: '' }; renderSheet(); setTimeout(() => $('#addSearch') && $('#addSearch').focus(), 50); break;
     case 'addPlanting': { const ni = addItem(A, 'planting'); itemId = ni.id; view = 'item'; tierTab = 'S'; render(); break; }
     case 'addKey': { const ni = addItem(A, d.k); sheet = null; itemId = ni.id; tierTab = null; view = 'item'; window.scrollTo(0, 0); render(); break; }
@@ -2326,7 +2483,9 @@ document.addEventListener('click', async e => {
     case 'shAdd': (it.shapes = it.shapes || []).push({ t: d.t, v: [] }); save(); renderSheet(); break;
     case 'shDel': it.shapes.splice(+d.i, 1); save(); renderSheet(); break;
     case 'shSub': it.shapes[+d.i].sub = !it.shapes[+d.i].sub; save(); renderSheet(); break;
-    case 'shUse': { const tot = (it.shapes || []).reduce((o, x) => { const c = shapeCalc(x); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); it.m[d.k] = +(d.k === 'area' ? tot.A : tot.P).toFixed(1); save(); sheet = null; render(); toast((d.k === 'area' ? 'Area ' : 'Edge ') + it.m[d.k] + (d.k === 'area' ? ' sq ft' : ' ft')); break; }
+    case 'shUse': { const tot = (it.shapes || []).reduce((o, x) => { const c = shapeCalc(x); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); it.m[d.k] = +(d.k === 'area' ? tot.A : tot.P).toFixed(1);
+      // an edge worked out from several shapes or a triangle is an estimate of the outline, not the exposed edge (repair register P2)
+      if (d.k === 'len') { if ((it.shapes || []).filter(x => !x.sub).length > 1 || (it.shapes || []).some(x => x.t === 'tri' && !x.sub)) it.lenFrom = 'shapes'; else delete it.lenFrom; } save(); sheet = null; render(); toast((d.k === 'area' ? 'Area ' : 'Edge ') + it.m[d.k] + (d.k === 'area' ? ' sq ft' : ' ft')); break; }
     case 'mapMeasure': openMap(); break;
     case 'mapFind': if (MAP) MAP.find(); break;
     case 'mapUndo': if (MAP) { MAP.pts.pop(); MAP.upd(); } break;
@@ -2448,8 +2607,7 @@ document.addEventListener('click', async e => {
     case 'jcOpen': jcOpen(); break;
     case 'jcDel': { const ids = [...JC.sel]; if (!ids.length) break;
       if (!window.confirm(`Delete ${ids.length} estimate${ids.length === 1 ? '' : 's'} and their photos from this tablet? This cannot be undone unless you saved a backup.`)) break;
-      for (const id of ids) { const j = jobs.find(x => x.id === id); if (!j) continue; for (const x of j.areas) for (const pid of (x.photos || [])) await DB.del('photos', pid).catch(() => { }); await DB.del('jobs', id).catch(() => { }); }
-      jobs = jobs.filter(j => !JC.sel.has(j.id)); if (job && JC.sel.has(job.id)) job = null; JC.sel = new Set(); toast(`Deleted ${ids.length} estimate${ids.length === 1 ? '' : 's'} from this tablet`); sheet = null; view = 'jobs'; render(); break; }
+      if (job && JC.sel.has(job.id)) job = null; await removeJobs(ids); JC.sel = new Set(); toast(`Deleted ${ids.length} estimate${ids.length === 1 ? '' : 's'} from this tablet`); sheet = null; view = 'jobs'; render(); break; }
     case 'hwOn': { if (!navigator.onLine) { toast('Connect needs signal'); break; } flushSave(); try { await OCHW.connect(); } catch (err) { const el = $('#hwMsg'); if (el) el.textContent = err.message + (err.code === 'blocked' ? ' Send through the Claude page for now.' : ''); toast(err.message); } break; }
     case 'hwOff': { OCHW.disconnect(); toast('Disconnected from Homeworks'); render(); break; }
     case 'hwTest': { const el = $('#hwMsg'); if (el) el.textContent = 'Checking…'; try { const d = await OCHW.gql('query Me { company { name } }'); if (el) el.textContent = 'Working. Connected to ' + d.company.name + '.'; } catch (err) { if (el) el.textContent = err.message; } break; }
@@ -2458,6 +2616,7 @@ document.addEventListener('click', async e => {
     case 'custRefresh': await custRefresh(false); break;
     case 'hwFind': { const q = ($('#hwQ') || {}).value || ''; await hwFind(q.trim()); break; }
     case 'hwGo': { await hwGo(); break; }
+    case 'hwNewRev': { const J = HWS && jobs.find(x => x.id === HWS.jobId); if (!J) break; delete J.hwPending; J.revising = new Date().toISOString(); await persist(J); sheet = null; render(); toast('New revision started. Send it again when ready.'); break; }
     case 'sendOverride': {
       const why = (OVR_TXT || '').trim();
       if (why.length < 8) { toast('Write a short reason first'); break; }
@@ -2477,6 +2636,7 @@ document.addEventListener('click', async e => {
     }
     case 'backup': {
       try {
+        if (!(await flushSave())) { toast('The last change is not saved yet: backup stopped. Tap Retry now first.'); break; }
         const photos = await DB.all('photos'), all = await DB.all('jobs');
         const data = JSON.stringify({ format: 'oc-backup', v: 1, saved: new Date().toISOString(), app: APP_VERSION, jobs: all, photos, customers: CUST, calibration: CAL });
         const f = new File([data], `oc-estimator-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
@@ -2500,21 +2660,9 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target, it = itemOf(), A = area();
   if (t.id === 'restoreIn' && t.files && t.files[0]) {
-    try {
-      const b = JSON.parse(await t.files[0].text()); if (b.format !== 'oc-backup' || !Array.isArray(b.jobs)) throw new Error('not a backup');
-      const have = new Set(jobs.map(j => j.id)); let nj = 0, np = 0;
-      // an estimate already on the tablet is kept; a different version of it from the backup is added beside it, never over it
-      let nc = 0;
-      for (const j of b.jobs) { if (!have.has(j.id)) { await DB.put('jobs', j); jobs.push(j); nj++; continue; }
-        const mine = jobs.find(x => x.id === j.id); if (JSON.stringify(mine) === JSON.stringify(j)) continue;
-        const c = JSON.parse(JSON.stringify(j)); c.id = uid(); c.client.name = (c.client.name || 'Client') + ' (from backup)'; ['hw', 'hwPending', 'issued', 'revising'].forEach(k => delete c[k]); if (c.status === 'sent') c.status = 'draft'; await DB.put('jobs', c); jobs.push(c); nc++; }
-      await relinkPlants();
-      const ph = new Set((await DB.all('photos')).map(p => p.id));
-      for (const p of (b.photos || [])) if (!ph.has(p.id)) { await DB.put('photos', p); np++; }
-      if (b.customers && !CUST) { CUST = b.customers; await DB.put('kv', { id: 'customers', v: CUST }); }
-      if (b.calibration && !CAL) { CAL = b.calibration; await DB.put('kv', { id: 'calib', v: CAL }); }
-      toast(`Restored ${nj} estimates and ${np} photos${nc ? `; ${nc} that differ from the tablet's copy added as "(from backup)"` : ''}`);
-    } catch (err) { toast('That file is not an estimator backup'); }
+    try { const r = await restoreBackup(JSON.parse(await t.files[0].text()));
+      toast(`Restored ${r.nj} estimates and ${r.np} photos${r.nc ? `; ${r.nc} that differ from the tablet's copy added as "(from backup)"` : ''}${r.same ? `; ${r.same} already here` : ''}${r.missing ? `; ${r.missing} photos missing from the file were left out` : ''}`); }
+    catch (err) { toast(err.message && err.code === 'backup' ? err.message : 'That file is not an estimator backup'); }
     rerenderKeepScroll(); return;
   }
   if (t.id === 'calIn' && t.files && t.files[0]) {
@@ -2569,10 +2717,10 @@ document.addEventListener('change', async e => {
 document.addEventListener('input', e => {
   const t = e.target, it = itemOf(), A = area();
   if (t.dataset.exitpin != null) { const v = t.value.replace(/\D/g, ''); if (v.length === 4) { ls.set('oce-exit-pin', v); toast('Client view PIN saved'); } return; }
-  if (t.dataset.bind === 'prop.city' && t.tagName === 'SELECT') { if (t.value === '__other') { job.prop.cityOther = true; job.prop.city = ''; } else { job.prop.cityOther = false; job.prop.city = t.value; } save(); rerenderKeepScroll(); return; }
+  if (t.dataset.bind === 'prop.city' && t.tagName === 'SELECT') { if (t.value === '__other') { job.prop.cityOther = true; job.prop.city = ''; } else { job.prop.cityOther = false; job.prop.city = t.value; } keepTyped('prop.city', job.prop.city); save(); rerenderKeepScroll(); return; }
   const numv = v => v === '' ? null : parseFloat(v);
   if (t.dataset.title != null) { const v = t.value.trim(); job.title = !v || v === autoTitle(job) ? '' : t.value; save(); return; }
-  if (t.dataset.bind) { setPath(job, t.dataset.bind, t.value); save(); if (t.dataset.live === 'cm' && !job.client.hwId) { const el = $('#cm'); if (el) el.innerHTML = custMatchHtml(); }
+  if (t.dataset.bind) { setPath(job, t.dataset.bind, t.value); keepTyped(t.dataset.bind, t.value); save(); if (t.dataset.live === 'cm' && !job.client.hwId) { const el = $('#cm'); if (el) el.innerHTML = custMatchHtml(); }
     if (t.dataset.live === 'sugg') { const el = $('#sugg'); if (el) { const v = $('#sgArea') && $('#sgArea').value; el.innerHTML = suggHtml(suggestions(), job.areas.map(a => `<option value="${esc(a.id)}" ${a.id === v ? 'selected' : ''}>${esc(a.name)}</option>`).join('') + '<option value="__new">New area…</option>'); } } return; }
   if (t.id === 'jobFind') { JOBQ = t.value; rerenderKeepScroll(); return; }
   if (t.dataset.dr) { const id = +t.dataset.dr; if (t.checked) DR.sel.add(id); else DR.sel.delete(id); renderSheet(); return; }
@@ -2584,7 +2732,7 @@ document.addEventListener('input', e => {
   if (t.dataset.bindArea) { A[t.dataset.bindArea] = t.value; save(); return; }
   if (t.dataset.bindItem) { it[t.dataset.bindItem] = t.value; save(); return; }
   if (t.dataset.qa) { (it.qa = it.qa || {})[t.dataset.qa] = t.value; OCQ.apply(it, E); save(); livePrice(); return; }
-  if (t.dataset.m) { it.m[t.dataset.m] = t.value === '' ? '' : t.value; save(); livePrice(); return; }
+  if (t.dataset.m) { it.m[t.dataset.m] = t.value === '' ? '' : t.value; if (t.dataset.m === 'len') delete it.lenFrom; save(); livePrice(); return; }
   const cfgOf = sid => { const c = it.cfg[sid] = it.cfg[sid] || { tasks: {}, slots: {} }; c.tasks = c.tasks || {}; c.slots = c.slots || {}; return c; };
   if (t.dataset.tq) { const [sid, tid] = t.dataset.tq.split('|'); const c = cfgOf(sid); c.tasks[tid] = Object.assign(c.tasks[tid] || {}, { q: numv(t.value) }); save(); livePrice(); return; }
   if (t.dataset.sq) { const [sid, sl] = t.dataset.sq.split('|'); const c = cfgOf(sid); c.slots[sl] = Object.assign(c.slots[sl] || {}, { q: numv(t.value) }); save(); livePrice(); return; }
@@ -2617,7 +2765,7 @@ function livePrice() {
 // price data is encrypted on the public site; the passcode is entered once per tablet
 const b64 = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
 async function decryptFile(url, pass, fresh) {
-  const env = await fetch(url, fresh ? { cache: 'reload' } : {}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  const env = await fetch(url, fresh ? { cache: 'reload' } : {}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); if (fresh && r.headers.get('x-oce-fallback')) { const er = new Error('offline: saved copy'); er.code = 'offline'; throw er; } return r.json(); });
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(env.salt), iterations: env.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   let gz;
@@ -2633,9 +2781,12 @@ async function loadData(fresh, passIn) {
     if (m && p) { M = withCustom(m.v); PL = p.v; E = OCE.Engine(M); buildPlants(); return true; }
   }
   if (!pass) return false;
+  // both files are downloaded and checked before either replaces the working copy, then stored together in one write
   const [m, p] = await Promise.all([decryptFile('data/master.enc', pass, fresh), decryptFile('data/plants.enc', pass, fresh)]);
+  if (!m || !Array.isArray(m.services) || !m.services.length || !m.rates || !p || (Array.isArray(p) ? !p.length : !Object.keys(p).length)) { const er = new Error('incomplete price data'); er.code = 'data'; throw er; }
+  try { OCE.Engine(withCustom(JSON.parse(JSON.stringify(m)))); } catch (err) { const er = new Error('price data would not load: ' + err.message); er.code = 'data'; throw er; }
+  await DB.putMany('kv', [{ id: 'pass', v: pass }, { id: 'master', v: m }, { id: 'plants', v: p }]);
   M = withCustom(m); PL = p; E = OCE.Engine(M); buildPlants();
-  await DB.put('kv', { id: 'pass', v: pass }); await DB.put('kv', { id: 'master', v: m }); await DB.put('kv', { id: 'plants', v: p });
   cacheTemplateImages();
   return true;
 }
@@ -2663,11 +2814,14 @@ async function backgroundRefresh() {
   if (!k || !k.v) { DATA_ISSUE = 'nopass'; dataIssueBar(); return; }
   try {
     const [m, p] = await Promise.all([decryptFile('data/master.enc', k.v, true), decryptFile('data/plants.enc', k.v, true)]);
+    // a fresh pair that is incomplete or will not load is never promoted over the working copy (repair register 14)
+    if (!m || !Array.isArray(m.services) || !m.services.length || !m.rates || !p) throw Object.assign(new Error('incomplete price data'), { code: 'data' });
+    try { OCE.Engine(withCustom(JSON.parse(JSON.stringify(m)))); } catch (err) { throw Object.assign(new Error('price data would not load'), { code: 'data' }); }
     DATA_ISSUE = null; dataIssueBar(); ls.set('oce-datasync', Date.now());
     const changed = JSON.stringify(m) !== JSON.stringify(M) || JSON.stringify(p) !== JSON.stringify(PL); // any change in the stock list counts, not only its date or length
     if (!changed) { if (view === 'jobs' && !sheet) rerenderKeepScroll(); return; }
+    await DB.putMany('kv', [{ id: 'master', v: m }, { id: 'plants', v: p }]);
     M = withCustom(m); PL = p; E = OCE.Engine(M); buildPlants();
-    await DB.put('kv', { id: 'master', v: m }); await DB.put('kv', { id: 'plants', v: p });
     await relinkPlants(); // saved plants follow their pot into the new stock list
     cacheTemplateImages();
     if (!sheet) rerenderKeepScroll();
@@ -2690,7 +2844,7 @@ async function afterData() {
   try { if (navigator.onLine) [...new Set(Object.values(LB.examples || {}).flat().map(x => x.img).filter(Boolean))].forEach(u => fetch(u).catch(() => { })); } catch (e) { }
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
-  try { jobs = await DB.all('jobs'); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
+  try { jobs = await DB.all('jobs'); jobs.forEach(known); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
   // Dec 2026: a cleanup's "Leaves and debris" answer now replaces the area's Condition instead of adding ×1.5 on top; re-apply saved answers once
   jobs.forEach(j => (j.areas || []).forEach(a => (a.items || []).forEach(it => { if (it.qa && it.qa['cleanup.debris'] != null && !it.fo) { try { OCQ.apply(it, E); } catch (e) { } } })));
   const cur = ls.get('oce-current', null); job = jobs.find(j => j.id === cur) || null;
