@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19k';
+const APP_VERSION = '2026.12.20a';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -763,11 +763,13 @@ async function hwGo() {
   }
   hwShow(H);
 }
-let JOBQ = '';
+let JOBQ = '', DESIGN_IMPORTING = false, DESIGN_IMPORT_MESSAGE = '';
+function designImportMessage(msg) { DESIGN_IMPORT_MESSAGE = msg; const el = $('#designImportStatus'); if(el){el.textContent=msg;el.hidden=!msg;} }
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   return `<h1>Estimates</h1>
-  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><span class="btn o file">Import design measurements<input type="file" accept="application/json,.json" id="designIn"></span><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
+  <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><span class="btn o file">Import design measurements<input type="file" accept="application/json,.json" id="designIn" ${DESIGN_IMPORTING?'disabled':''}></span><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
+  <p id="designImportStatus" role="status" class="mut" ${DESIGN_IMPORT_MESSAGE?'':'hidden'}>${esc(DESIGN_IMPORT_MESSAGE)}</p>
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
   <div class="card">${list.length ? list.filter(j => !JOBQ || (h => JOBQ.toLowerCase().split(/[\s,]+/).filter(Boolean).every(w => h.includes(w)))([j.client.name, j.prop.street, j.prop.unit, j.prop.city, j.prop.zip, j.designImport?.source?.name].filter(Boolean).join(' ').toLowerCase())).map(j => {
     let t; try { t = TOT(j); } catch (err) { t = { total: 0 }; } // a damaged estimate still lists and opens for repair
@@ -839,6 +841,17 @@ function vSite() {
   <div class="row"><label>Or name it<input id="newArea" placeholder="e.g. Pool side"></label><div style="align-self:end;margin-bottom:10px"><button class="o w" data-act="addAreaNamed">Add area</button></div></div></div>
   ${logiCard(t)}
   ${totalsCard(t)}`;
+}
+// Keep the selected file input intact until its bytes are read; some Android/cloud file providers
+// grant transient access to the selected file. FileReader is a compatibility fallback.
+async function readDesignFile(file){
+  if(file.size>5*1024*1024)throw Error('Design handoff exceeds 5 MB.');
+  let text;try{text=await file.text();}catch(first){
+    try{text=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error||first);reader.onabort=()=>reject(first);reader.readAsText(file)})}
+    catch(err){throw Error('Cannot read the selected file ('+(err?.name||'file error')+'). Select a locally downloaded JSON file again.')}
+  }
+  if(typeof text!=='string'||!text.trim())throw Error('The selected design file is empty. Download it again.');
+  try{return JSON.parse(text)}catch{throw Error('The selected file is not valid design JSON.')}
 }
 async function validateDesignImages(a){if(!a)return;for(let r of [a.plan,a.concept].filter(Boolean)){let img=new Image();img.src=r.data;try{await img.decode()}catch{throw Error('Proposal image could not be decoded. Export again.')}if(img.naturalWidth!==r.width||img.naturalHeight!==r.height)throw Error('Proposal image dimensions do not match the file.')}}
 function planLegendHtml(rows){if(!rows?.length)return '';return '<div class="design-key"><b>Plan reference key</b><div class="design-key-grid">'+rows.map(r=>'<div class="design-key-entry"><span class="design-key-no">'+esc(r.code||'—')+'</span><div><b>'+esc(r.name)+'</b><div class="mut sm">'+esc(r.scope==='proposed'?'Proposed':r.scope==='existing'?'Retained':'Context')+' · '+esc(num(r.quantity,r.unit==='count'?0:1))+' '+esc(r.unit)+(r.material?' · '+esc(r.material):'')+'</div></div></div>').join('')+'</div><p class="mut sm">Drawing quantities for reference. Unnumbered entries could not be labelled without obscuring other features. Final priced scope is listed separately.</p></div>'}
@@ -2794,15 +2807,17 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target, it = itemOf(), A = area();
   if (t.id === 'designArtIn' && t.files && t.files[0]) {
-    if(CLIENT||view!=='site'||!job?.designImport)return;let target=job,file=t.files[0];t.value='';
-    try{if(file.size>5*1024*1024)throw Error('Handoff exceeds 5 MB.');let p=OCDesignImport.parse(JSON.parse(await file.text()));if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');if(!OCDesignImport.sameRows(target.designImport,p))throw Error('The design revision or source measurements differ. Import as a new estimate instead.');if(!p.artwork)throw Error('The file has no proposal artwork. Export with rendered plan enabled.');if(target.issued)throw Error('Use a new design draft for already issued estimates.');await validateDesignImages(p.artwork);if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');target.designImport.artwork=p.artwork;delete target.designImport.artReviewed;save();render();toast('Artwork attached. Existing priced items unchanged.');}catch(e){toast(e.message)}return;
+    if(CLIENT||view!=='site'||!job?.designImport)return;let target=job,file=t.files[0];
+    try{let p=OCDesignImport.parse(await readDesignFile(file));if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');if(!OCDesignImport.sameRows(target.designImport,p))throw Error('The design revision or source measurements differ. Import as a new estimate instead.');if(!p.artwork)throw Error('The file has no proposal artwork. Export with rendered plan enabled.');if(target.issued)throw Error('Use a new design draft for already issued estimates.');await validateDesignImages(p.artwork);if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');target.designImport.artwork=p.artwork;delete target.designImport.artReviewed;save();render();toast('Artwork attached. Existing priced items unchanged.');}catch(e){toast(e.message||e.name||'Artwork import failed.')}finally{t.value='';}return;
   }
   if (t.id === 'designIn' && t.files && t.files[0]) {
-    if(CLIENT||view!=='jobs')return;const file=t.files[0];t.value='';
-    try{if(file.size>5*1024*1024)throw Error('Design handoff exceeds 5 MB.');const p=OCDesignImport.parse(JSON.parse(await file.text()));await validateDesignImages(p.artwork);if(CLIENT||view!=='jobs')throw Error('Return to Estimates to import.');if(!(await flushSave()))throw Error('Unsaved estimates: retry saving before importing.');const j=blankJob();j.rev=0;j.title='Design concept — review';j.prop.city='';j.designImport=p;j.notes='Design Studio revision '+p.source.revision+'. Proposed measurement review only. Confirm site, scope, materials and removal work separately.';const result=await DB.importDesignJob(j);
-      if(!result.created){toast('This design revision is already imported. Open its existing estimate.');return}
-      known(j);jobs.push(j);if(view==='jobs'&&!CLIENT){job=j;ls.set('oce-current',j.id);view='site';render()}else toast('Design draft created in Estimates.');toast('Design measurements staged. No priced items added.');}
-    catch(err){toast(err.message||'Design import failed.')}return;
+    if(CLIENT||view!=='jobs'||DESIGN_IMPORTING)return;
+    const file=t.files[0];DESIGN_IMPORTING=true;let stage='reading file';designImportMessage('Reading design file…');
+    try{const raw=await readDesignFile(file);t.value='';stage='validating measurements';const p=OCDesignImport.parse(raw);stage='validating proposal artwork';await validateDesignImages(p.artwork);if(CLIENT||view!=='jobs')throw Error('Return to Estimates to import.');stage='saving pending estimates';if(!(await flushSave()))throw Error('Unsaved estimates: retry saving before importing.');stage='creating local draft';const j=blankJob();j.rev=0;j.title='Design concept — review';j.prop.city='';j.designImport=p;j.notes='Design Studio revision '+p.source.revision+'. Proposed measurement review only. Confirm site, scope, materials and removal work separately.';const result=await DB.importDesignJob(j);
+      if(!result.created){designImportMessage('This design revision is already imported. Open its existing estimate.');toast(DESIGN_IMPORT_MESSAGE);return}
+      known(j);jobs.push(j);designImportMessage('');if(view==='jobs'&&!CLIENT){job=j;ls.set('oce-current',j.id);view='site';render()}else toast('Design draft created in Estimates.');toast('Design measurements staged. No priced items added.');}
+    catch(err){const detail=err?.message||err?.name||'Unknown error';designImportMessage('Import stopped while '+stage+': '+detail);toast(DESIGN_IMPORT_MESSAGE);}
+    finally{t.value='';DESIGN_IMPORTING=false;const input=$('#designIn');if(input)input.disabled=false;}return;
   }
   if (t.id === 'restoreIn' && t.files && t.files[0]) {
     try { const r = await restoreBackup(JSON.parse(await t.files[0].text()));

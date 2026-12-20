@@ -81,3 +81,23 @@ assert.throws(()=>api.measurements(irRow,{id:474957},{S:{474957:{id:474957,kind:
 assert.equal(api.unresolved({designImport:ir,areas:[]}),2);
 assert.equal(api.sameRows(ir,api.parse({...packet,lines:[line,{...irrigationLine,serviceCandidate:{...irrigationLine.serviceCandidate,note:'Changed irrigation quantities'}}]})),false);
 assert.throws(()=>api.parse({...packet,lines:[{...irrigationLine,quantity:2}]}));
+
+// A chooser failure must not consume the selected file before reading it, and
+// a browser with File.text() trouble gets an independent FileReader fallback.
+(async()=>{
+ const vm=require('node:vm'),start=src.indexOf('async function readDesignFile('),end=src.indexOf('async function validateDesignImages(',start);
+ assert.ok(start>=0&&end>start);
+ const read=vm.runInNewContext(src.slice(start,end)+'\nreadDesignFile',{FileReader:class{
+  readAsText(file){if(file.fallbackError){this.error={name:'NotReadableError'};this.onerror();}else{this.result=file.fallback;this.onload();}}
+ }});
+ const ok=JSON.stringify(packet);assert.equal((await read({size:ok.length,text:async()=>ok})).source.conceptId,'design-a');
+ assert.equal((await read({size:ok.length,text:async()=>{throw {name:'NotReadableError'}},fallback:ok})).source.conceptId,'design-a');
+ await assert.rejects(read({size:ok.length,text:async()=>{throw {name:'NotReadableError'}},fallbackError:true}),/Cannot read the selected file \(NotReadableError\)/);
+ await assert.rejects(read({size:0,text:async()=>''}),/empty/);
+ await assert.rejects(read({size:2,text:async()=>'{'}),/not valid design JSON/);
+ await assert.rejects(read({size:6000000}),/exceeds 5 MB/);
+ const handler=src.slice(src.indexOf("if (t.id === 'designIn'"),src.indexOf("if (t.id === 'restoreIn'"));
+ assert.ok(handler.indexOf('await readDesignFile(file)')<handler.indexOf("t.value=''"));
+ assert.ok(handler.includes('Import stopped while'));
+ console.log('Design file read, fallback and stage reporting checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
