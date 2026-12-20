@@ -167,6 +167,31 @@ for (const q of [30, 80]) { // enough plants that the minimum charge is out of t
 // a 10 cm plug is the smallest pot on the list: it must never cost more to plant than a #1
 { const plug = { variety: 'Reference plug', qty: 12, row: { variety: 'Reference plug', pot: '10 cm', size: '-', price: [4.5, 4.5, 4.5, 4.5], qty: 99999 } }; n++;
   if (PP([plug]).lab > PP([plant('#1', 12)]).lab + 0.01) bad.push('10 CM PLUGS COST MORE TO PLANT THAN #1 POTS'); }
+// Anonymous Design Studio -> currently unlocked Master integration case.
+ // No customer information, internal prices or amounts printed to public CI.
+ { n++; try {
+   const assert = require('node:assert/strict'), DI = require(path.join(R, 'design-import.js'));
+   const scope = [['bed', 200, 474939], ['lawn', 300, 474936], ['patio', 120, 474968], ['path', 50, 474963]];
+   const packet = {format:'oc-design-estimate-handoff',schema:1,status:'DRAFT_REVIEW_ONLY',source:{conceptId:'anon-price-qa',revision:1,name:'Anonymous geometry regression'},lines:scope.map(([type,quantity,id])=>({objectId:type,name:type,type,unit:'sq ft',quantity,serviceCandidate:{ids:[id]},reviewRequired:true})).concat([{objectId:'drip',name:'Irrigation review',type:'irrigation',unit:'count',quantity:1,serviceCandidate:{ids:[474957],note:'Review supply and fitting scope independently.'},reviewRequired:true}])};
+   const d = DI.parse(packet), j = {designImport:d,areas:[],prop:{city:'parksville'},settings:{level:1,crew:2,minOn:true,hourly:'flat'},logi:{}};
+   assert.equal(DI.unresolved(j),5);
+   for(const [index,[type,quantity,id]] of scope.entries()){
+     const row=d.rows[index], service=DI.candidates(row,E).find(x=>x.id===id);
+     assert.ok(service);const m=DI.measurements(row,service,E);assert.deepEqual(m,{area:quantity});
+     const draft=jobOf(sv(id),m,{}),it=draft.areas[0].items[0];it.id='qa-'+type;it.designSource=type;
+     const price=E.priceItem(it,'X',{level:1,hourly:'flat',f:{}},{});assert.ok(Number.isFinite(price.sell)&&price.sell>0&&!price.assess);
+     assert.equal(price.parts[0].sid,id);assert.equal(DI.comparison(row,it).adjusted,false);
+     row.resolution={kind:'mapped',itemId:it.id};j.areas.push({id:'area-'+type,f:{},items:[it]});
+   }
+   assert.equal(DI.candidates(d.rows[4],E).length,0);assert.equal(DI.unresolved(j),1);
+   d.rows[4].resolution={kind:'manual',note:'Excluded from QA pricing pending supply validation.'};assert.equal(DI.unresolved(j),0);
+   const t=E.jobTotals(j,{},null,null,null);
+   assert.ok(Number.isFinite(t.ph)&&t.ph>0);assert.equal(t.areas.length,4);
+   assert.equal(Math.round(t.items*100),t.areas.reduce((sum,a)=>sum+Math.round(a.total*100),0));
+   assert.equal(Math.round(t.total*100),Math.round(t.pre*100)+Math.round(t.gst*100));
+   assert.ok(t.total>0);
+   console.log('Anonymous design handoff: active Master mapping, scope review, pricing and totals passed');
+ } catch(e) {bad.push('ANONYMOUS DESIGN PRICE INTEGRATION FAILED: '+e.name);} }
 [...new Set(warn)].forEach(x => console.error('note: ' + x));
 [...new Set(bad)].forEach(x => console.error(x));
 console.log(JSON.stringify({ checked: n, problems: new Set(bad).size, planting_notes: new Set(warn).size }));
