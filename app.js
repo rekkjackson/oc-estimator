@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.20d';
+const APP_VERSION = '2026.12.20e';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -2301,6 +2301,7 @@ function vSettings() {
     <label>Credentials<input data-co="cred" value="${esc(CO().cred || '')}" placeholder="e.g. Fully insured · WorkSafeBC registered · Locally owned since 20XX"></label>
     <label>Client reviews <span class="mut sm">(one per line: quote | first name | town)</span><textarea data-co="reviews" rows="4" placeholder="They left the yard cleaner than they found it. | Sandra | Qualicum Beach">${esc(CO().reviews || '')}</textarea></label></div>
   <div class="card"><h2>Satellite map</h2><div class="mut">${M.map_key ? 'Company Esri key is built into the price data.' : 'No company key in the price data.'}</div><label style="margin-top:8px">Override key (optional)<input id="mapKey" value="${esc(ls.get('oce-mapkey', ''))}" autocomplete="off" spellcheck="false" placeholder="Leave blank to use the company key"></label></div>
+  <div class="card"><h2>App update</h2><div class="mut sm">App ${APP_VERSION}. If the app will not update, save your work, close other ATLAS tabs and use the recovery page. It only refreshes app files, not estimates.</div><div class="bar"><button class="s o" data-act="appCheckUpdate">Check for app update</button><a class="btn s o" href="update.html">Update recovery</a></div></div>
   <div class="card"><h2>Price data</h2><div class="mut">Master ${esc(M.version)} built ${esc(M.built)} · ${M.services.length} services · ${M.tasks.length} tasks · ${M.materials.length} materials · ${M.rentals.length} rentals. Green Thumb ${esc(PL.stock_date)}, ${PL.rows.length} rows${PL.flag ? ' · ' + esc(PL.flag) : ''}. App ${APP_VERSION}.</div>
     <div class="bar"><button class="o" data-act="refreshData">Check for updates</button><button class="o" data-act="designInventory">Export design material inventory</button></div><div class="mut sm">The design inventory includes Master material and service references only, with no prices, credentials or client records. Updates need a connection; saved pricing works offline.</div></div>`;
 }
@@ -2657,6 +2658,7 @@ document.addEventListener('click', async e => {
       ['hw', 'hwPending', 'issued', 'revising', 'override', 'title'].forEach(k => delete c[k]); delete c.client.hwId; delete c.prop.hwPropId;
       delete c.tok; delete c.rateReviews; if (!(await createSavedJob(c))) break; toast('Copied without photos. Match the customer again before sending.'); render(); break; }
     case 'delJob': { if (!window.confirm('Delete this estimate from the tablet?')) return; const id = job.id; job = null; view = 'jobs'; await removeJobs([id]); render(); break; }
+    case 'appCheckUpdate': { if (!navigator.onLine || !navigator.serviceWorker) { toast('App update needs an internet connection'); break; } try { const reg = await navigator.serviceWorker.getRegistration(); if (!reg) { toast('Open Update recovery'); break; } await reg.update(); if (reg.waiting) showUpdate(); else toast(reg.installing ? 'Downloading update: wait for the update banner' : 'No newer app update found. Use Update recovery if needed.'); } catch (err) { toast('Update check failed: ' + err.message + '. Use Update recovery.'); } break; }
     case 'retrySave': { const ok = await flushSave(); toast(ok ? 'Saved' : 'Still not saved: free some space on the tablet or keep the app open'); break; }
     case 'hwUse': hwUse(+d.id); rerenderKeepScroll(); toast('Linked to the Homeworks customer'); break;
     case 'hwUnlink': hwUnlink(); rerenderKeepScroll(); break;
@@ -3137,11 +3139,11 @@ window.addEventListener('error', e => { try { toast('Error: ' + (e.message || 'u
 window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e.reason && e.reason.message) || 'unknown')); } catch (x) { } });
 (async function boot() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').then(reg => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       // a new version: apply straight away unless someone is typing, otherwise offer it
       const offer = () => { if (!reg.waiting || !navigator.serviceWorker.controller) return; if (safeToReload()) applyUpdate(reg); else showUpdate(); };
       const ready = w => { if (!w) return; w.addEventListener('statechange', () => { if (w.state === 'installed') offer(); }); };
-      offer(); ready(reg.installing); reg.addEventListener('updatefound', () => ready(reg.installing));
+      offer(); ready(reg.installing); reg.addEventListener('updatefound', () => ready(reg.installing)); reg.update().then(offer).catch(() => {});
       setInterval(() => reg.update().catch(() => { }), 10 * 60 * 1000);
       // Android resumes the app from the background without reloading: check every time it comes back
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().then(offer).catch(() => { }); if (M) backgroundRefresh(); } });
