@@ -20,3 +20,16 @@ assert.deepEqual(sample.rows.slice(0,4).map(r=>api.candidates(r,master).map(s=>s
 assert.equal(api.candidates(sample.rows[4],master).length,0);
 for(let r of sample.rows.slice(0,4)){const s=api.candidates(r,master)[0];assert.deepEqual(api.measurements(r,s,master),{area:r.quantity});}
 assert.equal(api.candidates(sample.rows[0],{S:{}}).length,0);
+
+const art={schema:1,mode:'after',plan:{kind:'measured-plan',data:'data:image/png;base64,AA==',width:1,height:1},concept:{kind:'ai',data:'data:image/jpeg;base64,AA==',width:2,height:1,caption:'Concept only'}};
+const staged=api.parse({...packet,artwork:art}),jArt={designImport:staged,areas:[{id:'area',name:'Design plan',items:[{id:'i',designSource:'p',svc:474968,m:{area:200}}]}]};
+assert.equal(staged.artwork.plan.kind,'measured-plan');assert.equal(api.sameRows(d,staged),true);assert.equal(api.approved(jArt),false);
+staged.rows[0].resolution={kind:'mapped',itemId:'i'};staged.artReviewed=api.artBasis(jArt);assert.equal(api.approved(jArt),true);
+jArt.areas[0].items[0].m.area=210;assert.equal(api.approved(jArt),false);jArt.areas[0].items[0].m.area=200;assert.equal(api.approved(jArt),true);
+staged.artwork.concept.caption='Changed';assert.equal(api.approved(jArt),false);
+assert.equal(api.sameRows(staged,api.parse({...packet,lines:[{...line,quantity:201}]})),false);
+assert.throws(()=>api.parse({...packet,artwork:{...art,plan:{...art.plan,data:'data:image/svg+xml;base64,AA=='}}}));
+assert.throws(()=>api.parse({...packet,artwork:{...art,plan:{...art.plan,width:1601}}}));
+assert.throws(()=>api.parse({...packet,artwork:{...art,mode:'all'}}));
+assert.equal(api.parse(packet).artwork,null);
+console.log('Proposal artwork checks passed');

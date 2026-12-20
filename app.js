@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19f';
+const APP_VERSION = '2026.12.19g';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -840,10 +840,21 @@ function vSite() {
   ${logiCard(t)}
   ${totalsCard(t)}`;
 }
+async function validateDesignImages(a){if(!a)return;for(let r of [a.plan,a.concept].filter(Boolean)){let img=new Image();img.src=r.data;try{await img.decode()}catch{throw Error('Proposal image could not be decoded. Export again.')}if(img.naturalWidth!==r.width||img.naturalHeight!==r.height)throw Error('Proposal image dimensions do not match the file.')}}
+function designArtworkHtml(j,review=false) {
+  let d=j.designImport,a;try{a=OCDesignImport.artwork(d?.artwork)}catch{return review?'<div class="flag">Invalid artwork. Attach a new handoff.</div>':''}
+  if(!a||(!review&&!OCDesignImport.approved(j)))return '';
+  const photo=(x,label,caption)=>x?'<figure class="design-art"><img src="'+esc(x.data)+'" alt="'+esc(label)+'" width="'+x.width+'" height="'+x.height+'"><figcaption><b>'+esc(label)+'</b> · '+esc(caption)+'</figcaption></figure>':'';
+  return '<section class="design-artwork">'+photo(a.plan,'Rendered landscape plan','Proposed and retained design · not a survey or construction drawing.')+photo(a.concept,a.concept?.kind==='ai'?'AI-generated concept vision':'Artist’s concept vision','Illustrative, not completed work or a guarantee of appearance.'+(a.concept?.caption?' '+a.concept.caption:''))+'</section>';
+}
+function designArtReview(j) {
+  const d=j.designImport,ok=OCDesignImport.approved(j),has=!!d.artwork;
+  return '<div class="card"><h2>Proposal artwork</h2>'+(has?designArtworkHtml(j,true)+'<div class="mut sm">'+(ok?'Approved for current estimate.':'Compare the rendered design with the current estimate, selected materials and retained/omitted objects. Only approve when they agree. Changes to work or choices require review again.')+'</div><div class="bar">'+(ok?'<button class="s o" data-act="designArtOff">Hide artwork from proposal</button>':'<button class="s" data-act="designArtApprove" '+(OCDesignImport.unresolved(j)?'disabled':'')+'>Approve artwork for proposal</button>')+'</div>':'<div class="mut">This import contains measurements only. Export the same saved design revision with rendered plan artwork enabled, then attach the file here. No priced items are replaced.</div>')+'<div class="bar"><span class="btn o file">Attach / replace artwork<input type="file" accept="application/json,.json" id="designArtIn"></span></div></div>';
+}
 function designImportCard() {
   const d=job.designImport;if(!d||!Array.isArray(d.rows))return '';
   const items=job.areas.flatMap(a=>a.items.map(it=>({a,it}))),pending=OCDesignImport.unresolved(job);
-  return '<div class="card" id="designReview"><h2>Design Studio measurements</h2><div class="mut sm">Imported '+esc(d.source.name||'Landscape concept')+' · revision '+esc(d.source.revision)+' · '+d.rows.length+' proposed objects. '+pending+' unresolved. Measurements only; confirm site conditions, service scope and material selections. Generic shapes now show type-based options from the current Master, even without a selected material. No construction layers, earthwork, depth, perimeter, plants or prices are copied to priced work automatically.</div>'+
+  return designArtReview(job)+'<div class="card" id="designReview"><h2>Design Studio measurements</h2><div class="mut sm">Imported '+esc(d.source.name||'Landscape concept')+' · revision '+esc(d.source.revision)+' · '+d.rows.length+' proposed objects. '+pending+' unresolved. Measurements only; confirm site conditions, service scope and material selections. Generic shapes now show type-based options from the current Master, even without a selected material. No construction layers, earthwork, depth, perimeter, plants or prices are copied to priced work automatically.</div>'+
    (d.issues||[]).map(x=>'<div class="flag">'+esc(x)+'</div>').join('')+
    '<details '+(pending?'open':'')+'><summary>Review imported measurements</summary>'+d.rows.map((row,i)=>{
     const linked=items.filter(x=>x.it.designSource===row.id),resolution=row.resolution,choices=OCDesignImport.candidates(row,E),done=resolution?.kind==='mapped'&&linked.length===1&&linked[0].it.id===resolution.itemId||resolution?.kind==='manual'&&linked.length===0&&resolution.note?.trim().length>=8;
@@ -1748,7 +1759,7 @@ function vPresent() {
       if (ts.length === 1) {
         const chx = choicesHtml(a, it, ch, 'cvSel');
         if (!chx) { fixed.push({ it, s, r, a }); return ''; }
-        return `<div class="cv-item">${bannerHtml(s)}<div class="body"><h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${OCA.SVC[sid] ? `<ul class="feat key">${OCA.SVC[sid][2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${lookbookHtml([sid])}<div class="choices"><h3>Your choices</h3>${chx}</div></div></div>`;
+        return `<div class="cv-item">${bannerHtml(s)}<div class="body"><h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${measureText(it)?'<div class="cv-measure">Measured scope · '+esc(measureText(it))+'</div>':''}${OCA.SVC[sid] ? `<ul class="feat key">${OCA.SVC[sid][2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${lookbookHtml([sid])}<div class="choices"><h3>Your choices</h3>${chx}</div></div></div>`;
       }
       let prev = new Set();
       // each level: its own headline points, then either "Everything in <previous>, plus" (only when that is true) or its own list
@@ -1763,7 +1774,7 @@ function vPresent() {
       });
       return `<div class="cv-item">${bannerHtml(s)}<div class="body">
         <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc((it.kind === 'family' && OCA.lead(it.fam)) || s.lead || '')}</div>${it.kind === 'family' && OCA.intro(it.fam) ? `<div class="mut" style="margin-top:4px">${esc(OCA.intro(it.fam))}</div>` : ''}
-        ${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}${it.kind === 'planting' ? plantBriefHtml(it) + plantStrip(it) + bloomHtml(it, ch) + plantCareHtml(it) : ''}
+        ${measureText(it)?'<div class="cv-measure">Measured scope · '+esc(measureText(it))+'</div>':''}${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}${it.kind === 'planting' ? plantBriefHtml(it) + plantStrip(it) + bloomHtml(it, ch) + plantCareHtml(it) : ''}
         <div class="tiers">${cols.map(({ t, f, sup, same }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}" aria-pressed="${t === ch}">
           <div class="th"><span class="nm">${TN[t]}</span>${t === ch ? '<span class="sel">Selected</span>' : t === 'S' ? '<span class="tag S">Recommended</span>' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>${same ? `<div class="evr">Same as ${TN[same]} for this item</div>` : ''}
           ${(c => c ? `<div class="sm" style="margin:-2px 0 6px">${esc(c[1])}</div><ul class="feat key">${c[2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '')(it.kind === 'family' ? OCA.card(it.fam, t) : null)}${it.kind === 'family' && OCA.card(it.fam, t) ? '' : `${sup ? `<div class="evr">Everything in ${TN[sup]}${f.length ? ', plus:' : ''}</div>` : ''}<ul class="feat">${f.slice(0, it.kind === 'planting' ? 12 : (it.kind === 'family' && OCA.card(it.fam, t) && !sup) ? 4 : 6).map(z => `<li class="${z.plus && !sup ? 'plus' : sup ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul>`}</button>`).join('')}</div>
@@ -1779,12 +1790,13 @@ function vPresent() {
     <div class="lead">${esc(addrLine(job.prop, false))}${job.prop.street ? ' · ' : ''}${today.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</div></div>
     ${ready ? '<button class="s o noprint" data-act="print">Save as PDF</button>' : ''}</div>
 
+  ${job.designImport&&OCDesignImport.approved(job)?'<h2 class="cv-area">Your landscape design</h2>'+designArtworkHtml(job):''}
   ${photos.length || obs.length ? `<h2 class="cv-area">Your property</h2>${photos.length ? `<div class="cv-photos">${photos.map(p => `<figure><img data-photo="${esc(p.id)}" alt="${esc(p.a)}"><figcaption>${esc(p.a)}</figcaption></figure>`).join('')}</div>` : ''}${obs.length ? `<div class="cv-item"><div class="body"><div class="mut">What we noted on site</div><ul>${obs.map(o => `<li>${esc(o)}</li>`).join('')}</ul></div></div>` : ''}` : ''}
 
   ${job.wants.text || (job.wants.tiles || []).length ? `<h2 class="cv-area">What you asked for</h2><div class="cv-item"><div class="body">${job.wants.text ? `<div class="lead" style="margin:0">“${esc(job.wants.text.trim())}”</div>` : ''}${(job.wants.tiles || []).length ? `<div class="chips" style="margin-top:8px">${job.wants.tiles.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}</div></div>` : ''}
 
   ${blocks ? `<h2 class="cv-area" style="font-size:28px">Our recommendation</h2>${anyTier ? `<div class="mut" style="margin:-4px 0 10px">Each part of the work comes in three levels. Tap a level to choose it.</div>` : ''}${blocks}` : ''}
-  ${fixed.length ? `<h2 class="cv-area">Also included</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${r.recurring ? ' (per visit)' : ''}${s.lead ? ': ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
+  ${fixed.length ? `<h2 class="cv-area">Also included</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${measureText(it)?' · '+esc(measureText(it)):''}${r.recurring ? ' (per visit)' : ''}${s.lead ? ': ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
 
   ${(() => { const ex = []; job.areas.forEach(a => a.items.forEach(it => { if (it.kind === 'planting') return; const ch = E.chosenTier(it); const cx = it.kind === 'family' && OCA.excl(it.fam, ch); if (cx) { if (!ex.some(x => x[1] === cx && x[0] === itemTitle(it))) ex.push([itemTitle(it), cx]); return; } tierSvcs(it, ch).forEach(sid => { const s2 = E.S[sid]; const line = s2 && (s2.scope || [])[1]; if (line && !ex.some(x => x[1] === line)) ex.push([itemTitle(it), line]); }); })); const g = []; ex.forEach(([n, l]) => { const y = g.find(z => z[0] === n); if (y) y[1].push(l); else g.push([n, [l]]); });
@@ -2517,6 +2529,12 @@ document.addEventListener('click', async e => {
     case 'designManual': {
       const row=job?.designImport?.rows[+d.i],note=($('#designNote'+d.i)?.value||'').trim();if(!row||note.length<8){toast('Enter a specific reason or explain where the work was added.');break}if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id))){toast('Remove linked items first.');break}row.resolution={kind:'manual',note:note.slice(0,350)};save();render();break;
     }
+    case 'designArtApprove': {
+      if(!job?.designImport?.artwork||OCDesignImport.unresolved(job)){toast('Complete measurement review first.');break}
+      if(!confirm('Confirm the artwork matches the current estimate and material choices, and you have permission to include it in the proposal?'))break;
+      try{const target=job,stamp=job.updated,art=OCDesignImport.artwork(job.designImport.artwork);await validateDesignImages(art);if(job!==target||job.updated!==stamp||view!=='site'||CLIENT)throw Error('Estimate changed. Review artwork again.');job.designImport.artReviewed=OCDesignImport.artBasis(job);save();render();toast('Artwork approved for this estimate.')}catch(e){toast(e.message)}break;
+    }
+    case 'designArtOff': {if(job?.designImport){delete job.designImport.artReviewed;save();render()}break}
     case 'designRetain': {
       const row=job?.designImport?.rows[+d.i];if(!row||job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))break;
       if(!window.confirm('Exclude "'+row.name+'" from proposed pricing in this estimate? The original Design Studio scope is unchanged.'))break;
@@ -2686,7 +2704,7 @@ document.addEventListener('click', async e => {
     // present
     case 'cvPick': { const ar = job.areas.find(x => x.id === d.a), x = ar.items.find(i => i.id === d.i); x.pick = d.t; save(); rerenderKeepScroll(); break; }
     case 'cvAdd': { const ar = job.areas.find(x => x.id === d.a); const ni = addItem(ar, d.k); if (d.k !== 'planting' && d.k !== 'hedge') ni.m = Object.assign(ni.m || {}, carryMeas(ar.items.find(i => (M.addons[itemKey(i)] || []).map(String).includes(d.k)), ni)); save(); toast('Added ' + itemTitle(ni) + (d.k === 'planting' ? '. Pick plants on the Site tab.' : '')); rerenderKeepScroll(); break; }
-    case 'print': if (!isReady(TOT(job))) { toast('Some parts are still to be priced'); break; } window.print(); break;
+    case 'print': {if(!isReady(TOT(job))){toast('Some parts are still to be priced');break}const target=job,stamp=job.updated;b.disabled=true;try{const images=[...document.querySelectorAll('#main .cv img')];for(let img of images)img.loading='eager';await Promise.race([Promise.allSettled([document.fonts?.ready,...images.map(img=>img.decode().catch(()=>{}))]),new Promise(res=>setTimeout(res,3500))]);if(job!==target||job.updated!==stamp||view!=='present'||!isReady(TOT(job)))throw Error('Proposal changed. Print again.');window.print()}catch(e){toast(e.message)}finally{b.disabled=false}break;}
     case 'cvAll': job.areas.forEach(ar => ar.items.forEach(x => { if (E.itemTiers(x).includes(d.t)) x.pick = d.t; else if (E.itemTiers(x).length > 1) x.pick = E.itemTiers(x).slice(-1)[0]; })); save(); rerenderKeepScroll(); break;
     // send
     case 'titleAuto': { job.title = ''; save(); rerenderKeepScroll(); break; }
@@ -2759,9 +2777,13 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target, it = itemOf(), A = area();
+  if (t.id === 'designArtIn' && t.files && t.files[0]) {
+    if(CLIENT||view!=='site'||!job?.designImport)return;let target=job,file=t.files[0];t.value='';
+    try{if(file.size>5*1024*1024)throw Error('Handoff exceeds 5 MB.');let p=OCDesignImport.parse(JSON.parse(await file.text()));if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');if(!OCDesignImport.sameRows(target.designImport,p))throw Error('The design revision or source measurements differ. Import as a new estimate instead.');if(!p.artwork)throw Error('The file has no proposal artwork. Export with rendered plan enabled.');if(target.issued)throw Error('Use a new design draft for already issued estimates.');await validateDesignImages(p.artwork);if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');target.designImport.artwork=p.artwork;delete target.designImport.artReviewed;save();render();toast('Artwork attached. Existing priced items unchanged.');}catch(e){toast(e.message)}return;
+  }
   if (t.id === 'designIn' && t.files && t.files[0]) {
     if(CLIENT||view!=='jobs')return;const file=t.files[0];t.value='';
-    try{if(file.size>5*1024*1024)throw Error('Design handoff exceeds 5 MB.');const p=OCDesignImport.parse(JSON.parse(await file.text()));if(CLIENT||view!=='jobs')throw Error('Return to Estimates to import.');if(!(await flushSave()))throw Error('Unsaved estimates: retry saving before importing.');const j=blankJob();j.rev=0;j.title='Design concept — review';j.prop.city='';j.designImport=p;j.notes='Design Studio revision '+p.source.revision+'. Proposed measurement review only. Confirm site, scope, materials and removal work separately.';const result=await DB.importDesignJob(j);
+    try{if(file.size>5*1024*1024)throw Error('Design handoff exceeds 5 MB.');const p=OCDesignImport.parse(JSON.parse(await file.text()));await validateDesignImages(p.artwork);if(CLIENT||view!=='jobs')throw Error('Return to Estimates to import.');if(!(await flushSave()))throw Error('Unsaved estimates: retry saving before importing.');const j=blankJob();j.rev=0;j.title='Design concept — review';j.prop.city='';j.designImport=p;j.notes='Design Studio revision '+p.source.revision+'. Proposed measurement review only. Confirm site, scope, materials and removal work separately.';const result=await DB.importDesignJob(j);
       if(!result.created){toast('This design revision is already imported. Open its existing estimate.');return}
       known(j);jobs.push(j);if(view==='jobs'&&!CLIENT){job=j;ls.set('oce-current',j.id);view='site';render()}else toast('Design draft created in Estimates.');toast('Design measurements staged. No priced items added.');}
     catch(err){toast(err.message||'Design import failed.')}return;

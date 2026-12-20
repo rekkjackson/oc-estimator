@@ -682,7 +682,60 @@ def retest121(p):
     check('121: control: one customer on the number with the exact name and email is still preselected', st['chosen'] == ['71'], st); b.close()
 
 
-SECTIONS = {'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120, 'retest121': retest121}
+
+# Reported landscape handoff: artwork-only attachment, approval, and compact print.
+def design_proposal(p):
+    import base64, io, struct, zlib
+    from pypdf import PdfReader
+    def chunk(k, d):
+        return struct.pack('>I', len(d))+k+d+struct.pack('>I', zlib.crc32(k+d)&0xffffffff)
+    png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',2,2,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b'\x00\x80\xb0\x80\x80\xb0\x80'*2))+chunk(b'IEND',b'')
+    b,pg,errs=open_app(p,1280,800,False,demo=False)
+    try:
+        go(pg,'jobs')
+        row={'objectId':'p','name':'New patio','type':'patio','unit':'sq ft','quantity':192,'assetId':None,'serviceCandidate':None,'reviewRequired':True}
+        pkt={'format':'oc-design-estimate-handoff','schema':1,'status':'DRAFT_REVIEW_ONLY','source':{'conceptId':'qa-art','revision':1,'name':'QA garden'},'lines':[row]}
+        def upload(sel, v):
+            pg.locator(sel).set_input_files({'name':'qa-design.json','mimeType':'application/json','buffer':json.dumps(v).encode()})
+        upload('#designIn',pkt)
+        pg.wait_for_selector('#designReview',timeout=10000)
+        opts=pg.locator('#designSvc0 option').evaluate_all('(xs)=>xs.map(x=>x.value)')
+        sid=next((x for x in ['474968','474966','474973','474974'] if x in opts),None)
+        check('design: compatible paver service in current Master',bool(sid),opts)
+        if not sid: return
+        pg.select_option('#designSvc0',value=sid)
+        pg.click('[data-act=designMap]')
+        pg.wait_for_selector('input[data-m=area]',timeout=10000)
+        check('design: measured area imported',float(pg.locator('input[data-m=area]').first.input_value())==192)
+        for key,val in [('len','56'),('exc','6'),('hours','4'),('depth','3')]:
+            loc=pg.locator('input[data-m='+key+']')
+            if loc.count() and loc.first.is_visible() and not loc.first.input_value():
+                loc.first.fill(val);loc.first.dispatch_event('change')
+        go(pg,'site')
+        pkt['artwork']={'schema':1,'mode':'after','plan':{'kind':'measured-plan','data':'data:image/png;base64,'+base64.b64encode(png).decode(),'width':2,'height':2}}
+        before=pg.evaluate('JSON.stringify(window.__oc?.job?.areas||[])') if pg.evaluate('!!window.__oc') else None
+        upload('#designArtIn',pkt)
+        pg.wait_for_selector('[data-act=designArtApprove]',timeout=10000)
+        pg.once('dialog',lambda d:d.accept())
+        pg.click('[data-act=designArtApprove]')
+        pg.wait_for_selector('[data-act=designArtOff]',timeout=10000)
+        if before is not None: check('design: artwork attach preserves items',before==pg.evaluate('JSON.stringify(window.__oc.job.areas)'))
+        go(pg,'present')
+        pg.wait_for_selector('.cv .design-art img',timeout=10000)
+        check('design: plan present in proposal',pg.locator('.cv .design-art img').count()==1)
+        check('design: measured scope shown','192 sq ft' in pg.locator('.cv').inner_text())
+        pg.wait_for_timeout(500)
+        pdf=PdfReader(io.BytesIO(pg.pdf(format='Letter',print_background=True,prefer_css_page_size=True)))
+        pages=[(x.extract_text() or '').strip() for x in pdf.pages]
+        check('design: plan caption prints',any('Rendered landscape plan' in x for x in pages))
+        check('design: no empty page',all(len(x)>0 for x in pages),[len(x) for x in pages])
+        check('design: no cover-only first page', 'Rendered landscape plan' in pages[0] or 'Our recommendation' in pages[0],pages[0][:250])
+        check('design: compact proposal',len(pages)<=5,len(pages))
+        check('design: no script errors',not errs,'; '.join(errs))
+    finally:
+        b.close()
+
+SECTIONS = {'design_proposal': design_proposal, 'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120, 'retest121': retest121}
 if __name__ == '__main__':
     want = sys.argv[1:] or list(SECTIONS)
     with sync_playwright() as p:
