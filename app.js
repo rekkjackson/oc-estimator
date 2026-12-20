@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.20b';
+const APP_VERSION = '2026.12.20c';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -77,7 +77,7 @@ function blankJob() {
 // A deleted estimate cancels its pending writes and is never written again. An estimate already sent keeps its sent
 // price; editing it starts a revision.
 const PENDING = new Map(), BASE = new Map(), DELETED = new Set();
-let WRITING = Promise.resolve(), INFLIGHT = 0, DIRTY = false, retryT = null;
+let WRITING = Promise.resolve(), INFLIGHT = 0, DIRTY = false, retryT = null, LAST_SAVE_ERROR = '';
 const known = j => { BASE.set(j.id, j.rev || 0); return j; };
 // touch(): a change that is not an edit of the estimate (send status, an override reason) — saved, but it does not start a revision (retest 120)
 function touch() { if (!job) return; job.updated = new Date().toISOString(); PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
@@ -105,7 +105,7 @@ function writePending() {
   INFLIGHT++;
   const run = WRITING.then(async () => {
     let failed = 0;
-    for (const j of list) { try { await writeJob(j); } catch (e) { failed++; if (!DELETED.has(j.id) && !PENDING.has(j.id)) PENDING.set(j.id, j); } }
+    for (const j of list) { try { await writeJob(j); } catch (e) { failed++; LAST_SAVE_ERROR = e?.name || 'StorageError'; if (!DELETED.has(j.id) && !PENDING.has(j.id)) PENDING.set(j.id, j); } }
     DIRTY = failed > 0; saveBar();
     if (failed) retryT = setTimeout(writePending, 4000); else savedTick();
     return !failed;
@@ -116,7 +116,31 @@ function writePending() {
 // written now, without counting as an edit (sending, recording the sent price)
 function persist(j) { PENDING.set(j.id, j); return writePending(); }
 // a new estimate goes in as revision 0
-function storeNew(j) { j.rev = 0; known(j); return DB.put('jobs', j); }
+async function storeNew(j) { j.rev = 0; await DB.put('jobs', j); known(j); }
+function localDraftFailure(err) {
+  const name = err?.name || 'StorageError';
+  return name === 'QuotaExceededError' ? 'Local storage quota exceeded. No new draft was saved. Save a backup of existing estimates, then check available device/browser storage or try on your field tablet. Do not clear site data without a verified backup.' : 'Could not save a local draft (' + name + '). No new draft was saved. Check device/browser storage and retry.';
+}
+async function createSavedJob(j) {
+  try { await storeNew(j); jobs.push(j); designImportMessage(''); return true; }
+  catch (err) { designImportMessage(localDraftFailure(err)); toast(DESIGN_IMPORT_MESSAGE); return false; }
+}
+// Emergency backup is a separate explicitly labelled file, not a claim that storage recovered.
+async function recoveryBackup() {
+  try {
+    let stored = [], photos = [], partial = false;
+    try { stored = await DB.all('jobs'); } catch (_) { partial = true; }
+    try { photos = await DB.all('photos'); } catch (_) { partial = true; }
+    const all = stored.filter(j => !DELETED.has(j.id));
+    for (const j of jobs.concat([...PENDING.values()])) {
+      if (!DELETED.has(j.id) && !all.some(x => x.id === j.id && JSON.stringify(x) === JSON.stringify(j))) all.push(j);
+    }
+    const payload = {format:'oc-backup',v:1,recovery:true,partial,saved:new Date().toISOString(),app:APP_VERSION,jobs:all,photos,customers:CUST,calibration:CAL};
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'})), a = document.createElement('a');
+    a.href=url; a.download='oc-estimator-RECOVERY-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
+    toast(partial?'Partial recovery file downloaded. Some stored data could not be read.':'Recovery file downloaded (including unsaved edits). Verify the file before closing.');
+  } catch (err) { toast('Recovery could not be exported. Keep the app open: '+(err?.name||'StorageError')); }
+}
 // deleting: cancel pending writes, wait for any write in progress, then remove the estimates and only the photos no other
 // estimate uses (repair register 01, 02)
 // another window deleted these: drop them here too, without writing anything
@@ -142,8 +166,9 @@ async function dropPhoto(pid) { if (!jobs.some(j => j.areas.some(a => (a.photos 
 // a red bar while changes are not stored on the tablet
 function saveBar() {
   let el = document.getElementById('saveBar');
-  if (!DIRTY) { if (el) el.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'saveBar'; el.setAttribute('role', 'alert'); el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;background:#9b2c2c;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between'; el.innerHTML = '<span>Changes are not saved on this tablet yet. Retrying…</span><button class="s o" data-act="retrySave" style="background:#fff;color:#9b2c2c">Retry now</button>'; document.body.appendChild(el); }
+  if (!DIRTY) { LAST_SAVE_ERROR = ''; if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'saveBar'; el.setAttribute('role', 'alert'); el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;background:#9b2c2c;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between'; el.innerHTML = '<span>Changes are not saved on this tablet yet. Retrying…</span><div class="bar"><button class="s o" data-act="retrySave" style="background:#fff;color:#9b2c2c">Retry now</button><button class="s o" data-act="recoveryBackup" style="background:#fff;color:#9b2c2c">Save recovery file</button></div>'; document.body.appendChild(el); }
+  el.querySelector('span').textContent = LAST_SAVE_ERROR === 'QuotaExceededError' ? 'Storage quota exceeded. Changes are NOT saved. Save a recovery file before closing.' : 'Changes are not saved on this tablet yet. Retrying…';
 }
 // a quiet confirmation under the client name that the last change is stored on the tablet
 let tickT = null;
@@ -2461,8 +2486,10 @@ let LAST_EDIT = 0;
 function safeToReload() { const a = document.activeElement; return !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && Date.now() - LAST_EDIT > 8000 && !sheet && !saveTimer && !PENDING.size && !INFLIGHT && !DIRTY; }
 // switch to the new version straight away; price data reloads with it. Fallback reload if the switch is slow.
 let UPDATING = false;
-function applyUpdate(reg) {
-  if (UPDATING) return; UPDATING = true; flushSave(); window.__oceUpdating = true;
+async function applyUpdate(reg) {
+  if (UPDATING) return; UPDATING = true;
+  if (!(await flushSave()) || DIRTY || PENDING.size || INFLIGHT) { UPDATING = false; toast('Update paused: save your changes or a recovery file first.'); return; }
+  window.__oceUpdating = true;
   if (reg && reg.waiting) reg.waiting.postMessage('skip');
   setTimeout(() => location.reload(), reg && reg.waiting ? 4000 : 0);
 }
@@ -2547,6 +2574,7 @@ function setPath(obj, path, v) { const k = path.split('.'); let o = obj; while (
 
 // ================= EVENTS =================
 async function doSendHW() {
+      if (!(await flushSave())) { toast('Save failed. Resolve local storage or save a recovery file before transferring to Homeworks.'); return; }
       // the Claude page holds the Homeworks login: save the file, then open the page with it
       if (blockCount(TOT(job))) { view = 'send'; render(); toast('Fix the missing entries first'); return; }
       // 95% gate: below it, show what to fix; sending anyway needs a written reason (kept in internal notes)
@@ -2592,7 +2620,7 @@ document.addEventListener('click', async e => {
       row.resolution={kind:'manual',note:'Retained / not proposed; explicitly excluded from this estimate.'};save();render();break;
     }
     case 'designReopen': {const row=job?.designImport?.rows[+d.i];if(row?.resolution?.kind==='manual'){row.resolution=null;save();render()}break}
-    case 'newJob': job = blankJob(); jobs.push(job); await storeNew(job); ls.set('oce-current', job.id); view = 'client'; render(); break;
+    case 'newJob': { const j = blankJob(); if (!(await createSavedJob(j))) break; job = j; ls.set('oce-current', job.id); view = 'client'; render(); break; }
     case 'demoJob': {
       const j = blankJob(); j.client = { name: 'Demo Client', email: '', phone: '', cell: '' }; j.prop = { street: '123 Demo Road', city: 'Parksville', zip: '', notes: 'Demo estimate for testing.' };
       j.wants = { text: 'Patchy lawn, want a patio out back, tidy up the beds and some colour by the front door. Deer come through.', tiles: ['Outdoor living', 'Better lawn', 'Colour'] };
@@ -2604,13 +2632,13 @@ document.addEventListener('click', async e => {
       front.items.push({ id: uid(), kind: 'family', fam: 'beds', pick: 'S', m: { area: 400, len: 90, hours: 6, depth: 3 }, cfg: {} });
       const pl = { id: uid(), kind: 'planting', name: 'Front door planting', plants: [], q: { sun: 'P', deer: 'heavy', water: 'any', height: 'any', seasons: [], native: false, evergreen: false, theme: 'deer', bed: 120 }, pick: 'S', m: {} };
       const r = buildPlan(pl, 4242); pl.plants = r.plants || []; pl.planSeed = 4242; front.items.push(pl);
-      j.areas = [back, front]; job = j; jobs.push(j); await storeNew(j); ls.set('oce-current', j.id); view = 'present'; window.scrollTo(0, 0); render(); toast('Demo estimate loaded: this is the client view'); break;
+      j.areas = [back, front]; if (!(await createSavedJob(j))) break; job = j; ls.set('oce-current', j.id); view = 'present'; window.scrollTo(0, 0); render(); toast('Demo estimate loaded: this is the client view'); break;
     }
     case 'openJob': job = jobs.find(j => j.id === d.id); ls.set('oce-current', job.id); view = 'site'; render(); break;
     case 'dupJob': { const src = jobs.find(j => j.id === d.id); const c = JSON.parse(JSON.stringify(src)); c.id = uid(); c.created = c.updated = new Date().toISOString(); c.status = 'draft'; c.client.name = (c.client.name || 'Client') + ' (copy)'; c.areas.forEach(x => { x.photos = []; x.hidePhotos = []; });
       // a copy is a new estimate: nothing sent, no override, no Homeworks customer or property until it is matched again (audit 07)
       ['hw', 'hwPending', 'issued', 'revising', 'override', 'title'].forEach(k => delete c[k]); delete c.client.hwId; delete c.prop.hwPropId;
-      delete c.tok; delete c.rateReviews; jobs.push(c); await storeNew(c); toast('Copied without photos. Match the customer again before sending.'); render(); break; }
+      delete c.tok; delete c.rateReviews; if (!(await createSavedJob(c))) break; toast('Copied without photos. Match the customer again before sending.'); render(); break; }
     case 'delJob': { if (!window.confirm('Delete this estimate from the tablet?')) return; const id = job.id; job = null; view = 'jobs'; await removeJobs([id]); render(); break; }
     case 'retrySave': { const ok = await flushSave(); toast(ok ? 'Saved' : 'Still not saved: free some space on the tablet or keep the app open'); break; }
     case 'hwUse': hwUse(+d.id); rerenderKeepScroll(); toast('Linked to the Homeworks customer'); break;
@@ -2842,9 +2870,10 @@ document.addEventListener('click', async e => {
       } catch (err) { if (err && err.name !== 'AbortError') toast('Could not make the file: ' + err.message); }
       break;
     }
+    case 'recoveryBackup': await recoveryBackup(); break;
     case 'backup': {
       try {
-        if (!(await flushSave())) { toast('The last change is not saved yet: backup stopped. Tap Retry now first.'); break; }
+        if (!(await flushSave())) { await recoveryBackup(); break; }
         const photos = await DB.all('photos'), all = await DB.all('jobs');
         const data = JSON.stringify({ format: 'oc-backup', v: 1, saved: new Date().toISOString(), app: APP_VERSION, jobs: all, photos, customers: CUST, calibration: CAL });
         const f = new File([data], `oc-estimator-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
@@ -2878,7 +2907,7 @@ document.addEventListener('change', async e => {
     try{const raw=await readDesignFile(file);t.value='';stage='validating measurements';const p=OCDesignImport.parse(raw);stage='validating proposal artwork';await validateDesignImages(p.artwork);if(CLIENT||view!=='jobs')throw Error('Return to Estimates to import.');stage='saving pending estimates';if(!(await flushSave()))throw Error('Unsaved estimates: retry saving before importing.');stage='creating local draft';const j=blankJob();j.rev=0;j.title='Design concept — review';j.prop.city='';j.designImport=p;j.notes='Design Studio revision '+p.source.revision+'. Proposed measurement review only. Confirm site, scope, materials and removal work separately.';const result=await DB.importDesignJob(j);
       if(!result.created){designImportMessage('This design revision is already imported. Open its existing estimate.');toast(DESIGN_IMPORT_MESSAGE);return}
       known(j);jobs.push(j);designImportMessage('');if(view==='jobs'&&!CLIENT){job=j;ls.set('oce-current',j.id);view='site';render()}else toast('Design draft created in Estimates.');toast('Design measurements staged. No priced items added.');}
-    catch(err){const detail=err?.message||err?.name||'Unknown error';designImportMessage('Import stopped while '+stage+': '+detail);toast(DESIGN_IMPORT_MESSAGE);}
+    catch(err){const detail=err?.name==='QuotaExceededError'?localDraftFailure(err):err?.message||err?.name||'Unknown error';designImportMessage('Import stopped while '+stage+': '+detail);toast(DESIGN_IMPORT_MESSAGE);}
     finally{t.value='';DESIGN_IMPORTING=false;const input=$('#designIn');if(input)input.disabled=false;}return;
   }
   if (t.id === 'restoreIn' && t.files && t.files[0]) {
