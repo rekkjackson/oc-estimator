@@ -56,7 +56,7 @@ assert.deepEqual(Object.keys(inventory.materials[0]),['id','name','unit','catego
 
 const direct=api.directFinishes['master-sod-rmf-001'];
 const sd={id:474937,kind:'hours',unit:'worker-hours',slots:[{slot:'sod',def:'SOD-RMF-001',on:true}]};
-const ed={S:{474937:sd},MAT:{'SOD-RMF-001':{id:'SOD-RMF-001'}}};
+const ed={S:{474937:sd},MAT:{'SOD-RMF-001':{id:'SOD-RMF-001',unit:'sq ft'}}};
 const dr={assetId:'master-sod-rmf-001',type:'lawn',unit:'sq ft',candidates:[474937]};
 assert.deepEqual(api.candidates(dr,ed).map(x=>x.id),[474937]);
 assert.equal(api.finish(dr,sd,ed,OCC).defaultMaterialId,'SOD-RMF-001');
@@ -65,3 +65,9 @@ assert.equal(api.candidates(dr,{...ed,S:{474937:{...sd,slots:[{slot:'sod',def:'S
 assert.equal(api.candidates({...dr,assetId:'master-tur-001'},ed).length,0);
 assert.equal(api.candidates({...dr,type:'patio'},ed).length,0);
 assert.throws(()=>api.finish({...dr,assetId:'master-tur-001'},sd,ed,OCC));
+
+const raisedSvc={id:478122,kind:'unit',unit:'count',slots:[['bedBoards','RB-CEDAR-2X6-8',true],['bedPosts','RB-CEDAR-4X4-8',true],['bedHardware','RB-SCREWS',true],['soil','OC-SOI',true],['bedMesh','RB-MESH',false]].map(([slot,def,on])=>({slot,def,on}))};
+const raisedE={S:{478122:raisedSvc},MAT:Object.fromEntries(raisedSvc.slots.map(s=>[s.def,{}]))};
+for(let [id,b] of Object.entries(api.raisedBeds)){let r={assetId:id,type:'furniture',unit:'count',quantity:1,candidates:[]};assert.equal(api.candidates(r,raisedE)[0].id,478122);assert.deepEqual(api.finish(r,raisedSvc,raisedE,OCC).raised,b);assert.deepEqual(api.measurements(r,raisedSvc,raisedE),{count:1,rows:b.rows})}
+const choiceRow={assetId:'master-scr-018',type:'path',unit:'sq ft',quantity:100,candidates:[]},choiceSvc={id:474952,kind:'unit',unit:'yd³',slots:[{slot:'stone',def:'AGG-009',on:true,opts:['AGG-009','SCR-018']}]},choiceE={S:{474952:choiceSvc},MAT:{'AGG-009':{unit:'yd³'},'SCR-018':{unit:'yd³'}}};
+assert.equal(api.finish(choiceRow,choiceSvc,choiceE,OCC).slotOverride.mid,'SCR-018');choiceSvc.slots[0].opts=['AGG-009'];assert.equal(api.candidates(choiceRow,choiceE).length,0);choiceSvc.slots[0].opts.push('SCR-018');choiceSvc.slots[0].on=false;assert.equal(api.candidates(choiceRow,choiceE).length,0);

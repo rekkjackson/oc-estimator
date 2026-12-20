@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19j';
+const APP_VERSION = '2026.12.19k';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -1645,9 +1645,11 @@ function observations() {
 
 
 // ---------- client choices (finish, colour, pattern) and lookbook ----------
+function designMaterialSummary(it,sid){let d=it.designMaterial;if(!d||+d.sid!==+sid)return null;let s=E.S[sid],sl=(s?.slots||[]).find(x=>x.slot===d.slot),cfg=it.cfg?.[sid]?.slots?.[d.slot];if(!sl||cfg?.on===false||(!sl.on&&cfg?.on!==true))return 'Selected material slot is not enabled';let mid=cfg?.mid||sl.def;return E.MAT[mid]?.name||'Material needs review'}
+function designChoiceSummary(it,t,sid){let m=designMaterialSummary(it,sid);return m?[m]:OCC.summary(it,t,sid)}
 function choicesHtml(a, it, t, act) {
   const fig = (x) => x ? `<figure class="optimg"><img src="${esc(x[0])}" alt="${esc(x[1])}" loading="lazy" decoding="async" onerror="this.parentNode.remove()"><figcaption>${esc(x[1])} <span class="mut">· photo: ${esc(x[2])}</span></figcaption></figure>` : '';
-  const sids = tierSvcs(it, t).filter(sid => OCC.groups(sid).length || OCC.FIXED_IMG[sid]); if (!sids.length) return '';
+  const sids = tierSvcs(it, t).filter(sid => designMaterialSummary(it,sid)||OCC.groups(sid).length || OCC.FIXED_IMG[sid]); if (!sids.length) return '';
   // one picture tile per option: maker photo, else the colour or a large pattern drawing, else words only
   const tile = (sid, g, o, on) => {
     const src = OCC.tileImg(it, t, sid, g.id, o[0]);
@@ -1656,7 +1658,7 @@ function choicesHtml(a, it, t, act) {
     const lbl = o[1].replace(/ \(costs more\)$/, ''), more = / \(costs more\)$/.test(o[1]);
     return `<button class="tile ${vis ? '' : 'tx'} ${on ? 'on' : ''}" aria-pressed="${on}" data-act="${act}" data-a="${a.id}" data-i="${it.id}" data-t="${t}" data-sid="${sid}" data-g="${g.id}" data-v="${esc(o[0])}">${vis}<span class="tl">${esc(lbl)}${more ? '<em>costs more</em>' : ''}</span></button>`;
   };
-  return sids.map(sid => OCC.FIXED_IMG[sid] && !OCC.groups(sid).length ? `<div class="chg"><div class="mut sm">${esc(OCC.FIXED[sid] || '')}</div>${fig(OCC.FIXED_IMG[sid])}</div>` : OCC.groups(sid, it, t).map(g => {
+  return sids.map(sid => designMaterialSummary(it,sid)?'<div class="chg"><b>Selected material</b><div>'+esc(designMaterialSummary(it,sid))+'</div>'+(act==='sel'?'<div class="mut sm">Change in the material configuration below; review design artwork again after edits.</div>':'')+'</div>':OCC.FIXED_IMG[sid] && !OCC.groups(sid).length ? `<div class="chg"><div class="mut sm">${esc(OCC.FIXED[sid] || '')}</div>${fig(OCC.FIXED_IMG[sid])}</div>` : OCC.groups(sid, it, t).map(g => {
     const v = OCC.value(it, t, sid, g.id);
     return `<div class="chg"><div class="chl">${esc(g.label)}</div><div class="tiles">${g.options.map(o => tile(sid, g, o, o[0] === v)).join('')}</div></div>`;
   }).join('')).join('');
@@ -1740,6 +1742,7 @@ function logiWords(t) {
   return w;
 }
 function proposalMeasurement(it){
+ if(it.svc===478122&&it.m?.count>0){let rows=Number(it.m.rows)||2;return num(it.m.count,0)+' standard 4 × 8 ft bed'+(+it.m.count===1?'':'s')+' · '+num(rows*5.5,1)+' in high'+(it.qa?.['raised.mesh']==='yes'?' · critter mesh':'');}
  const row=job.designImport?.rows?.find(r=>r.id===it.designSource),c=row?OCDesignImport.comparison(row,it):null;
  if(!c)return measureText(it);
  let out=c.current===null?'':num(c.current,0)+' '+c.unit;
@@ -1888,7 +1891,7 @@ function estRows(a, it, t, parts, r) {
     rows.push(`<strong>Substitutions:</strong> ${esc(care.notes[0])}`);
   }
   if (P.length > 1) rows.push(`<strong>Services:</strong> ${esc([...new Set(P.map(p => { const s = E.S[p.sid]; return s ? s.name.split('|')[0].trim() : ''; }).filter(Boolean))].join('; '))}`);
-  const sel = [...new Set(P.flatMap(p => OCC.groups(p.sid).length || OCC.FIXED[p.sid] ? OCC.summary(it, t, p.sid) : []))];
+  const sel = [...new Set(P.flatMap(p => designMaterialSummary(it,p.sid)||OCC.groups(p.sid).length || OCC.FIXED[p.sid] ? designChoiceSummary(it,t,p.sid) : []))];
   if (sel.length) rows.push(`<strong>Your selections:</strong> ${esc(sel.join('; '))}`);
   const live = P.filter(p => p.mode !== 'assess');
   const inc = [...new Set(live.flatMap(p => p.tasks.map(x => plainTask(x.id, x.name))))]; if (inc.length) rows.push(`<strong>Includes:</strong> ${esc(inc.join('; '))}`);
@@ -1943,7 +1946,7 @@ function crewSheet(j) {
       } else {
         const tk = [], ms = [];
         r.parts.forEach(p => {
-          if (OCC.groups(p.sid).length || OCC.FIXED[p.sid]) { const sel = OCC.summary(it, ch, p.sid); if (sel.length) b.li.push('Selections: ' + sel.join('; ')); }
+          if (designMaterialSummary(it,p.sid)||OCC.groups(p.sid).length || OCC.FIXED[p.sid]) { const sel = designChoiceSummary(it,ch,p.sid); if (sel.length) b.li.push('Selections: ' + sel.join('; ')); }
           // crew wording (the master's task names), not the client wording; a service priced by size lists itself
           const t1 = (p.tasks || []).filter(x => x.h > 0.005).map(x => `${x.name}: ${num(x.q, 1)} ${x.unit} · ${num(x.h, 1)} h`);
           if (!t1.length && p.ph > 0 && r.parts.length > 1) t1.push(`${(E.S[p.sid] || {}).name || p.sid}${p.unitQty ? ': ' + num(p.unitQty, 1) + ' ' + ((E.S[p.sid] || {}).unit || '') : ''} · ${num(p.ph, 1)} h`);
@@ -2035,7 +2038,7 @@ function buildPayload() {
           p.mats.filter(m => m.id === 'GTN').forEach(m => b.li.push(`${m.q} × ${m.name} ${m.pot}${m.size && m.size !== '-' ? ' ' + m.size : ''} · cost ${money(m.cost)} · sell ${money(m.sell)} · ${num(m.h, 2)} h each${m.floor ? ' (hedge minimum by height)' : ''}${m.orderIn ? ' · ORDER IN' : m.q > m.stock ? ' · STOCK ' + m.stock : ''}`));
           p.parts.forEach(x => b.li.push(`Labour ${x.name}: ${x.extra ? (x.count ? x.count + ' trees · ' : '') : x.count + ' plants · '}${num(x.ph, 2)} h · ${money(x.lab)}`));
         } else {
-          r.parts.forEach(p => { if (OCC.groups(p.sid).length || OCC.FIXED[p.sid]) b.li.push('Selections: ' + OCC.summary(it, t, p.sid).join('; ')); b.li.push(partNote(p)); });
+          r.parts.forEach(p => { if (designMaterialSummary(it,p.sid)||OCC.groups(p.sid).length || OCC.FIXED[p.sid]) b.li.push('Selections: ' + designChoiceSummary(it,t,p.sid).join('; ')); b.li.push(partNote(p)); });
           const qs = OCQ.summary(it, E); if (qs.length) b.li.push('Site answers: ' + qs.join('; '));
         }
         const ck = Object.entries(it.chk || {}).flatMap(([sid, l]) => { const s2 = E.S[sid]; return s2 ? l.map(i => s2.record[i]).filter(Boolean) : []; });
@@ -2535,7 +2538,7 @@ document.addEventListener('click', async e => {
     case 'pinDel': if (sheet && sheet.type === 'pin') { sheet.v = sheet.v.slice(0, -1); renderSheet(); } break;
     case 'pinCancel': sheet = null; render(); break;
     case 'designMap': {
-      try{const row=job?.designImport?.rows[+d.i];if(!row||row.resolution?.kind==='manual')throw Error('Reopen this review first.');if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))throw Error('A linked item already exists.');const service=E.S[Number($('#designSvc'+d.i)?.value)],m=OCDesignImport.measurements(row,service||{},E);const ni=newItem(String(service.id)),finish=OCDesignImport.finish(row,service,E,OCC);if(finish&&Object.keys(finish.choices).length){ni.sel={X:{[service.id]:finish.choices}};if(finish.choices.pattern)ni.qa={'patio.pattern':finish.choices.pattern==='herring'?'complex':'simple'}}OCQ.apply(ni,E);Object.assign(ni.m,m);ni.designSource=row.id;
+      try{const row=job?.designImport?.rows[+d.i];if(!row||row.resolution?.kind==='manual')throw Error('Reopen this review first.');if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))throw Error('A linked item already exists.');const service=E.S[Number($('#designSvc'+d.i)?.value)],m=OCDesignImport.measurements(row,service||{},E);const ni=newItem(String(service.id)),finish=OCDesignImport.finish(row,service,E,OCC);if(finish&&Object.keys(finish.choices).length){ni.sel={X:{[service.id]:finish.choices}};if(finish.choices.pattern)ni.qa={'patio.pattern':finish.choices.pattern==='herring'?'complex':'simple'}}if(finish?.raised)ni.qa={...ni.qa,'raised.rows':String(finish.raised.rows),'raised.mesh':finish.raised.mesh?'yes':'no'};OCQ.apply(ni,E);Object.assign(ni.m,m);if(finish?.slotOverride){let x=finish.slotOverride;ni.cfg[service.id]=ni.cfg[service.id]||{tasks:{},slots:{}};ni.cfg[service.id].slots=ni.cfg[service.id].slots||{};ni.cfg[service.id].slots[x.slot]={...ni.cfg[service.id].slots[x.slot],mid:x.mid};ni.designMaterial={sid:service.id,slot:x.slot,sourceMid:x.mid}}ni.designSource=row.id;
       const ar=ensureArea('Design plan');ar.items.push(ni);row.resolution={kind:'mapped',itemId:ni.id,serviceId:+service.id};save();areaId=ar.id;itemId=ni.id;RET='site';tierTab=null;view='item';render();toast(finish?'Design finish carried over. Review scope and material price.':'Measured draft item added. Review scope and choices.');}catch(err){toast(err.message)}break;
     }
     case 'designManual': {
