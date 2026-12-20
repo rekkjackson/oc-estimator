@@ -170,6 +170,19 @@
     // opts: {level, f (factors), mode: 'fixed'|'assess'|'custom'|'tm', hourly: 'task'|'flat'}
     // a supplier price confirmed in the field replaces the book price for that material
     function mp(opts, mat) { const v = opts && opts.mp && opts.mp[mat.id]; return v != null && isFinite(+v) && +v >= 0 ? +v : mat.landed; }
+    // Per-estimate, per-tier overrides are scoped to the exact measurements and site context.
+    // They never change Master rates. A stale override is ignored until the estimator reviews it.
+    function labourContext(item, opts, sid, row, q, base, fx) {
+      return JSON.stringify([M.version, M.built_at || M.built, sid, row, opts.tier, opts.level || 1, opts.hourly, q, base, fx,
+        item.m || {}, opts.f || {}, item.qa || {}, item.fo || {}, item.tf || {}, item.qf || {}, item.sel?.[opts.tier]?.[sid] || {}, item.mode || '', item.tm ?? null]);
+    }
+    function labourAdjustment(item, tier, sid, row, context, q, base) {
+      const x = (((item.rateAdjust || {})[tier] || {})[sid] || {})[row];
+      if (!x) return { hours: base, adjustment: null, stale: false };
+      const v = +x.value, h = x.mode === 'rate' && q > 0 ? q / v : x.mode === 'hours' ? v : NaN;
+      if (x.context !== context || !Number.isFinite(h) || h <= 0 || h > 500 || !Number.isFinite(v) || v <= 0 || v > 1e6) return { hours: base, adjustment: null, stale: true };
+      return { hours: h, adjustment: { mode: x.mode, value: v }, stale: false };
+    }
     function priceService(sid, item, opts) {
       const s = S[sid];
       const o = { sid, name: s ? s.name : '(missing ' + sid + ')', sell: 0, lab: 0, mat: 0, ph: 0, cost: 0, tasks: [], mats: [], flags: [], need: [], mode: 'fixed' };
@@ -241,11 +254,21 @@
         // extra hours on an area-priced service (stumps to cut up, brush in the way): on top of the area price, at the labour rate
         // (Dec 2026: the field was shown on these services but only counted on hour-built ones)
         if (+m.extraHours > 0) { const x = +m.extraHours; o.ph += x; o.lab += x * (mode === 'tm' ? TMR : M.rates.Standard); o.extraHours = x; }
+        // Matrix services retain their fixed catalogue price; editing budget hours affects cost/margin.
+        // T&M is billed on the edited hours instead.
+        if (q > 0 && o.ph > 0) {
+          const base = o.ph, context = labourContext(item, opts, sid, 'service', q, base, fx);
+          const adj = labourAdjustment(item, opts.tier, sid, 'service', context, q, base);
+          o.rateReview = { row: 'service', context, baselineH: base, q, unit: s.unit, adjustment: adj.adjustment, stale: adj.stale, matrix: mode !== 'tm' };
+          o.ph = adj.hours;
+          if (mode === 'tm' && adj.adjustment) o.lab = Math.max(s.min || 0, o.ph * TMR);
+        }
       } else {
         // hour-built: hours, custom builds and T&M
         const list = s.tasks || [];
         const onDefault = (mode === 'custom' && s.custom_on) ? s.custom_on : s.on;
         let hrs = 0, val = 0, anyOn = false;
+        const cf = (opts.cal && opts.cal[sid]) || 1;
         const dig = digPlan(s, item, cfg, f, onDefault); o.on = [];
         if (dig) o.dig = Object.assign({ h: 0 }, dig);
         list.forEach(tid0 => {
@@ -264,18 +287,21 @@
             nk.filter(k => !(+m[k] > 0)).forEach(k => { if (!o.need.includes(k)) o.need.push(k); });
           }
           const fx = taskFactor(tid, f) * (((item.tf || {})[sid] || {})[tid0] || 1) * ((item.qf || {})[sid] || 1);
-          const h = bh(t, level) * q * fx;
+          const raw = bh(t, level) * q * fx, base = raw * cf;
+          const context = labourContext(item, opts, sid, tid0 + ':' + tid, q, base, fx);
+          const adj = q > 0 && base > 0 ? labourAdjustment(item, opts.tier, sid, tid0, context, q, base) : { hours: base, adjustment: null, stale: false };
+          // Calibration is applied at the service level below; manual hours are already final person-hours.
+          const h = adj.adjustment ? adj.hours / cf : raw;
           if (dig && (tid0 === 'PATIO-EXC' || tid.startsWith('EXC-'))) o.dig.h += h;
           const rate = mode === 'custom' ? M.custom_rate : (opts.hourly === 'flat' ? (M.rates.Standard) : t.rate);
           hrs += h; val += h * rate;
-          o.tasks.push({ id: tid, row: tid0, name: t.name, unit: t.unit, q: r2(q), h, rate, factor: fx });
+          o.tasks.push({ id: tid, row: tid0, name: t.name, unit: t.unit, q: r2(q), actualQ: q, h, effectiveH: adj.hours, baselineH: base, context, adjustment: adj.adjustment, stale: adj.stale, rate, factor: fx });
         });
         if (!list.length || !anyOn || cfg.manualHours) {
           const h = +m.hours || (!list.length && s.min > 0 ? s.min / M.rates.Standard : 0); hrs = h; val = h * M.rates.Standard; if (!+m.hours && h) o.defHours = h;
           if (!(h > 0)) o.flags.push('Enter hours');
         }
         if (m.extraHours) { hrs += +m.extraHours; val += (+m.extraHours) * M.rates.Standard; }
-        const cf = (opts.cal && opts.cal[sid]) || 1;
         if (cf !== 1) { hrs *= cf; val *= cf; o.cal = cf; }
         o.ph = hrs;
         if (mode === 'tm') o.lab = hrs > 0 ? Math.max(s.min || 0, hrs * TMR) : 0;
@@ -285,6 +311,7 @@
         if (hrs <= 0 && anyOn) o.flags.push('No labour: check measurements');
         else if (o.need.length && !cfg.manualHours) o.flags.push('Measurement missing');
       }
+      if ((o.rateReview && o.rateReview.stale) || o.tasks.some(t => t.stale)) o.flags.push('Check measurement: a labour adjustment needs review after scope changed');
       o.sell = o.lab + o.mat;
       o.cost = o.ph * M.plan_cost + matCost;
       return o;

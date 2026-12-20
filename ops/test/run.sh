@@ -34,6 +34,7 @@ step "quote security headers and landing images" node ops/quote/test_headers.mjs
 step "planting logic (made-up stock list, no passcode needed)" node ops/test/planting.js
 step "Homeworks transfer: read-back, retries, property match (no passcode needed)" node ops/test/transfer.js
 step "Design Studio handoff (no passcode needed)" node ops/test/design-import.js
+step "Estimate labour rate review and overrides (no passcode needed)" node ops/test/rate-review.js
 step "settlement in whole cents (no passcode needed)" node ops/test/settle.js
 step "offline cache keeps the last good price data (no passcode needed)" node ops/test/sw.js
 step "price sanity sweep" node ops/test/prices.js "$T/master.json"

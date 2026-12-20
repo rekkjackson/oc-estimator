@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.20a';
+const APP_VERSION = '2026.12.20b';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -81,7 +81,7 @@ let WRITING = Promise.resolve(), INFLIGHT = 0, DIRTY = false, retryT = null;
 const known = j => { BASE.set(j.id, j.rev || 0); return j; };
 // touch(): a change that is not an edit of the estimate (send status, an override reason) — saved, but it does not start a revision (retest 120)
 function touch() { if (!job) return; job.updated = new Date().toISOString(); PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
-function save() { if (!job) return; LAST_EDIT = Date.now(); job.updated = new Date().toISOString(); if (job.issued && !job.revising) job.revising = job.updated; PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
+function save() { if (!job) return; CONF_MEMO.k = null; LAST_EDIT = Date.now(); job.updated = new Date().toISOString(); if (job.issued && !job.revising) job.revising = job.updated; PENDING.set(job.id, job); clearTimeout(saveTimer); saveTimer = setTimeout(writePending, 250); updateHeader(); }
 async function writeJob(j) {
   if (DELETED.has(j.id)) return true;
   const existed = BASE.has(j.id) || (j.rev || 0) > 0, base = BASE.has(j.id) ? BASE.get(j.id) : (j.rev || 0), old = j.rev;
@@ -336,7 +336,7 @@ const CONF_CHECKED = 0.95, CONF_PRICE = 0.97, CONF_GATE = 0.95;
 let GATE = false, GATE_PASS = false, OVR_TXT = '';
 // an override stays good while the price and confidence are unchanged
 // an override is for this exact estimate: same confidence, total, customer, address and scope (repair register 07)
-const ovrSig = j => Math.round(confidence(j).score * 1000) + '|' + TOT(j).total.toFixed(2) + '|' + sigOf([j.client.name, j.client.email, j.client.phone, j.prop.street, j.prop.unit || '', j.prop.city, j.prop.zip, j.notes, j.areas.map(a => [a.f, a.items.map(it => [it.kind, it.svc, it.fam, it.m, it.q, it.pick, it.lv, it.finish, it.plants, it.extra, it.sel, it.cfg, it.qa, it.sep])])]);
+const ovrSig = j => Math.round(confidence(j).score * 1000) + '|' + TOT(j).total.toFixed(2) + '|' + sigOf([j.client.name, j.client.email, j.client.phone, j.prop.street, j.prop.unit || '', j.prop.city, j.prop.zip, j.notes, j.areas.map(a => [a.f, a.items.map(it => [it.kind, it.svc, it.fam, it.m, it.q, it.pick, it.lv, it.finish, it.plants, it.extra, it.sel, it.cfg, it.qa, it.sep, it.rateAdjust])]), j.tok]);
 // how sure a material price is: confirmed on site, supplier quote, published list or book rate, or an allowance
 function matConf(mt, confirmed) { if (confirmed) return CONF_PRICE; const st = mt.status || ''; if (!UNSURE.test(st) && mt.landed != null) return 0.95; if (/PUBLIC LIST|PUBLISHED|BOOK RATE/i.test(st)) return 0.85; return 0.7; }
 function matSource(st) { st = st || ''; return /QUOTE REQUIRED/i.test(st) ? 'No price source: quote needed' : /BALLPARK|PROXY|REFERENCE/i.test(st) ? 'Web estimate' : /PUBLIC LIST|PUBLISHED/i.test(st) ? 'Published list price' : /BOOK RATE/i.test(st) ? 'Book rate' : 'Company allowance'; }
@@ -359,14 +359,18 @@ function confidence0(j) {
     r.parts.forEach(p => {
       if (p.mode === 'assess') return;
       const s = E.S[p.sid] || {};
-      const add = (key, name, hrs, c0, q, unit) => {
-        const checked = !!ok[key], c = checked ? Math.max(c0, CONF_CHECKED) : c0;
+      const add = (task, name, hrs, c0, q, unit, info = {}) => {
+        const row = info.row || task, key = [a.id, it.id, t, p.sid, row].join('|');
+        const signature = sigOf([M.version, task, info.context || [it.m, a.f, it.qa, it.cfg, j.settings, calFor(j)], hrs, q, unit, c0, info.adjustment || null]);
+        if (info.adjustment || info.stale) c0 = Math.min(c0, .7);
+        const checked = !info.stale && !!ok[key] && ok[key].sig === signature;
+        const c = checked ? Math.max(c0, CONF_CHECKED) : c0;
         w += hrs * c; h += hrs; wd += hrs * LR * c; hd += hrs * LR;
-        if (c0 < CONF_CHECKED && hrs > 0) { if (!checked) prov += hrs; labour.push({ key, name, hrs, c: c0, checked, q, unit, aid: a.id, iid: it.id, t, item: itemTitle(it), area: a.name }); }
+        if (c0 < CONF_CHECKED && hrs > 0) { if (!checked) prov += hrs; labour.push({ key, task, row, sid: p.sid, name, hrs, c: c0, checked, q, unit, aid: a.id, iid: it.id, t, item: itemTitle(it), area: a.name, signature, info }); }
       };
       const lift = c => Math.max(c, p.mode === 'tm' ? CONF_CHECKED : 0, s.conf || 0); // hourly billing: the client pays actual hours
-      if (p.tasks && p.tasks.length) p.tasks.forEach(x => add(x.id, plainTask(x.id, x.name), x.h, lift((E.T[x.id] || {}).conf || 0.7), x.q, x.unit));
-      else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, p.mode === 'tm' ? CONF_CHECKED : s.conf != null ? s.conf : cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, qk ? +((it.m || {})[qk]) || 0 : 0, s.unit === 'linear ft' ? 'lin ft' : s.unit); }
+      if (p.tasks && p.tasks.length) p.tasks.forEach(x => add(x.id, plainTask(x.id, x.name), x.effectiveH ?? x.h, lift((E.T[x.id] || {}).conf || 0.7), x.actualQ ?? x.q, x.unit, x));
+      else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, p.mode === 'tm' ? CONF_CHECKED : s.conf != null ? s.conf : cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, p.rateReview?.q ?? (qk ? +((it.m || {})[qk]) || 0 : 0), p.rateReview?.unit || (s.unit === 'linear ft' ? 'lin ft' : s.unit), p.rateReview || {}); }
       (p.mats || []).forEach(m => { const mt = E.MAT[m.id]; if (!mt) return;
         if ((m.cost || 0) > 0 && !/INCLUDED/i.test(mt.status || '')) { const mc = matConf(mt, mpJ[m.id] != null); wd += m.cost * mc; hd += m.cost; }
         if (!(UNSURE.test(mt.status || '') || mt.landed == null)) return;
@@ -374,10 +378,9 @@ function confidence0(j) {
         e.ord += m.ord || 0; e.cost += m.cost || 0; e.where.add(itemTitle(it)); });
     });
   }));
-  // group labour rows by task across the job
-  const lab = {}; labour.forEach(x => { const g = lab[x.key] = lab[x.key] || { key: x.key, name: x.name, c: x.c, checked: x.checked, hrs: 0, q: 0, unit: x.unit, rows: [] }; g.hrs += x.hrs; g.q += +x.q || 0; g.rows.push(x); });
+  // Review each occurrence independently: the same task in two areas may have completely different conditions.
   const mlist = Object.values(mats).map(x => Object.assign(x, { where: [...x.where] })).sort((x, y) => (x.confirmed - y.confirmed) || (y.cost - x.cost));
-  const llist = Object.values(lab).sort((x, y) => (x.checked - y.checked) || (y.hrs - x.hrs));
+  const llist = labour.sort((x, y) => (x.checked - y.checked) || (y.hrs - x.hrs));
   const score = hd ? wd / hd : 0, open = llist.filter(x => !x.checked).length + mlist.filter(x => !x.confirmed).length;
   // projected: every open labour row checked and every open price confirmed
   const proj = hd ? (wd + llist.filter(x => !x.checked).reduce((acc, x) => acc + x.hrs * LR * (CONF_CHECKED - x.c), 0) + mlist.filter(x => !x.confirmed).reduce((acc, x) => acc + x.cost * (CONF_PRICE - matConf(E.MAT[x.id] || {}, false)), 0)) / hd : 0;
@@ -1001,6 +1004,8 @@ function questionsCard(it) {
 function extraName(x) { if (x.t === 'mat') return (E.MAT[x.id] || {}).name || x.id; if (x.t === 'rent') return (E.REN[x.id] || {}).name || x.id; return x.name || 'Custom material'; }
 function partHtml(it, p) {
   const s = E.S[p.sid]; if (!s) return '';
+  const stale = (p.rateReview?.stale || p.tasks?.some(x=>x.stale));
+  const staleHtml = stale ? `<div class="flag">A labour adjustment for this option needs review. <button class="s o" data-act="rateResetOption" data-sid="${p.sid}">Reset stale adjustments to Master</button></div>` : '';
   if (p.mode === 'assess') return `<div class="card"><h2>${esc(s.name)}</h2><div class="mut">${esc(s.lead || '')}</div></div>`;
   const cfg = (it.cfg[p.sid] = it.cfg[p.sid] || { tasks: {}, slots: {} });
   let tasksHtml = '';
@@ -1010,7 +1015,7 @@ function partHtml(it, p) {
       const tk = E.T[tid]; if (!tk) return '';
       const st = cfg.tasks[tid] || {}; const on = p.on ? p.on.includes(tid) : (st.on != null ? st.on : onList.includes(tid));
       const row = p.tasks.find(x => (x.row || x.id) === tid);
-      return `<tr><td><input type="checkbox" data-task="${p.sid}|${tid}" ${on ? 'checked' : ''}></td><td>${esc(row ? row.name : tk.name)}<div class="mut sm">${esc(row ? row.unit : tk.unit)}${row && row.factor !== 1 ? ' · ×' + num(row.factor, 2) : ''}</div></td><td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-tq="${p.sid}|${tid}" value="${esc(st.q ?? '')}" placeholder="${row ? esc(num(row.q, 2)) : ''}" ${on ? '' : 'disabled'}></td><td class="num">${row ? num(row.h, 2) : ''}</td></tr>`;
+      return `<tr><td><input type="checkbox" data-task="${p.sid}|${tid}" ${on ? 'checked' : ''}></td><td>${esc(row ? row.name : tk.name)}<div class="mut sm">${esc(row ? row.unit : tk.unit)}${row && row.factor !== 1 ? ' · ×' + num(row.factor, 2) : ''}</div></td><td class="num"><input class="qty" type="number" step="any" min="0" inputmode="decimal" data-tq="${p.sid}|${tid}" value="${esc(st.q ?? '')}" placeholder="${row ? esc(num(row.q, 2)) : ''}" ${on ? '' : 'disabled'}></td><td class="num">${row ? num(row.effectiveH ?? row.h, 2) : ''}</td></tr>`;
     }).join('')}</tbody></table>` : '';
   } else {
     tasksHtml = `<div class="mut sm">Priced by ${esc(s.unit)} on the service matrix${p.factor && p.factor !== 1 ? `, site factor ×${num(p.factor, 2)}` : ''}. ${num(p.ph, 2)} budgeted hours.</div>`;
@@ -1027,7 +1032,7 @@ function partHtml(it, p) {
   }).join('')}</tbody></table>` : '';
   const rec = s.record || [], chk = (it.chk = it.chk || {})[p.sid] || [];
   const recHtml = rec.length ? `<h3>Record on site</h3><div class="chips">${rec.map((x, i) => `<button class="chip ${chk.includes(i) ? 'on' : ''}" data-act="chk" data-sid="${p.sid}" data-i="${i}">${chk.includes(i) ? '✓ ' : ''}${esc(x)}</button>`).join('')}</div>` : '';
-  return `<div class="card"><h2>${esc(s.name)} <span class="mut money">${money(p.sell)}</span></h2>${recHtml}${p.cal ? `<div class="ok sm">Calibrated ×${num(p.cal, 2)} from ${CAL.factors[p.sid] ? CAL.factors[p.sid].n : '?'} real jobs</div>` : ''}${tasksHtml}${slotsHtml}</div>`;
+  return `<div class="card"><h2>${esc(s.name)} <span class="mut money">${money(p.sell)}</span></h2>${staleHtml}${recHtml}${p.cal ? `<div class="ok sm">Calibrated ×${num(p.cal, 2)} from ${CAL.factors[p.sid] ? CAL.factors[p.sid].n : '?'} real jobs</div>` : ''}${tasksHtml}${slotsHtml}</div>`;
 }
 
 // ---------- planting ----------
@@ -1927,7 +1932,7 @@ function notesText(blocks) {
 function partNote(p) {
   const s = E.S[p.sid] || { name: p.sid, unit: '' };
   return { t: `${s.name} (${p.sid}) · ${p.mode}${p.unitQty ? ' · ' + num(p.unitQty, 2) + ' ' + s.unit : ''}${p.cal ? ' · calibrated ×' + num(p.cal, 2) : ''}${p.factor && p.factor !== 1 ? ' · factor ×' + num(p.factor, 2) : ''} · ${num(p.ph, 2)} h · labour ${money(p.lab)} · materials ${money(p.mat)}`,
-    k: p.tasks.map(x => `Task ${x.id}: ${num(x.q, 2)} ${x.unit} → ${num(x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`)
+    k: p.tasks.map(x => `Task ${x.id}: ${num(x.q, 2)} ${x.unit} → ${num(x.effectiveH ?? x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`)
       .concat(p.mats.map(m => `Material ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`)) };
 }
 const NEXT_UP = { F: 'S', S: 'P' };
@@ -2077,6 +2082,10 @@ function buildPayload() {
   if (cf.mats.length) sum.push('Unconfirmed prices: ' + cf.mats.join('; '));
   { const conf = cf.materials.filter(x => x.confirmed); if (conf.length) sum.push('Prices confirmed: ' + conf.map(x => `${x.name} ${money(x.price)}/${x.unit}${x.book != null ? ' (book ' + money(x.book) + ')' : ''}`).join('; '));
     const chk = cf.labour.filter(x => x.checked); if (chk.length) sum.push('Labour rates checked on site: ' + chk.map(x => `${x.name} ${num(x.hrs, 1)} h`).join('; ')); }
+  const adjusted = cf.labour.filter(x => x.info?.adjustment);
+  if (adjusted.length) sum.push('Estimate-only labour adjustments: ' + adjusted.map(x => `${x.name} (${x.area}): ${num(x.info.baselineH,2)} → ${num(x.hrs,2)} person-hours`).join('; '));
+  const flagged = Object.values(job.rateReviews || {});
+  if (flagged.length) sum.push('MASTER RATE REVIEW (not approved catalogue changes): ' + flagged.map(x => `${x.task} / ${x.service}: ${num(x.quantity,2)} ${x.unit}; Master ${num(x.baselineHours,2)} h; reviewed ${num(x.proposedHours,2)} h`).join('; '));
   if ((tot.logi || []).some(x => x.waived)) sum.push('Travel waived: switched off on the estimate');
   if (tot.logiHours) sum.push(`Includes ${num(tot.logiHours, 2)} person-hours of pickups and dump runs (on the Delivery, disposal and travel line)`);
   if (job.override && cf.score < CONF_GATE) sum.push(`SENT UNDER 95% (${Math.round(cf.score * 100)}%): ${job.override.reason}`);
@@ -2179,16 +2188,30 @@ function vConf() {
     <div class="mut sm">Based on ${num(c.hours, 1)} person-hours. Labour rates under 95% are not yet validated against job history: check each one on site. Every rate checked and every price confirmed takes a job to 95% or more. Material prices marked below come from allowances, published lists or web estimates rather than a supplier quote.</div></div>
 
   ${(() => {
-    const row = g => `<div class="cfrow ${g.checked ? 'done' : ''}"><div class="n"><b>${esc(g.name)}</b> <span class="tag ${g.c < 0.6 ? 'miss' : 'w'}">${Math.round(g.c * 100)}%</span>${g.checked ? ' <span class="tag">checked</span>' : ''}
-      <div class="sm">${num(g.hrs, 1)} h${g.q && g.unit && !/hour/i.test(g.unit) ? ` for ${num(g.q, 1)} ${esc(g.unit)} (about ${num(g.q / g.hrs, g.q / g.hrs < 10 ? 1 : 0)} ${esc(g.unit)} per person-hour)` : ''}</div>
-      <div class="mut sm">${g.rows.map(r => `<button class="lnk" data-act="fixIssue" data-a="${r.aid}" data-i="${r.iid}" data-t="${r.t}" data-g="">${esc(r.item)} (${esc(r.area)}) ${num(r.hrs, 1)} h</button>`).join(' · ')}</div></div>
-      <button class="s ${g.checked ? 'o' : ''}" data-act="tok" data-k="${esc(g.key)}">${g.checked ? 'Undo' : 'Looks right'}</button></div>`;
+    const row = g => {
+      const i = g.info || {}, editable = !!i.context && g.hrs > 0, key = esc(g.key), flagged = (job.rateReviews || {})[g.key];
+      return `<div class="cfrow ${g.checked ? 'done' : ''}" style="display:block"><div class="n"><b>${esc(g.name)}</b> <span class="tag ${g.checked ? '' : g.c < 0.6 ? 'miss' : 'w'}">${g.checked ? Math.round(Math.max(g.c, CONF_CHECKED)*100) + '% checked' : Math.round(g.c*100)+'% unchecked'}</span>
+      <div class="sm">${num(g.hrs, 2)} person-hours${g.q && g.unit ? ` for ${num(g.q, 2)} ${esc(g.unit)} · ${num(g.q/g.hrs, 2)} ${esc(g.unit)}/person-hour` : ''}</div>
+      <button class="lnk" data-act="fixIssue" data-a="${g.aid}" data-i="${g.iid}" data-t="${g.t}" data-g="">Edit scope: ${esc(g.item)} (${esc(g.area)})</button>
+      ${i.matrix ? '<div class="mut sm">Fixed Master matrix price: edits change budgeted hours and cost, not the client price.</div>' : ''}
+      ${i.stale ? '<div class="flag">Scope changed. The old adjustment is not applied; review the new hours or reset to Master.</div>' : i.adjustment ? `<div class="mut sm">Estimate-only adjustment · Master baseline ${num(i.baselineH,2)} h</div>` : ''}
+      ${editable ? `<details ${i.stale ? 'open' : ''}><summary>Adjust rate or hours</summary>
+        <div class="bar" style="align-items:end;flex-wrap:wrap">
+        ${g.q>0 && g.unit ? `<label style="flex:1;min-width:130px">Production rate (${esc(g.unit)}/person-hour)<input type="number" inputmode="decimal" min="0.0001" max="1000000" step="any" data-rate-value="${key}" value="${(g.q/g.hrs).toFixed(4)}"></label><button class="s o" data-act="rateApply" data-k="${key}" data-mode="rate">Apply rate</button>` : ''}
+        <label style="flex:1;min-width:110px">Person-hours<input type="number" inputmode="decimal" min="0.0001" max="500" step="any" data-hours-value="${key}" value="${g.hrs.toFixed(4)}"></label><button class="s o" data-act="rateApply" data-k="${key}" data-mode="hours">Apply hours</button></div>
+        <div class="mut sm">Applies only to this task and option, not the Master. Recheck the totals after editing.</div></details>` : '<div class="mut sm">Service-level estimate: use Edit scope to adjust the inputs or manual hours.</div>'}
+      <div class="bar" style="flex-wrap:wrap"><button class="s ${g.checked ? 'o' : ''}" data-act="tok" data-k="${key}" ${i.stale?'disabled':''}>${g.checked ? 'Undo confirmation' : 'Confirm rate'}</button>
+      ${i.adjustment || i.stale ? `<button class="s o" data-act="rateReset" data-k="${key}">Reset to Master</button>` : ''}
+      <button class="s o" data-act="rateFlag" data-k="${key}">${flagged ? 'Remove Master review flag' : 'Flag for Master review'}</button></div>
+      ${flagged ? '<div class="mut sm">Flagged locally for Master review; export the flags or include them in the Homeworks internal notes.</div>' : ''}</div></div>`;
+    };
     const low = c.labour.filter(g => g.c < 0.6), std = c.labour.filter(g => g.c >= 0.6), stdOpen = std.filter(g => !g.checked).length;
     return `<div class="card"><h2>Labour rates to check</h2>
     ${low.length ? `<div class="mut sm" style="margin-bottom:4px">Low confidence: little or no job history for these rates. Check the pace against what your crew really does.</div>${low.map(row).join('')}` : '<div class="mut">No low-confidence rates on this estimate.</div>'}
-    ${std.length ? `<details class="stdrates" ${STD_OPEN || (low.every(g => g.checked) && stdOpen) ? 'open' : ''}><summary><b>Standard rates</b> <span class="mut sm">${std.length} rates at 70% · ${stdOpen ? stdOpen + ' unchecked' : 'all checked'} · ${num(std.reduce((a2, g) => a2 + g.hrs, 0), 1)} h</span></summary>${std.map(row).join('')}</details>` : ''}
-    <div class="mut sm" style="margin-top:6px">Tap an item to open it and adjust quantities or site answers. "Looks right" records that you checked the hours for this job.</div></div>`; })()}
+    ${std.length ? `<details class="stdrates" ${STD_OPEN || (low.every(g => g.checked) && stdOpen) ? 'open' : ''}><summary><b>Standard rates</b> <span class="mut sm">${std.length} rates under review · ${stdOpen ? stdOpen + ' unchecked' : 'all checked'} · ${num(std.reduce((a2, g) => a2 + g.hrs, 0), 1)} h</span></summary>${std.map(row).join('')}</details>` : ''}
+    <div class="mut sm" style="margin-top:6px">Confirm each rate after checking it against your crew. Adjustments are estimate-only. Changes to measurements, site answers, tier, rate data or labour settings invalidate confirmation.</div></div>`; })()}
 
+  ${Object.keys(job.rateReviews || {}).length ? `<div class="card"><h2>Master review flags</h2><div class="mut sm">${Object.keys(job.rateReviews).length} flagged occurrence(s). These do not change Master data or confirm pricing.</div><button class="s o" data-act="rateExport">Export review flags (JSON)</button></div>` : ''}
   <div class="card"><h2>Material prices to confirm</h2>
   ${mlist.length ? mlist.map(x => `<div class="cfrow ${x.confirmed ? 'done' : ''}"><div class="n"><b>${esc(x.name)}</b>${x.confirmed ? ` <span class="tag">${x.mine === 'job' ? 'confirmed for this job' : 'from your price list'}</span>` : ` <span class="tag w">${esc(x.src)}</span>`}
       <div class="mut sm">${num(x.ord, 2)} ${esc(x.unit)} · ${x.book != null ? 'book ' + money(x.book) + '/' + esc(x.unit) : 'no book price'}${x.confirmed ? ' · using ' + money(x.price) + '/' + esc(x.unit) : ''} · ${money0(x.cost)} cost · ${esc(x.where.join(', '))}</div></div>
@@ -2587,7 +2610,7 @@ document.addEventListener('click', async e => {
     case 'dupJob': { const src = jobs.find(j => j.id === d.id); const c = JSON.parse(JSON.stringify(src)); c.id = uid(); c.created = c.updated = new Date().toISOString(); c.status = 'draft'; c.client.name = (c.client.name || 'Client') + ' (copy)'; c.areas.forEach(x => { x.photos = []; x.hidePhotos = []; });
       // a copy is a new estimate: nothing sent, no override, no Homeworks customer or property until it is matched again (audit 07)
       ['hw', 'hwPending', 'issued', 'revising', 'override', 'title'].forEach(k => delete c[k]); delete c.client.hwId; delete c.prop.hwPropId;
-      delete c.tok; jobs.push(c); await storeNew(c); toast('Copied without photos. Match the customer again before sending.'); render(); break; }
+      delete c.tok; delete c.rateReviews; jobs.push(c); await storeNew(c); toast('Copied without photos. Match the customer again before sending.'); render(); break; }
     case 'delJob': { if (!window.confirm('Delete this estimate from the tablet?')) return; const id = job.id; job = null; view = 'jobs'; await removeJobs([id]); render(); break; }
     case 'retrySave': { const ok = await flushSave(); toast(ok ? 'Saved' : 'Still not saved: free some space on the tablet or keep the app open'); break; }
     case 'hwUse': hwUse(+d.id); rerenderKeepScroll(); toast('Linked to the Homeworks customer'); break;
@@ -2636,7 +2659,46 @@ document.addEventListener('click', async e => {
     case 'mapClear': if (MAP) { MAP.pts.length = 0; MAP.upd(); } break;
     case 'mapUse': if (MAP) { const v = d.k === 'area' ? MAP.A : d.k === 'len' ? MAP.P : MAP.Lo; const key = d.k === 'area' ? 'area' : 'len'; if (!(v > 0)) { toast('Tap at least ' + (d.k === 'area' ? 3 : 2) + ' points'); return; } it.m[key] = Math.round(v); it.mapPts = MAP.pts.map(p => [+p.lat.toFixed(7), +p.lng.toFixed(7)]); save(); toast((key === 'area' ? 'Area ' : 'Length ') + it.m[key] + (key === 'area' ? ' sq ft' : ' ft')); } break;
     case 'mapClose': if (MAP) { try { MAP.m.remove(); } catch (e) { } MAP = null; } sheet = null; $('#sheet').hidden = true; render(); break;
-    case 'tok': { job.tok = job.tok || {}; if (job.tok[d.k]) delete job.tok[d.k]; else job.tok[d.k] = new Date().toISOString().slice(0, 10); save(); rerenderKeepScroll(); break; }
+    case 'rateResetOption': {
+      const target = E.priceItem(it, tierTab, optsJ(job,A), PIDX).parts.find(x=>String(x.sid)===d.sid);
+      const adj = it.rateAdjust?.[tierTab]?.[d.sid];
+      if (adj && target) { if (target.rateReview?.stale) delete adj.service; (target.tasks || []).filter(x=>x.stale).forEach(x=>delete adj[x.row]); CONF_MEMO.k=null; save(); rerenderKeepScroll(); }
+      break;
+    }
+    case 'tok':
+    case 'rateApply':
+    case 'rateReset':
+    case 'rateFlag': {
+      const g = confidence(job).labour.find(x => x.key === d.k); if (!g) { toast('Rate changed; reopen confidence'); break; }
+      const info = g.info || {}, item = job.areas.find(a => a.id === g.aid)?.items.find(x => x.id === g.iid);
+      if (!item) break;
+      job.tok = job.tok || {};
+      if (d.act === 'tok') {
+        if (info.stale) { toast('Review or reset the stale adjustment first'); break; }
+        if (g.checked) delete job.tok[g.key]; else job.tok[g.key] = { sig: g.signature, at: new Date().toISOString() };
+      } else if (d.act === 'rateFlag') {
+        job.rateReviews = job.rateReviews || {};
+        if (job.rateReviews[g.key]) delete job.rateReviews[g.key];
+        else job.rateReviews[g.key] = { task: g.task, service: g.sid, name: g.name, master: M.version, tier: g.t, level: job.settings.level, unit: g.unit, quantity: g.q, baselineHours: info.baselineH ?? g.hrs, proposedHours: g.hrs, productionRate: g.q > 0 ? g.q/g.hrs : null, at: new Date().toISOString() };
+      } else if (d.act === 'rateReset') {
+        const adj = item.rateAdjust?.[g.t]?.[g.sid]; if (adj) delete adj[g.row]; delete job.tok[g.key];
+      } else {
+        if (!info.context) { toast('Edit the service inputs instead'); break; }
+        const mode = d.mode, field = mode === 'rate' ? 'data-rate-value' : 'data-hours-value';
+        const input = document.querySelector(`[${field}="${CSS.escape(g.key)}"]`), v = input && input.value !== '' ? Number(input.value) : NaN;
+        const h = mode === 'rate' ? g.q/v : v;
+        if (!['rate','hours'].includes(mode) || !Number.isFinite(v) || v <= 0 || v > 1e6 || !Number.isFinite(h) || h <= 0 || h > 500) { toast('Enter a positive rate or hours (maximum 500 person-hours)'); break; }
+        item.rateAdjust = item.rateAdjust || {}; item.rateAdjust[g.t] = item.rateAdjust[g.t] || {}; const bySvc = item.rateAdjust[g.t];
+        bySvc[g.sid] = bySvc[g.sid] || {}; bySvc[g.sid][g.row] = { mode, value: v, context: info.context };
+        delete job.tok[g.key]; toast('Hours updated. Confirm the rate when checked.');
+      }
+      CONF_MEMO.k = null; save(); rerenderKeepScroll(); break;
+    }
+    case 'rateExport': {
+      const data = { format: 'oc-master-rate-review', version: 1, master: M.version, flags: Object.values(job.rateReviews || {}) };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+      const a = document.createElement('a'); a.href=url; a.download='oc-master-rate-review.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000); break;
+    }
     case 'mpSet': { const inp = document.querySelector(`[data-mpv="${CSS.escape(d.id)}"]`), mt = E.MAT[d.id] || {}; const v = inp && inp.value !== '' ? E.cnum(inp.value) : mt.landed;
       if (v == null) { toast('Enter the supplier price first'); break; }
       job.mp = job.mp || {}; job.mp[d.id] = { p: +v, d: new Date().toISOString().slice(0, 10) }; save(); toast(`${mt.name}: ${money(v)}/${mt.unit} confirmed for this job`); rerenderKeepScroll(); break; }
