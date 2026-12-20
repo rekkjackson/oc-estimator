@@ -43,3 +43,13 @@ assert.deepEqual(api.comparison({unit:'sq ft',quantity:192,perimeterFt:56},{m:{a
 assert.equal(api.comparison({unit:'sq ft',quantity:192},{m:{area:200}}).adjusted,true);
 assert.equal(api.comparison({unit:'sq ft',quantity:192},{m:{area:''}}).current,null);
 assert.equal(api.comparison({unit:'linear ft',quantity:10},{m:{len:10}}).edgeInput,null);
+
+const OCC=require(path.join(root,'choices.js')),snapshot=require(path.join(root,'data/design-materials.json'));
+assert.deepEqual(api.shared,snapshot);
+const mids=Object.values(OCC.MATS),fakeMat=Object.fromEntries(mids.map(m=>[m.mid,{}]));
+for(const f of snapshot.entries){const id=f.serviceIds[0],s={id,kind:'hours',unit:f.type==='wall'?'linear ft':'sq ft',slots:mids.map(m=>({slot:m.slot}))},E={S:{[id]:s},MAT:fakeMat},row={assetId:f.id,type:f.type,unit:s.unit,candidates:[]};assert.deepEqual(api.finish(row,s,E,OCC).choices,f.choices);assert.equal(api.candidates({...row,type:'tree'},E).length,0)}
+const exact=snapshot.entries.find(x=>x.id==='oc-paver-standard-charcoal-herring'),sExact={id:exact.serviceIds[0],kind:'unit',unit:'sq ft',slots:[{slot:'pavers'}]},rExact={assetId:exact.id,type:'patio',unit:'sq ft',candidates:[]};
+assert.throws(()=>api.finish(rExact,sExact,{S:{[sExact.id]:sExact},MAT:{}},OCC));
+assert.equal(api.finish({assetId:'paver-smooth'},sExact,E,OCC),null);
+const inventory=api.masterInventory({version:'test',materials:[{id:'m',name:'Material',unit:'yd³',cat:'base',landed:100}],services:[{id:1,name:'Install',kind:'unit',unit:'sq ft',base:999,slots:[{slot:'base',def:'m',on:true,price:123}]}],map_key:'secret'});
+assert.deepEqual(Object.keys(inventory.materials[0]),['id','name','unit','category']);assert.ok(!JSON.stringify(inventory).includes('secret'));assert.ok(!JSON.stringify(inventory).includes('landed'));assert.equal(inventory.services[0].slots[0].defaultMaterialId,'m');

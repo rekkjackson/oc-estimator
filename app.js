@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19h';
+const APP_VERSION = '2026.12.19i';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -860,7 +860,7 @@ function designImportCard() {
    (d.issues||[]).map(x=>'<div class="flag">'+esc(x)+'</div>').join('')+
    '<details '+(pending?'open':'')+'><summary>Review imported measurements</summary>'+d.rows.map((row,i)=>{
     const linked=items.filter(x=>x.it.designSource===row.id),resolution=row.resolution,choices=OCDesignImport.candidates(row,E),done=resolution?.kind==='mapped'&&linked.length===1&&linked[0].it.id===resolution.itemId||resolution?.kind==='manual'&&linked.length===0&&resolution.note?.trim().length>=8;
-    return '<div class="it" style="display:block"><b>'+esc(row.name)+'</b> · '+esc(num(row.quantity,3))+' '+esc(row.unit)+' '+(done?'<span class="tag">Reviewed</span>':'<span class="tag w">Review</span>')+'<div class="mut sm">'+esc([row.type,row.assetId,row.paletteId].filter(Boolean).join(' · '))+(row.perimeterFt!=null?' · perimeter '+num(row.perimeterFt,2)+' ft (reference only)':'')+(row.depthIn!=null?' · depth '+num(row.depthIn,2)+' in (reference only)':'')+'</div>'+(row.note?'<div class="mut sm">'+esc(row.note)+'</div>':'')+
+    return '<div class="it" style="display:block"><b>'+esc(row.name)+'</b> · '+esc(num(row.quantity,3))+' '+esc(row.unit)+' '+(done?'<span class="tag">Reviewed</span>':'<span class="tag w">Review</span>')+'<div class="mut sm">'+esc([row.type,row.assetId,row.paletteId].filter(Boolean).join(' · '))+(row.perimeterFt!=null?' · perimeter '+num(row.perimeterFt,2)+' ft (reference only)':'')+(row.depthIn!=null?' · depth '+num(row.depthIn,2)+' in (reference only)':'')+'</div>'+(row.note?'<div class="mut sm">'+esc(row.note)+'</div>':'')+(OCDesignImport.finishById[row.assetId]?'<div class="mut sm">Design finish: '+esc(OCDesignImport.finishById[row.assetId].name)+' · compatible services only</div>':'')+
     (linked.length?linked.map(({a,it})=>designComparison(row,it)+'<button class="s o" data-act="fixIssue" data-a="'+esc(a.id)+'" data-i="'+esc(it.id)+'" data-t="X" data-g="">Open '+esc(itemTitle(it))+'</button>').join(' ')+(linked.length>1?'<div class="flag">Duplicate linked items. Remove extras before continuing.</div>':''):
     resolution?.kind==='manual'?'<div class="mut sm">Manual review: '+esc(resolution.note)+'</div><button class="s o" data-act="designReopen" data-i="'+i+'">Reopen review</button>':
     (choices.length?'<label>Choose current Master service '+(!row.assetId?'(material not selected in design)':'(verify material and scope)')+'<select id="designSvc'+i+'"><option value="">Select…</option>'+choices.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+' · '+esc(s.unit||s.kind)+'</option>').join('')+'</select></label><button class="s" data-act="designMap" data-i="'+i+'">Add measured draft item</button>':'<div class="mut sm">No current compatible service reference. Use the ordinary estimator planting or custom-work workflow, then record how this row was handled. Retained objects can be marked not proposed below.</div>')+
@@ -2221,7 +2221,7 @@ function vSettings() {
     <label>Client reviews <span class="mut sm">(one per line: quote | first name | town)</span><textarea data-co="reviews" rows="4" placeholder="They left the yard cleaner than they found it. | Sandra | Qualicum Beach">${esc(CO().reviews || '')}</textarea></label></div>
   <div class="card"><h2>Satellite map</h2><div class="mut">${M.map_key ? 'Company Esri key is built into the price data.' : 'No company key in the price data.'}</div><label style="margin-top:8px">Override key (optional)<input id="mapKey" value="${esc(ls.get('oce-mapkey', ''))}" autocomplete="off" spellcheck="false" placeholder="Leave blank to use the company key"></label></div>
   <div class="card"><h2>Price data</h2><div class="mut">Master ${esc(M.version)} built ${esc(M.built)} · ${M.services.length} services · ${M.tasks.length} tasks · ${M.materials.length} materials · ${M.rentals.length} rentals. Green Thumb ${esc(PL.stock_date)}, ${PL.rows.length} rows${PL.flag ? ' · ' + esc(PL.flag) : ''}. App ${APP_VERSION}.</div>
-    <div class="bar"><button class="o" data-act="refreshData">Check for updates</button></div><div class="mut sm">Needs a connection. Without one, the saved copy keeps working.</div></div>`;
+    <div class="bar"><button class="o" data-act="refreshData">Check for updates</button><button class="o" data-act="designInventory">Export design material inventory</button></div><div class="mut sm">The design inventory includes Master material and service references only, with no prices, credentials or client records. Updates need a connection; saved pricing works offline.</div></div>`;
 }
 
 
@@ -2535,8 +2535,8 @@ document.addEventListener('click', async e => {
     case 'pinDel': if (sheet && sheet.type === 'pin') { sheet.v = sheet.v.slice(0, -1); renderSheet(); } break;
     case 'pinCancel': sheet = null; render(); break;
     case 'designMap': {
-      try{const row=job?.designImport?.rows[+d.i];if(!row||row.resolution?.kind==='manual')throw Error('Reopen this review first.');if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))throw Error('A linked item already exists.');const service=E.S[Number($('#designSvc'+d.i)?.value)],m=OCDesignImport.measurements(row,service||{},E);const ni=newItem(String(service.id));OCQ.apply(ni,E);Object.assign(ni.m,m);ni.designSource=row.id;
-      const ar=ensureArea('Design plan');ar.items.push(ni);row.resolution={kind:'mapped',itemId:ni.id,serviceId:+service.id};save();areaId=ar.id;itemId=ni.id;RET='site';tierTab=null;view='item';render();toast('Measured draft item added. Review scope and choices.');}catch(err){toast(err.message)}break;
+      try{const row=job?.designImport?.rows[+d.i];if(!row||row.resolution?.kind==='manual')throw Error('Reopen this review first.');if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))throw Error('A linked item already exists.');const service=E.S[Number($('#designSvc'+d.i)?.value)],m=OCDesignImport.measurements(row,service||{},E);const ni=newItem(String(service.id)),finish=OCDesignImport.finish(row,service,E,OCC);if(finish&&Object.keys(finish.choices).length){ni.sel={X:{[service.id]:finish.choices}};if(finish.choices.pattern)ni.qa={'patio.pattern':finish.choices.pattern==='herring'?'complex':'simple'}}OCQ.apply(ni,E);Object.assign(ni.m,m);ni.designSource=row.id;
+      const ar=ensureArea('Design plan');ar.items.push(ni);row.resolution={kind:'mapped',itemId:ni.id,serviceId:+service.id};save();areaId=ar.id;itemId=ni.id;RET='site';tierTab=null;view='item';render();toast(finish?'Design finish carried over. Review scope and material price.':'Measured draft item added. Review scope and choices.');}catch(err){toast(err.message)}break;
     }
     case 'designManual': {
       const row=job?.designImport?.rows[+d.i],note=($('#designNote'+d.i)?.value||'').trim();if(!row||note.length<8){toast('Enter a specific reason or explain where the work was added.');break}if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id))){toast('Remove linked items first.');break}row.resolution={kind:'manual',note:note.slice(0,350)};save();render();break;
@@ -2783,6 +2783,7 @@ document.addEventListener('click', async e => {
     case 'plan': job.plan = d.v || ''; save(); rerenderKeepScroll(); break;
     case 'winter': job.winter = d.v === 'on'; save(); rerenderKeepScroll(); break;
     case 'saveDefaults': ls.set('oce-defaults', Object.assign({}, job ? job.settings : {})); toast('Saved as defaults'); break;
+    case 'designInventory': {try{const data=OCDesignImport.masterInventory(M),f=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(f),a=document.createElement('a');a.href=url;a.download='oc-master-design-inventory.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Material and service inventory exported (no pricing).')}catch(e){toast(e.message)}break}
     case 'refreshData': { const k = await DB.get('kv', 'pass').catch(() => null); if (!k || !k.v) { lockScreen('Enter the company passcode to update price data.'); return; }
       try { await loadData(true); ls.set('oce-datasync', Date.now()); DATA_ISSUE = null; dataIssueBar(); toast('Price data checked: built ' + (M.built_at || M.built)); } catch (err) { if (err.code === 'pass') { lockScreen('The saved passcode did not open the latest price data. Enter the passcode.'); return; } toast('No connection. Using the saved copy.'); } render(); break; }
   }

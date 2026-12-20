@@ -1,0 +1,894 @@
+{
+  "schema": 1,
+  "source": "383524b4f20b119a02cf58e3da34333acb8b58a3",
+  "entries": [
+    {
+      "id": "oc-paver-standard-charcoal-running",
+      "name": "Classic Standard (smooth) · Charcoal · Running bond",
+      "type": "patio",
+      "style": "paver",
+      "color": "#3d3f41",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "standard",
+        "tone": "charcoal",
+        "pattern": "running"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "running"
+    },
+    {
+      "id": "oc-paver-standard-charcoal-herring",
+      "name": "Classic Standard (smooth) · Charcoal · Herringbone",
+      "type": "patio",
+      "style": "paver",
+      "color": "#3d3f41",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "standard",
+        "tone": "charcoal",
+        "pattern": "herring"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "herring"
+    },
+    {
+      "id": "oc-paver-standard-natural-running",
+      "name": "Classic Standard (smooth) · Natural · Running bond",
+      "type": "patio",
+      "style": "paver",
+      "color": "#b49e82",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "standard",
+        "tone": "natural",
+        "pattern": "running"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "running"
+    },
+    {
+      "id": "oc-paver-standard-natural-herring",
+      "name": "Classic Standard (smooth) · Natural · Herringbone",
+      "type": "patio",
+      "style": "paver",
+      "color": "#b49e82",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "standard",
+        "tone": "natural",
+        "pattern": "herring"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "herring"
+    },
+    {
+      "id": "oc-paver-standard-shadedgrey-running",
+      "name": "Classic Standard (smooth) · Shaded Grey · Running bond",
+      "type": "patio",
+      "style": "paver",
+      "color": "#8d8b85",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "standard",
+        "tone": "shadedgrey",
+        "pattern": "running"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "running"
+    },
+    {
+      "id": "oc-paver-standard-shadedgrey-herring",
+      "name": "Classic Standard (smooth) · Shaded Grey · Herringbone",
+      "type": "patio",
+      "style": "paver",
+      "color": "#8d8b85",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "standard",
+        "tone": "shadedgrey",
+        "pattern": "herring"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "herring"
+    },
+    {
+      "id": "oc-paver-rough-charcoal-running",
+      "name": "Old Country Stone (tumbled, costs more) · Charcoal · Running bond",
+      "type": "patio",
+      "style": "tumbled",
+      "color": "#3d3f41",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "rough",
+        "tone": "charcoal",
+        "pattern": "running"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "running"
+    },
+    {
+      "id": "oc-paver-rough-charcoal-herring",
+      "name": "Old Country Stone (tumbled, costs more) · Charcoal · Herringbone",
+      "type": "patio",
+      "style": "tumbled",
+      "color": "#3d3f41",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "rough",
+        "tone": "charcoal",
+        "pattern": "herring"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "herring"
+    },
+    {
+      "id": "oc-paver-rough-natural-running",
+      "name": "Old Country Stone (tumbled, costs more) · Natural · Running bond",
+      "type": "patio",
+      "style": "tumbled",
+      "color": "#b49e82",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "rough",
+        "tone": "natural",
+        "pattern": "running"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "running"
+    },
+    {
+      "id": "oc-paver-rough-natural-herring",
+      "name": "Old Country Stone (tumbled, costs more) · Natural · Herringbone",
+      "type": "patio",
+      "style": "tumbled",
+      "color": "#b49e82",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "rough",
+        "tone": "natural",
+        "pattern": "herring"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "herring"
+    },
+    {
+      "id": "oc-paver-rough-shadedgrey-running",
+      "name": "Old Country Stone (tumbled, costs more) · Shaded Grey · Running bond",
+      "type": "patio",
+      "style": "tumbled",
+      "color": "#8d8b85",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "rough",
+        "tone": "shadedgrey",
+        "pattern": "running"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "running"
+    },
+    {
+      "id": "oc-paver-rough-shadedgrey-herring",
+      "name": "Old Country Stone (tumbled, costs more) · Shaded Grey · Herringbone",
+      "type": "patio",
+      "style": "tumbled",
+      "color": "#8d8b85",
+      "tier": "Signature",
+      "depth": 152,
+      "set": "pavers",
+      "choices": {
+        "style": "rough",
+        "tone": "shadedgrey",
+        "pattern": "herring"
+      },
+      "serviceIds": [
+        474966,
+        474968,
+        474973,
+        474974
+      ],
+      "pattern": "herring"
+    },
+    {
+      "id": "oc-slab-utility-grid",
+      "name": "Grey utility slab · Grid",
+      "type": "patio",
+      "style": "slab",
+      "color": "#bfc1b9",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "utility",
+        "pattern": "grid"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "grid"
+    },
+    {
+      "id": "oc-slab-utility-offset",
+      "name": "Grey utility slab · Offset",
+      "type": "patio",
+      "style": "slab",
+      "color": "#bfc1b9",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "utility",
+        "pattern": "offset"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "offset"
+    },
+    {
+      "id": "oc-slab-smooth-grey-grid",
+      "name": "Traditional smooth slab · Natural grey · Grid",
+      "type": "patio",
+      "style": "slab",
+      "color": "#a3a39d",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "smooth",
+        "pattern": "grid",
+        "tone": "grey"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "grid"
+    },
+    {
+      "id": "oc-slab-smooth-grey-offset",
+      "name": "Traditional smooth slab · Natural grey · Offset",
+      "type": "patio",
+      "style": "slab",
+      "color": "#a3a39d",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "smooth",
+        "pattern": "offset",
+        "tone": "grey"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "offset"
+    },
+    {
+      "id": "oc-slab-smooth-charcoal-grid",
+      "name": "Traditional smooth slab · Charcoal · Grid",
+      "type": "patio",
+      "style": "slab",
+      "color": "#4a4c4e",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "smooth",
+        "pattern": "grid",
+        "tone": "charcoal"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "grid"
+    },
+    {
+      "id": "oc-slab-smooth-charcoal-offset",
+      "name": "Traditional smooth slab · Charcoal · Offset",
+      "type": "patio",
+      "style": "slab",
+      "color": "#4a4c4e",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "smooth",
+        "pattern": "offset",
+        "tone": "charcoal"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "offset"
+    },
+    {
+      "id": "oc-slab-aggregate-grid",
+      "name": "Exposed aggregate slab · Grid",
+      "type": "patio",
+      "style": "slab",
+      "color": "#a19b90",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "aggregate",
+        "pattern": "grid"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "grid"
+    },
+    {
+      "id": "oc-slab-aggregate-offset",
+      "name": "Exposed aggregate slab · Offset",
+      "type": "patio",
+      "style": "slab",
+      "color": "#a19b90",
+      "tier": "Foundation",
+      "depth": 152,
+      "set": "slabs",
+      "choices": {
+        "finish": "aggregate",
+        "pattern": "offset"
+      },
+      "serviceIds": [
+        474967,
+        474972
+      ],
+      "pattern": "offset"
+    },
+    {
+      "id": "oc-stone-sanjuan",
+      "name": "San Juan Grey slate",
+      "type": "patio",
+      "style": "slate",
+      "color": "#6e7273",
+      "tier": "Premier",
+      "depth": 152,
+      "set": "stone",
+      "choices": {
+        "stone": "sanjuan"
+      },
+      "serviceIds": [
+        474804
+      ]
+    },
+    {
+      "id": "oc-stone-cowboy",
+      "name": "Cowboy Coffee mica",
+      "type": "patio",
+      "style": "slate",
+      "color": "#7b5d41",
+      "tier": "Premier",
+      "depth": 152,
+      "set": "stone",
+      "choices": {
+        "stone": "cowboy"
+      },
+      "serviceIds": [
+        474804
+      ]
+    },
+    {
+      "id": "oc-gravel-drive",
+      "name": "Driveway chip, 1/2 in",
+      "type": "path",
+      "style": "chip",
+      "color": "#8d8780",
+      "tier": "",
+      "depth": 76,
+      "set": "chips",
+      "choices": {
+        "stone": "drive"
+      },
+      "serviceIds": [
+        474962,
+        474963,
+        474964
+      ]
+    },
+    {
+      "id": "oc-gravel-cart",
+      "name": "Cart path chip, 1/4 to 3/8 in",
+      "type": "path",
+      "style": "chip",
+      "color": "#a39a8c",
+      "tier": "",
+      "depth": 76,
+      "set": "chips",
+      "choices": {
+        "stone": "cart"
+      },
+      "serviceIds": [
+        474962,
+        474963,
+        474964
+      ]
+    },
+    {
+      "id": "oc-rock-path-river",
+      "name": "River rock",
+      "type": "path",
+      "style": "river",
+      "color": "#9c968c",
+      "tier": "",
+      "depth": 76,
+      "set": "rock",
+      "choices": {
+        "rock": "river"
+      },
+      "serviceIds": [
+        474952
+      ]
+    },
+    {
+      "id": "oc-rock-path-pea",
+      "name": "Pea gravel",
+      "type": "path",
+      "style": "river",
+      "color": "#b7a88e",
+      "tier": "",
+      "depth": 76,
+      "set": "rock",
+      "choices": {
+        "rock": "pea"
+      },
+      "serviceIds": [
+        474952
+      ]
+    },
+    {
+      "id": "oc-rock-bed-river",
+      "name": "River rock bed",
+      "type": "bed",
+      "style": "river",
+      "color": "#9c968c",
+      "tier": "",
+      "depth": 76,
+      "set": "rock",
+      "choices": {
+        "rock": "river"
+      },
+      "serviceIds": [
+        474952
+      ]
+    },
+    {
+      "id": "oc-rock-bed-pea",
+      "name": "Pea gravel bed",
+      "type": "bed",
+      "style": "river",
+      "color": "#b7a88e",
+      "tier": "",
+      "depth": 76,
+      "set": "rock",
+      "choices": {
+        "rock": "pea"
+      },
+      "serviceIds": [
+        474952
+      ]
+    },
+    {
+      "id": "oc-mulch-finedark",
+      "name": "Fine dark bark",
+      "type": "bed",
+      "style": "bark",
+      "color": "#3b2a1f",
+      "tier": "",
+      "depth": 76,
+      "set": "mulch",
+      "choices": {
+        "mulch": "finedark"
+      },
+      "serviceIds": [
+        474938,
+        474939,
+        474940,
+        474941,
+        474943
+      ]
+    },
+    {
+      "id": "oc-mulch-medium",
+      "name": "Dark medium bark",
+      "type": "bed",
+      "style": "bark",
+      "color": "#5a3f2c",
+      "tier": "",
+      "depth": 76,
+      "set": "mulch",
+      "choices": {
+        "mulch": "medium"
+      },
+      "serviceIds": [
+        474938,
+        474939,
+        474940,
+        474941,
+        474943
+      ]
+    },
+    {
+      "id": "oc-wall-ab",
+      "name": "Allan Block AB Collection · Grey",
+      "type": "wall",
+      "style": "block",
+      "color": "#9a9a96",
+      "tier": "Signature",
+      "depth": 0,
+      "set": "fixed",
+      "choices": {},
+      "serviceIds": [
+        474977
+      ],
+      "fixed": "Wall block: Allan Block AB Collection, Grey"
+    },
+    {
+      "id": "oc-wall-keystone-natural",
+      "name": "Keystone Compac SmoothStone · Natural",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#b9b2a6",
+      "tier": "Premier",
+      "depth": 0,
+      "set": "smoothwall",
+      "choices": {
+        "tone": "natural"
+      },
+      "serviceIds": [
+        474824
+      ]
+    },
+    {
+      "id": "oc-wall-keystone-charcoal",
+      "name": "Keystone Compac SmoothStone · Charcoal",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#4a4c4e",
+      "tier": "Premier",
+      "depth": 0,
+      "set": "smoothwall",
+      "choices": {
+        "tone": "charcoal"
+      },
+      "serviceIds": [
+        474824
+      ]
+    },
+    {
+      "id": "oc-wall-keystone-graphite",
+      "name": "Keystone Compac SmoothStone · Graphite",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#6b6d70",
+      "tier": "Premier",
+      "depth": 0,
+      "set": "smoothwall",
+      "choices": {
+        "tone": "graphite"
+      },
+      "serviceIds": [
+        474824
+      ]
+    },
+    {
+      "id": "oc-edge-paver-charcoal-sailor",
+      "name": "Classic Standard (smooth) edging · Charcoal · Laid flat (single row)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#3d3f41",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "paver",
+        "tone": "charcoal",
+        "layout": "sailor"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-paver-charcoal-soldier",
+      "name": "Classic Standard (smooth) edging · Charcoal · On end (soldier course)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#3d3f41",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "paver",
+        "tone": "charcoal",
+        "layout": "soldier"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-paver-natural-sailor",
+      "name": "Classic Standard (smooth) edging · Natural · Laid flat (single row)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#b49e82",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "paver",
+        "tone": "natural",
+        "layout": "sailor"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-paver-natural-soldier",
+      "name": "Classic Standard (smooth) edging · Natural · On end (soldier course)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#b49e82",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "paver",
+        "tone": "natural",
+        "layout": "soldier"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-paver-shadedgrey-sailor",
+      "name": "Classic Standard (smooth) edging · Shaded Grey · Laid flat (single row)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#8d8b85",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "paver",
+        "tone": "shadedgrey",
+        "layout": "sailor"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-paver-shadedgrey-soldier",
+      "name": "Classic Standard (smooth) edging · Shaded Grey · On end (soldier course)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#8d8b85",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "paver",
+        "tone": "shadedgrey",
+        "layout": "soldier"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-tumbled-charcoal-sailor",
+      "name": "Old Country Stone (tumbled, costs more) edging · Charcoal · Laid flat (single row)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#3d3f41",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "tumbled",
+        "tone": "charcoal",
+        "layout": "sailor"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-tumbled-charcoal-soldier",
+      "name": "Old Country Stone (tumbled, costs more) edging · Charcoal · On end (soldier course)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#3d3f41",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "tumbled",
+        "tone": "charcoal",
+        "layout": "soldier"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-tumbled-natural-sailor",
+      "name": "Old Country Stone (tumbled, costs more) edging · Natural · Laid flat (single row)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#b49e82",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "tumbled",
+        "tone": "natural",
+        "layout": "sailor"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-tumbled-natural-soldier",
+      "name": "Old Country Stone (tumbled, costs more) edging · Natural · On end (soldier course)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#b49e82",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "tumbled",
+        "tone": "natural",
+        "layout": "soldier"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-tumbled-shadedgrey-sailor",
+      "name": "Old Country Stone (tumbled, costs more) edging · Shaded Grey · Laid flat (single row)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#8d8b85",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "tumbled",
+        "tone": "shadedgrey",
+        "layout": "sailor"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    },
+    {
+      "id": "oc-edge-tumbled-shadedgrey-soldier",
+      "name": "Old Country Stone (tumbled, costs more) edging · Shaded Grey · On end (soldier course)",
+      "type": "wall",
+      "style": "smooth",
+      "color": "#8d8b85",
+      "tier": "",
+      "depth": 0,
+      "set": "border",
+      "choices": {
+        "style": "tumbled",
+        "tone": "shadedgrey",
+        "layout": "soldier"
+      },
+      "serviceIds": [
+        474950
+      ],
+      "edge": true
+    }
+  ],
+  "legacy": {
+    "bark-dark": "oc-mulch-finedark",
+    "river-rock": "oc-rock-path-river",
+    "bed-river": "oc-rock-bed-river"
+  }
+}
