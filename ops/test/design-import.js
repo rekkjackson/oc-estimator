@@ -53,3 +53,15 @@ assert.throws(()=>api.finish(rExact,sExact,{S:{[sExact.id]:sExact},MAT:{}},OCC))
 assert.equal(api.finish({assetId:'paver-smooth'},sExact,E,OCC),null);
 const inventory=api.masterInventory({version:'test',materials:[{id:'m',name:'Material',unit:'yd³',cat:'base',landed:100}],services:[{id:1,name:'Install',kind:'unit',unit:'sq ft',base:999,slots:[{slot:'base',def:'m',on:true,price:123}]}],map_key:'secret'});
 assert.deepEqual(Object.keys(inventory.materials[0]),['id','name','unit','category']);assert.ok(!JSON.stringify(inventory).includes('secret'));assert.ok(!JSON.stringify(inventory).includes('landed'));assert.equal(inventory.services[0].slots[0].defaultMaterialId,'m');
+
+const direct=api.directFinishes['master-sod-rmf-001'];
+const sd={id:474937,kind:'hours',unit:'worker-hours',slots:[{slot:'sod',def:'SOD-RMF-001',on:true}]};
+const ed={S:{474937:sd},MAT:{'SOD-RMF-001':{id:'SOD-RMF-001'}}};
+const dr={assetId:'master-sod-rmf-001',type:'lawn',unit:'sq ft',candidates:[474937]};
+assert.deepEqual(api.candidates(dr,ed).map(x=>x.id),[474937]);
+assert.equal(api.finish(dr,sd,ed,OCC).defaultMaterialId,'SOD-RMF-001');
+assert.equal(api.candidates(dr,{...ed,S:{474937:{...sd,slots:[{slot:'sod',def:'TUR-001',on:true}]}}}).length,0);
+assert.equal(api.candidates(dr,{...ed,S:{474937:{...sd,slots:[{slot:'sod',def:'SOD-RMF-001',on:false}]}}}).length,0);
+assert.equal(api.candidates({...dr,assetId:'master-tur-001'},ed).length,0);
+assert.equal(api.candidates({...dr,type:'patio'},ed).length,0);
+assert.throws(()=>api.finish({...dr,assetId:'master-tur-001'},sd,ed,OCC));
