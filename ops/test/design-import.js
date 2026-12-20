@@ -71,3 +71,13 @@ const raisedE={S:{478122:raisedSvc},MAT:Object.fromEntries(raisedSvc.slots.map(s
 for(let [id,b] of Object.entries(api.raisedBeds)){let r={assetId:id,type:'furniture',unit:'count',quantity:1,candidates:[]};assert.equal(api.candidates(r,raisedE)[0].id,478122);assert.deepEqual(api.finish(r,raisedSvc,raisedE,OCC).raised,b);assert.deepEqual(api.measurements(r,raisedSvc,raisedE),{count:1,rows:b.rows})}
 const choiceRow={assetId:'master-scr-018',type:'path',unit:'sq ft',quantity:100,candidates:[]},choiceSvc={id:474952,kind:'unit',unit:'yd³',slots:[{slot:'stone',def:'AGG-009',on:true,opts:['AGG-009','SCR-018']}]},choiceE={S:{474952:choiceSvc},MAT:{'AGG-009':{unit:'yd³'},'SCR-018':{unit:'yd³'}}};
 assert.equal(api.finish(choiceRow,choiceSvc,choiceE,OCC).slotOverride.mid,'SCR-018');choiceSvc.slots[0].opts=['AGG-009'];assert.equal(api.candidates(choiceRow,choiceE).length,0);choiceSvc.slots[0].opts.push('SCR-018');choiceSvc.slots[0].on=false;assert.equal(api.candidates(choiceRow,choiceE).length,0);
+
+// Irrigation rows are deliberately not auto-mapped or priced even if current Master exposes a service.
+const irrigationLine={objectId:'irrigation:bed',name:'Irrigation — Bed',type:'irrigation',unit:'count',quantity:1,serviceCandidate:{ids:[474793,474957],note:'IDC-001 65.6 lin ft; IRR-014 1 each. Verify scope.'},reviewRequired:true};
+const ir=api.parse({...packet,lines:[line,irrigationLine]}),irRow=ir.rows[1];
+assert.equal(irRow.type,'irrigation');assert.match(irRow.note,/IDC-001/);
+assert.equal(api.candidates(irRow,{S:{474957:{id:474957,kind:'unit',unit:'count'}}}).length,0);
+assert.throws(()=>api.measurements(irRow,{id:474957},{S:{474957:{id:474957,kind:'unit',unit:'count'}}}));
+assert.equal(api.unresolved({designImport:ir,areas:[]}),2);
+assert.equal(api.sameRows(ir,api.parse({...packet,lines:[line,{...irrigationLine,serviceCandidate:{...irrigationLine.serviceCandidate,note:'Changed irrigation quantities'}}]})),false);
+assert.throws(()=>api.parse({...packet,lines:[{...irrigationLine,quantity:2}]}));
