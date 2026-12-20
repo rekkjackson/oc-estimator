@@ -245,7 +245,7 @@
       const ids = [...new Set(e.lines.map(l => l.itemId).filter(Boolean).map(Number))]; let cards = {};
       if (ids.length) try { (await gql(`query I { items(take: ${ids.length}, where: { id: { in: [${ids.join(',')}] } }) { id name description } }`)).items.forEach(it => { cards[it.id] = it; }); }
       catch (err) { log('Could not read the service cards; using the copies in the app.'); }
-      const words = h => text(String(h || '').replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '')).toLowerCase(), changed = [];
+      const words = h => text(String(h || '').replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').replace(/<h3>\s*(?:What you get|Service scope)\s*<\/h3>/gi, '<h3>Service scope</h3>')).toLowerCase(), changed = [];
       const descs = e.lines.map(l => {
         const cd = cards[Number(l.itemId)], own = l.description || '';
         if (l.local || !cd || l.est == null || !cd.description) return own;

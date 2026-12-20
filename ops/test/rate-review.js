@@ -26,5 +26,19 @@ let c=ctx.cf(j);assert.equal(c.labour.length,2);assert.equal(c.open,2);assert.eq
 const k=c.labour[0];j.tok[k.key]={sig:k.signature};c=ctx.cf(j);assert.equal(c.open,1);assert.equal(c.labour.find(x=>x.key===k.key).checked,true);assert.equal(c.labour.find(x=>x.key!==k.key).checked,false);
 i1.m.area=900;assert.equal(ctx.cf(j).open,2);i1.m.area=600;i1.qa={access:'tight'};assert.equal(ctx.cf(j).open,2);
 const initial=price(i2).parts[0].tasks[0];set(i2,'WEED',initial.context,'hours',5);c=ctx.cf(j);assert.equal(c.labour.find(x=>x.iid==='2').hrs,5);
+// Regression: $40/ft² on a $0.28/ft² geotextile must never become a silent high-confidence material confirmation.
+const material={name:'Separation geotextile',unit:'sq ft',landed:.28,status:'BOOK RATE'};
+ctx.E={...E,MAT:{GEO:material},priceItem:()=>({parts:[{sid:1,mode:'fixed',tasks:[],mats:[{id:'GEO',cost:17200,ord:430}]}]})};
+ctx.mpFor=()=>({GEO:40});
+j.mp={GEO:{p:40}};
+c=ctx.cf(j);
+assert.equal(c.outliers.length,1);assert.equal(c.materials[0].confirmed,false);assert.ok(c.score<.95);
+j.mp.GEO.review={price:40,book:.28,unit:'sq ft',reason:'Confirmed supplier unit and exceptional quote'};
+c=ctx.cf(j);assert.equal(c.outliers.length,0);assert.equal(c.materials[0].confirmed,true);
+j.mp.GEO.review.unit='roll';assert.equal(ctx.cf(j).outliers.length,1);
+j.mp.GEO.review.unit='sq ft';j.mp.GEO.review.book=.30;assert.equal(ctx.cf(j).outliers.length,1);
+j.mp={};ctx.PB=()=>({GEO:{p:40,review:{price:40,book:.28,unit:'sq ft',reason:'Previous estimate'}}});assert.equal(ctx.cf(j).outliers.length,1);
+ctx.mpFor=()=>({GEO:.3});j.mp={GEO:{p:.3}};c=ctx.cf(j);assert.equal(c.outliers.length,0);assert.equal(c.materials[0].confirmed,true);
+assert.ok(app.includes("if (cf.outliers.length)")); assert.ok(app.includes('Unusual prices stay estimate-only'));
 assert.ok(app.includes('rateExport'));assert.ok(app.includes('MASTER RATE REVIEW'));assert.ok(app.includes('Reset stale adjustments to Master'));
 console.log('Rate review: production and hour overrides, calibration, matrix price preservation, stale scope, per-area confirmations, and audit export passed');

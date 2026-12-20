@@ -91,6 +91,11 @@ async function sendUntil(S, jf, tries = 4) { let r; for (let k = 0; k < tries; k
     check('approved line name kept', first.name === 'Clear rear only', first.name);
     check('a changed catalogue card does not replace the approved wording', !first.description.includes('hauled away') && first.description.includes('Stack on site'), first.description);
     check('result says created, not delivered', r.created === true && r.verified === true); }
+  { const original = CATALOG[0].description; CATALOG[0].description = '<h3>What you get</h3><p>Approved wording</p><h3>Your estimate</h3><p>Generic card text</p>';
+    const S=server(), jf=fileOf(); jf.estimate.lines[0].description = '<h3>Service scope</h3><p>Approved wording</p>'+jf.estimate.lines[0].est;
+    const r=await run(S,jf), first=Object.values(S.drafts)[0].lines[0];
+    check('equivalent service scope heading allows current card while retaining specific estimate', r.verified && first.description.includes('What you get') && first.description.includes('Stack on site') && !first.description.includes('Generic card text'), first.description);
+    CATALOG[0].description=original; }
   // anything changed or missing in Homeworks fails verification
   for (const fault of ['tax', 'cents', 'missing', 'stuck', 'property', 'customer', 'scope', 'terms',
     'null:price', 'null:name', 'null:quantity', 'null:budgetedHours', 'null:isIncluded', 'null:description', 'null:taxPercent1',

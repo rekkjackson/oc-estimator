@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.20c';
+const APP_VERSION = '2026.12.20d';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -358,6 +358,16 @@ const TOT = (j, force, live) => {
 // exactly which labour rates and material prices are holding it down, so each one can be checked or confirmed.
 const UNSURE = /ALLOWANCE|BALLPARK|PROXY|BOOK RATE|PUBLIC LIST|REFERENCE|QUOTE REQUIRED/i;
 const CONF_CHECKED = 0.95, CONF_PRICE = 0.97, CONF_GATE = 0.95;
+// Extreme deviations are often a supplier pack/roll price entered as a price per estimating unit.
+// Never mark them confirmed without an explicit, price-and-unit-bound review.
+function materialOutlier(mt, price) {
+  return price != null && Number.isFinite(+price) && mt.landed != null && +mt.landed > 0 &&
+    (+price > +mt.landed * 2 || +price < +mt.landed / 2);
+}
+function materialReviewOK(mt, entry) {
+  const r = entry?.review;
+  return !!r && +r.price === +entry.p && +r.book === +mt.landed && r.unit === mt.unit && typeof r.reason === 'string' && r.reason.trim().length >= 8;
+}
 let GATE = false, GATE_PASS = false, OVR_TXT = '';
 // an override stays good while the price and confidence are unchanged
 // an override is for this exact estimate: same confidence, total, customer, address and scope (repair register 07)
@@ -374,7 +384,7 @@ function confidence(j) {
 }
 function confidence0(j) {
   const optsA = a => optsJ(j, a);
-  const ok = (j.tok || {}), mpJ = mpFor(j);
+  const ok = (j.tok || {}), mpJ = mpFor(j), pb = PB();
   // dollar-weighted: labour hours at the base rate, materials at cost. 95% = every rate validated or checked, every price confirmed
   const LR = (M.rates && M.rates.Standard) || 80;
   let w = 0, h = 0, prov = 0, wd = 0, hd = 0;
@@ -397,19 +407,22 @@ function confidence0(j) {
       if (p.tasks && p.tasks.length) p.tasks.forEach(x => add(x.id, plainTask(x.id, x.name), x.effectiveH ?? x.h, lift((E.T[x.id] || {}).conf || 0.7), x.actualQ ?? x.q, x.unit, x));
       else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, p.mode === 'tm' ? CONF_CHECKED : s.conf != null ? s.conf : cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, p.rateReview?.q ?? (qk ? +((it.m || {})[qk]) || 0 : 0), p.rateReview?.unit || (s.unit === 'linear ft' ? 'lin ft' : s.unit), p.rateReview || {}); }
       (p.mats || []).forEach(m => { const mt = E.MAT[m.id]; if (!mt) return;
-        if ((m.cost || 0) > 0 && !/INCLUDED/i.test(mt.status || '')) { const mc = matConf(mt, mpJ[m.id] != null); wd += m.cost * mc; hd += m.cost; }
-        if (!(UNSURE.test(mt.status || '') || mt.landed == null)) return;
-        const e = mats[m.id] = mats[m.id] || { id: m.id, name: mt.name, unit: mt.unit, book: mt.landed, src: matSource(mt.status), status: mt.status, ord: 0, cost: 0, where: new Set(), confirmed: mpJ[m.id] != null, price: mpJ[m.id] != null ? mpJ[m.id] : mt.landed, mine: !!(j.mp || {})[m.id] ? 'job' : PB()[m.id] ? 'list' : '' };
+        const own = (j.mp || {})[m.id], entry = own || pb[m.id], outlier = materialOutlier(mt, mpJ[m.id]), reviewed = outlier && !!own && materialReviewOK(mt, own);
+        const confirmed = mpJ[m.id] != null && (!outlier || reviewed);
+        if ((m.cost || 0) > 0 && !/INCLUDED/i.test(mt.status || '')) { const mc = outlier && !reviewed ? 0.7 : matConf(mt, confirmed); wd += m.cost * mc; hd += m.cost; }
+        if (!(UNSURE.test(mt.status || '') || mt.landed == null || entry)) return;
+        const e = mats[m.id] = mats[m.id] || { id: m.id, name: mt.name, unit: mt.unit, book: mt.landed, src: matSource(mt.status), status: mt.status, ord: 0, cost: 0, where: new Set(), confirmed, outlier, reviewed, review: reviewed ? own.review : null, price: mpJ[m.id] != null ? mpJ[m.id] : mt.landed, mine: own ? 'job' : pb[m.id] ? 'list' : '' };
         e.ord += m.ord || 0; e.cost += m.cost || 0; e.where.add(itemTitle(it)); });
     });
   }));
   // Review each occurrence independently: the same task in two areas may have completely different conditions.
   const mlist = Object.values(mats).map(x => Object.assign(x, { where: [...x.where] })).sort((x, y) => (x.confirmed - y.confirmed) || (y.cost - x.cost));
   const llist = labour.sort((x, y) => (x.checked - y.checked) || (y.hrs - x.hrs));
-  const score = hd ? wd / hd : 0, open = llist.filter(x => !x.checked).length + mlist.filter(x => !x.confirmed).length;
+  const outliers = mlist.filter(x => x.outlier && !x.reviewed);
+  const score = Math.min(hd ? wd / hd : 0, outliers.length ? 0.94 : 1), open = llist.filter(x => !x.checked).length + mlist.filter(x => !x.confirmed).length;
   // projected: every open labour row checked and every open price confirmed
   const proj = hd ? (wd + llist.filter(x => !x.checked).reduce((acc, x) => acc + x.hrs * LR * (CONF_CHECKED - x.c), 0) + mlist.filter(x => !x.confirmed).reduce((acc, x) => acc + x.cost * (CONF_PRICE - matConf(E.MAT[x.id] || {}, false)), 0)) / hd : 0;
-  return { score, hours: h, prov, mats: mlist.filter(x => !x.confirmed).map(x => x.name), labour: llist, materials: mlist, open, proj };
+  return { score, outliers, hours: h, prov, mats: mlist.filter(x => !x.confirmed).map(x => x.name), labour: llist, materials: mlist, open, proj };
 }
 
 // ---------- header / nav ----------
@@ -2105,6 +2118,8 @@ function buildPayload() {
   const sum = [`Selected total ${money(tot.pre)} + GST ${money(tot.gst)} = ${money(tot.total)}`, `${num(tot.ph, 1)} person-hours · ${num(tot.crewDays, 1)} crew days (crew of ${job.settings.crew})`,
     `Pricing confidence ${Math.round(cf.score * 100)}%${cf.prov ? ' · ' + num(cf.prov, 1) + ' h on unchecked low-confidence rates' : ''}`];
   if (cf.mats.length) sum.push('Unconfirmed prices: ' + cf.mats.join('; '));
+  const reviewedPrices = cf.materials.filter(x => x.reviewed);
+  if (reviewedPrices.length) sum.push('Unusual supplier prices reviewed for this estimate only: ' + reviewedPrices.map(x => x.name + ' ' + money(x.price) + '/' + x.unit + ': ' + x.review.reason).join('; '));
   { const conf = cf.materials.filter(x => x.confirmed); if (conf.length) sum.push('Prices confirmed: ' + conf.map(x => `${x.name} ${money(x.price)}/${x.unit}${x.book != null ? ' (book ' + money(x.book) + ')' : ''}`).join('; '));
     const chk = cf.labour.filter(x => x.checked); if (chk.length) sum.push('Labour rates checked on site: ' + chk.map(x => `${x.name} ${num(x.hrs, 1)} h`).join('; ')); }
   const adjusted = cf.labour.filter(x => x.info?.adjustment);
@@ -2157,7 +2172,7 @@ function vSend() {
   <div class="card"><h2>Send to Homeworks</h2>
     <label>Estimate title<input data-title value="${esc(job.title || autoTitle(job))}" placeholder="Landscape estimate"></label>
     <div class="mut sm" id="titleNote">${job.title ? `Your own title. <button class="lnk" data-act="titleAuto">Use the suggested title</button> (${esc(autoTitle(job) || 'none yet')})` : 'Filled in from the work on this estimate and kept up to date. Type to change it.'}</div>
-    <div class="mut">${pl.lines.length} lines (${pl.lines.filter(l => l.include).length} switched on) and ${nPhotos} photos. <b>Send to Homeworks</b> saves the job file and opens the Send page in Claude: tap <b>Load job file</b>, pick the newest file, then <b>Upload</b>.</div>
+    <div class="mut">${pl.lines.length} lines (${pl.lines.filter(l => l.include).length} switched on) and ${nPhotos} photos. ${self.OCHW && OCHW.status().connected ? '<b>Send to Homeworks</b> creates an unsent draft directly from this device after you confirm the customer and property.' : '<b>Send to Homeworks</b> saves the job file and opens the Send page in Claude: tap <b>Load job file</b>, pick the newest file, then <b>Upload</b>.'}</div>
     <div class="bar"><button data-act="sendHW">Send to Homeworks</button><button class="o" data-act="share">Share job file</button><button class="o" data-act="download">Save job file</button></div>
     <div class="bar"><button class="s o" data-act="copyCrew">Copy crew sheet</button><button class="s o" data-act="copyNotes">Copy internal notes</button></div>
     <div class="mut sm">The crew sheet (tasks and materials, no prices) also goes at the end of the internal notes in Homeworks, ready to paste into the job's visit notes.</div></div>
@@ -2205,9 +2220,10 @@ function vConf() {
   const atStake = mlist.filter(x => !x.confirmed).reduce((a, x) => a + x.cost, 0);
   return `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="site">← Site</button><button class="s o" data-act="go" data-v="send">Send →</button></div>
   <h1>Pricing confidence</h1>
+  ${c.outliers.length ? `<div class="flag big">Review unusual unit prices before sending: ${esc(c.outliers.map(x => x.name).join(", "))}. Confirm the supplier unit and price, or clear the override.</div>` : ''}
   ${pc < 95 ? `<div class="card ${GATE ? 'gate' : ''}"><b>${pc}% is under the 95% needed to send.</b><div class="mut sm">Check the labour rates and confirm the prices below, or send anyway with a reason. The reason is saved to this job and to the Homeworks internal notes.</div>
     <label>Reason for sending under 95%<textarea data-ovr rows="2" placeholder="e.g. Client needs a ballpark today; prices to be confirmed with Sharecost before booking">${esc(OVR_TXT)}</textarea></label>
-    <div class="bar"><button class="s o" data-act="sendOverride">Send anyway</button></div></div>` : ''}
+    <div class="bar"><button class="s o" data-act="sendOverride" ${c.outliers.length ? 'disabled' : ''}>Send anyway</button></div></div>` : ''}
   <div class="card"><div class="confhead"><div class="big ${pc >= 95 ? 'g' : pc >= 85 ? 'y' : 'r'}">${pc}%</div><div><div class="meter lg"><span style="width:${pc}%" class="${pc >= 95 ? 'g' : pc >= 85 ? 'y' : 'r'}"></span>${pj > pc ? `<i style="left:${pj}%"></i>` : ''}</div>
     <div class="mut sm" style="margin-top:6px">${c.open ? `${c.open} thing${c.open > 1 ? 's' : ''} to check.${pj > pc ? ` Checking these and confirming the prices takes this to about ${pj}%.` : ''}${atStake ? ` ${money0(atStake)} of materials are on prices you have not confirmed.` : ''}` : 'Every rate and price on this estimate has been checked or confirmed.'}</div></div></div>
     <div class="mut sm">Based on ${num(c.hours, 1)} person-hours. Labour rates under 95% are not yet validated against job history: check each one on site. Every rate checked and every price confirmed takes a job to 95% or more. Material prices marked below come from allowances, published lists or web estimates rather than a supplier quote.</div></div>
@@ -2240,9 +2256,10 @@ function vConf() {
   <div class="card"><h2>Material prices to confirm</h2>
   ${mlist.length ? mlist.map(x => `<div class="cfrow ${x.confirmed ? 'done' : ''}"><div class="n"><b>${esc(x.name)}</b>${x.confirmed ? ` <span class="tag">${x.mine === 'job' ? 'confirmed for this job' : 'from your price list'}</span>` : ` <span class="tag w">${esc(x.src)}</span>`}
       <div class="mut sm">${num(x.ord, 2)} ${esc(x.unit)} · ${x.book != null ? 'book ' + money(x.book) + '/' + esc(x.unit) : 'no book price'}${x.confirmed ? ' · using ' + money(x.price) + '/' + esc(x.unit) : ''} · ${money0(x.cost)} cost · ${esc(x.where.join(', '))}</div></div>
-      <div class="mpin"><input type="number" inputmode="decimal" step="0.01" min="0" placeholder="${x.book != null ? (+x.book).toFixed(2) : 'price'}" data-mpv="${esc(x.id)}" value="${x.mine === 'job' ? (+x.price).toFixed(2) : ''}" aria-label="Supplier price per ${esc(x.unit)}"><span class="mut sm">/${esc(x.unit)}</span>
-      <button class="s" data-act="mpSet" data-id="${esc(x.id)}">Confirm</button>${x.mine === 'job' ? `<button class="s o" data-act="mpSave" data-id="${esc(x.id)}">Save to price list</button><button class="s o" data-act="mpClear" data-id="${esc(x.id)}">Clear</button>` : x.mine === 'list' ? `<button class="s o" data-act="mpForget" data-id="${esc(x.id)}">Remove from list</button>` : ''}</div></div>`).join('') : '<div class="mut">None. Every material on this estimate has a firm price.</div>'}
-  <div class="mut sm" style="margin-top:6px">Confirm puts the supplier's price on this estimate only, and the total updates. Save to price list uses it on every estimate on this tablet. Leave the box empty and tap Confirm to accept the book price as checked.</div></div>
+      ${x.outlier ? `<div class="flag">${x.reviewed ? 'Unusual unit price reviewed for this estimate only.' : 'Unit price needs review: ' + money(x.price) + '/' + esc(x.unit) + ' vs book ' + money(x.book) + '/' + esc(x.unit) + '. Check whether this is a pack, roll or total price.'}</div>` : ''}
+      <div class="mpin"><input type="number" inputmode="decimal" step="0.01" min="0" placeholder="${x.book != null ? (+x.book).toFixed(2) : 'price'}" data-mpv="${esc(x.id)}" value="${x.mine ? (+x.price).toFixed(2) : ''}" aria-label="Supplier price per ${esc(x.unit)}"><span class="mut sm">/${esc(x.unit)}</span>
+      <button class="s" data-act="mpSet" data-id="${esc(x.id)}">Confirm</button>${x.mine === 'job' ? `<button class="s o" data-act="mpSave" data-id="${esc(x.id)}" ${x.outlier ? 'disabled' : ''}>Save to price list</button><button class="s o" data-act="mpClear" data-id="${esc(x.id)}">Clear</button>` : x.mine === 'list' ? `<button class="s o" data-act="mpForget" data-id="${esc(x.id)}">Remove from list</button>` : ''}</div></div>`).join('') : '<div class="mut">None. Every material on this estimate has a firm price.</div>'}
+  <div class="mut sm" style="margin-top:6px">Confirm puts the supplier's price on this estimate only, and the total updates. Save to price list uses it on every estimate on this tablet. Enter the supplier price per displayed unit, not per pack, roll or total order. Leave empty and tap Confirm only if the book unit price is verified. Prices outside half to twice the book price need a reason and stay estimate-only.</div></div>
   ${(() => { const pb = PB(), ks = Object.keys(pb); return ks.length ? `<div class="card"><h2>Your price list</h2>${ks.map(k => { const mt = E.MAT[k] || { name: k, unit: '' }; return `<div class="kv"><span>${esc(mt.name)} <span class="mut sm">${esc(pb[k].d || '')}</span></span><span>${money(pb[k].p)}/${esc(mt.unit)} <button class="s o" data-act="mpForget" data-id="${esc(k)}">Remove</button></span></div>`; }).join('')}<div class="mut sm">Also listed in the internal notes sent to Homeworks, so the workbook can be updated.</div></div>` : ''; })()}`;
 }
 // service area: a fixed list (travel fees come from it); "Other" types a community outside the usual area
@@ -2578,7 +2595,7 @@ async function doSendHW() {
       // the Claude page holds the Homeworks login: save the file, then open the page with it
       if (blockCount(TOT(job))) { view = 'send'; render(); toast('Fix the missing entries first'); return; }
       // 95% gate: below it, show what to fix; sending anyway needs a written reason (kept in internal notes)
-      { const cf = confidence(job); if (cf.score < CONF_GATE && !GATE_PASS && !(job.override && job.override.sig === ovrSig(job))) { GATE = true; view = 'conf'; render(); window.scrollTo(0, 0); toast(`Confidence ${Math.round(cf.score * 100)}%: fix the items below or send with a reason`); return; } }
+      { const cf = confidence(job); if (cf.outliers.length) { GATE_PASS = false; GATE = true; view = 'conf'; render(); window.scrollTo(0,0); toast('Review unusual supplier unit prices before sending'); return; } if (cf.score < CONF_GATE && !GATE_PASS && !(job.override && job.override.sig === ovrSig(job))) { GATE = true; view = 'conf'; render(); window.scrollTo(0, 0); toast(`Confidence ${Math.round(cf.score * 100)}%: fix the items below or send with a reason`); return; } }
       GATE_PASS = false;
       if (self.OCHW && OCHW.status().connected) { await hwOpen(); return; }
       const w = window.open(SEND_URL, '_blank', 'noopener');
@@ -2727,10 +2744,21 @@ document.addEventListener('click', async e => {
       const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
       const a = document.createElement('a'); a.href=url; a.download='oc-master-rate-review.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000); break;
     }
-    case 'mpSet': { const inp = document.querySelector(`[data-mpv="${CSS.escape(d.id)}"]`), mt = E.MAT[d.id] || {}; const v = inp && inp.value !== '' ? E.cnum(inp.value) : mt.landed;
-      if (v == null) { toast('Enter the supplier price first'); break; }
-      job.mp = job.mp || {}; job.mp[d.id] = { p: +v, d: new Date().toISOString().slice(0, 10) }; save(); toast(`${mt.name}: ${money(v)}/${mt.unit} confirmed for this job`); rerenderKeepScroll(); break; }
-    case 'mpSave': { const pb = PB(), x = (job.mp || {})[d.id]; if (x) { pb[d.id] = { p: x.p, d: x.d }; ls.set('oce-pricebook', pb); toast('Saved to your price list'); } rerenderKeepScroll(); break; }
+    case 'mpSet': { const inp = document.querySelector(`[data-mpv="${CSS.escape(d.id)}"]`), mt = E.MAT[d.id] || {}; const raw = inp && inp.value !== '' ? Number(inp.value) : mt.landed;
+      if (raw == null || !Number.isFinite(+raw) || +raw < 0 || +raw > 1e6) { toast('Enter a valid non-negative supplier unit price'); break; }
+      const v = +raw, entry = { p: v, d: new Date().toISOString().slice(0, 10) };
+      if (materialOutlier(mt, v)) {
+        const row = confidence(job).materials.find(x => x.id === d.id);
+        const qty = row?.ord || 0;
+        const reason = window.prompt(`Check the supplier unit: ${mt.name}
+Entered ${money(v)} per ${mt.unit} vs book ${money(mt.landed)} per ${mt.unit}.
+${num(qty, 2)} ${mt.unit} costs ${money(qty*v)} before markup (book ${money(qty*mt.landed)}).
+Convert any pack/roll price to the displayed unit first. If the unit price is correct, enter the supplier/source and reason; otherwise Cancel.`);
+        if (!reason || reason.trim().length < 8) { toast('Price not confirmed. Check the unit or enter a meaningful reason.'); break; }
+        entry.review = { price: v, book: +mt.landed, unit: mt.unit, reason: reason.trim() };
+      }
+      job.mp = job.mp || {}; job.mp[d.id] = entry; save(); toast(`${mt.name}: ${money(v)}/${mt.unit} confirmed for this job`); rerenderKeepScroll(); break; }
+    case 'mpSave': { const pb = PB(), x = (job.mp || {})[d.id]; if (x && materialOutlier(E.MAT[d.id] || {}, x.p)) { toast('Unusual prices stay estimate-only; review the Master separately.'); break; } if (x) { pb[d.id] = { p: x.p, d: x.d }; ls.set('oce-pricebook', pb); toast('Saved to your price list'); } rerenderKeepScroll(); break; }
     case 'mpClear': { if (job.mp) delete job.mp[d.id]; save(); rerenderKeepScroll(); break; }
     case 'mpForget': { const pb = PB(); delete pb[d.id]; ls.set('oce-pricebook', pb); if (job) save(); rerenderKeepScroll(); break; }
     case 'openItem': RET = null; itemId = d.id; tierTab = null; view = 'item'; window.scrollTo(0, 0); render(); break;
