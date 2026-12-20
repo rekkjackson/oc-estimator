@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19e';
+const APP_VERSION = '2026.12.19f';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -843,15 +843,15 @@ function vSite() {
 function designImportCard() {
   const d=job.designImport;if(!d||!Array.isArray(d.rows))return '';
   const items=job.areas.flatMap(a=>a.items.map(it=>({a,it}))),pending=OCDesignImport.unresolved(job);
-  return '<div class="card" id="designReview"><h2>Design Studio measurements</h2><div class="mut sm">Imported '+esc(d.source.name||'Landscape concept')+' · revision '+esc(d.source.revision)+' · '+d.rows.length+' proposed objects. '+pending+' unresolved. Measurements only; confirm site conditions, service scope and material selections. No construction layers, earthwork, depth, perimeter, plants or prices are copied to priced work automatically.</div>'+
+  return '<div class="card" id="designReview"><h2>Design Studio measurements</h2><div class="mut sm">Imported '+esc(d.source.name||'Landscape concept')+' · revision '+esc(d.source.revision)+' · '+d.rows.length+' proposed objects. '+pending+' unresolved. Measurements only; confirm site conditions, service scope and material selections. Generic shapes now show type-based options from the current Master, even without a selected material. No construction layers, earthwork, depth, perimeter, plants or prices are copied to priced work automatically.</div>'+
    (d.issues||[]).map(x=>'<div class="flag">'+esc(x)+'</div>').join('')+
    '<details '+(pending?'open':'')+'><summary>Review imported measurements</summary>'+d.rows.map((row,i)=>{
     const linked=items.filter(x=>x.it.designSource===row.id),resolution=row.resolution,choices=OCDesignImport.candidates(row,E),done=resolution?.kind==='mapped'&&linked.length===1&&linked[0].it.id===resolution.itemId||resolution?.kind==='manual'&&linked.length===0&&resolution.note?.trim().length>=8;
     return '<div class="it" style="display:block"><b>'+esc(row.name)+'</b> · '+esc(num(row.quantity,3))+' '+esc(row.unit)+' '+(done?'<span class="tag">Reviewed</span>':'<span class="tag w">Review</span>')+'<div class="mut sm">'+esc([row.type,row.assetId,row.paletteId].filter(Boolean).join(' · '))+(row.perimeterFt!=null?' · perimeter '+num(row.perimeterFt,2)+' ft (reference only)':'')+(row.depthIn!=null?' · depth '+num(row.depthIn,2)+' in (reference only)':'')+'</div>'+(row.note?'<div class="mut sm">'+esc(row.note)+'</div>':'')+
     (linked.length?linked.map(({a,it})=>'<button class="s o" data-act="fixIssue" data-a="'+esc(a.id)+'" data-i="'+esc(it.id)+'" data-t="X" data-g="">Open '+esc(itemTitle(it))+'</button>').join(' ')+(linked.length>1?'<div class="flag">Duplicate linked items. Remove extras before continuing.</div>':''):
     resolution?.kind==='manual'?'<div class="mut sm">Manual review: '+esc(resolution.note)+'</div><button class="s o" data-act="designReopen" data-i="'+i+'">Reopen review</button>':
-    (choices.length?'<label>Choose current Master service<select id="designSvc'+i+'"><option value="">Select…</option>'+choices.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+' · '+esc(s.unit||s.kind)+'</option>').join('')+'</select></label><button class="s" data-act="designMap" data-i="'+i+'">Add measured draft item</button>':'<div class="mut sm">No compatible candidate. Add planting, feature or custom work manually through the normal estimator.</div>')+
-    '<label>Manual handling / omission reason<input id="designNote'+i+'" maxlength="350" placeholder="e.g. Added in planting schedule; or not in scope"></label><button class="s o" data-act="designManual" data-i="'+i+'">Record manual handling</button>')+'</div>'
+    (choices.length?'<label>Choose current Master service '+(!row.assetId?'(material not selected in design)':'(verify material and scope)')+'<select id="designSvc'+i+'"><option value="">Select…</option>'+choices.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+' · '+esc(s.unit||s.kind)+'</option>').join('')+'</select></label><button class="s" data-act="designMap" data-i="'+i+'">Add measured draft item</button>':'<div class="mut sm">No current compatible service reference. Use the ordinary estimator planting or custom-work workflow, then record how this row was handled. Retained objects can be marked not proposed below.</div>')+
+    '<label>Manual handling / omission reason<input id="designNote'+i+'" maxlength="350" placeholder="e.g. Added in planting schedule; or not in scope"></label><button class="s o" data-act="designManual" data-i="'+i+'">Record manual handling</button> <button class="s o" data-act="designRetain" data-i="'+i+'">Retain / not proposed</button>')+'</div>'
    }).join('')+'</details><p class="mut sm">All rows must be reviewed before presenting or transferring. Confirm all normal estimator measurements and options. Imported exclusions and removals are not priced; add separately where needed. Separate material assembly quantities must not be added to the same service allowance twice.</p></div>';
 }
 function logiCard(t) {
@@ -2512,10 +2512,15 @@ document.addEventListener('click', async e => {
     case 'pinCancel': sheet = null; render(); break;
     case 'designMap': {
       try{const row=job?.designImport?.rows[+d.i];if(!row||row.resolution?.kind==='manual')throw Error('Reopen this review first.');if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))throw Error('A linked item already exists.');const service=E.S[Number($('#designSvc'+d.i)?.value)],m=OCDesignImport.measurements(row,service||{},E);const ni=newItem(String(service.id));OCQ.apply(ni,E);Object.assign(ni.m,m);ni.designSource=row.id;
-      const ar=ensureArea('Design plan');ar.items.push(ni);row.resolution={kind:'mapped',itemId:ni.id,serviceId:+service.id};save();areaId=ar.id;itemId=ni.id;tierTab=null;view='item';render();toast('Measured draft item added. Review scope and choices.');}catch(err){toast(err.message)}break;
+      const ar=ensureArea('Design plan');ar.items.push(ni);row.resolution={kind:'mapped',itemId:ni.id,serviceId:+service.id};save();areaId=ar.id;itemId=ni.id;RET='site';tierTab=null;view='item';render();toast('Measured draft item added. Review scope and choices.');}catch(err){toast(err.message)}break;
     }
     case 'designManual': {
       const row=job?.designImport?.rows[+d.i],note=($('#designNote'+d.i)?.value||'').trim();if(!row||note.length<8){toast('Enter a specific reason or explain where the work was added.');break}if(job.areas.some(a=>a.items.some(it=>it.designSource===row.id))){toast('Remove linked items first.');break}row.resolution={kind:'manual',note:note.slice(0,350)};save();render();break;
+    }
+    case 'designRetain': {
+      const row=job?.designImport?.rows[+d.i];if(!row||job.areas.some(a=>a.items.some(it=>it.designSource===row.id)))break;
+      if(!window.confirm('Exclude "'+row.name+'" from proposed pricing in this estimate? The original Design Studio scope is unchanged.'))break;
+      row.resolution={kind:'manual',note:'Retained / not proposed; explicitly excluded from this estimate.'};save();render();break;
     }
     case 'designReopen': {const row=job?.designImport?.rows[+d.i];if(row?.resolution?.kind==='manual'){row.resolution=null;save();render()}break}
     case 'newJob': job = blankJob(); jobs.push(job); await storeNew(job); ls.set('oce-current', job.id); view = 'client'; render(); break;

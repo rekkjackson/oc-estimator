@@ -13,9 +13,11 @@
   });
   return {schema:1,source:{conceptId:p.source.conceptId,revision:p.source.revision,name:text(p.source.name,100),estimatorCommit:text(p.source.estimatorCommit,80),paletteVersion:text(p.source.paletteVersion,80)},rows,issues:(Array.isArray(p.issues)?p.issues:[]).slice(0,30).map(s=>text(s,400)).filter(Boolean),excluded:(Array.isArray(p.excluded)?p.excluded:[]).slice(0,500).map(x=>({name:text(x?.name,150),status:text(x?.status,30)})),importedAt:new Date().toISOString()}
  }
- function candidates(row,E){return row.candidates.map(id=>E.S[id]).filter(s=>s&&Number.isSafeInteger(+s.id)&&row.unit!=='count'&&typeof s.kind==='string'&&s.kind!=='assess'&&((row.unit==='sq ft'&&(s.unit==='sq ft'||s.unit==='yd³'||s.kind!=='unit'))||(row.unit==='linear ft'&&(s.unit==='linear ft'||s.kind!=='unit'))));}
+ // Generic geometry is not a confirmed material choice. Resolve known service references against the unlocked Master.
+ const typeIds={lawn:[474937,474936],bed:[474938,474939,474940,474941,474943,474952],patio:[474967,474972,474968,474966,474973,474974,474804],path:[474962,474963,474964,474952],wall:[474976,474977,474824]};
+ function candidates(row,E){return [...new Set([...(row.candidates||[]),...(typeIds[row.type]||[])])].map(id=>E.S[id]).filter(s=>s&&Number.isSafeInteger(+s.id)&&row.unit!=='count'&&typeof s.kind==='string'&&s.kind!=='assess'&&((row.unit==='sq ft'&&(s.unit==='sq ft'||s.unit==='yd³'||s.kind!=='unit'))||(row.unit==='linear ft'&&(s.unit==='linear ft'||s.kind!=='unit'))));}
  function measurements(row,s,E){if(!candidates(row,E).some(x=>+x.id===+s.id))throw Error('Select a current compatible Master service.');return row.unit==='sq ft'?{area:row.quantity}:{len:row.quantity}}
  function unresolved(j){let d=j?.designImport;if(!d)return 0;if(!Array.isArray(d.rows)||!d.rows.length||d.rows.length>500||d.rows.some(r=>!r||typeof r.id!=='string'))return 1;let items=(j.areas||[]).flatMap(a=>a.items||[]);return d.rows.filter(r=>{let v=r.resolution;if(!v)return true;if(v.kind==='manual')return typeof v.note!=='string'||v.note.trim().length<8||items.some(i=>i.designSource===r.id);if(v.kind==='mapped'){let matches=items.filter(i=>i.designSource===r.id);return matches.length!==1||matches[0].id!==v.itemId}return true}).length}
  function same(d,p){return d?.source?.conceptId===p.source.conceptId&&d?.source?.revision===p.source.revision}
- return {parse,candidates,measurements,unresolved,same}
+ return {parse,candidates,measurements,unresolved,same,typeIds}
 })();if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.OCDesignImport=api;})(typeof self!=='undefined'?self:this);
