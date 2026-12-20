@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.19g';
+const APP_VERSION = '2026.12.19h';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -841,16 +841,18 @@ function vSite() {
   ${totalsCard(t)}`;
 }
 async function validateDesignImages(a){if(!a)return;for(let r of [a.plan,a.concept].filter(Boolean)){let img=new Image();img.src=r.data;try{await img.decode()}catch{throw Error('Proposal image could not be decoded. Export again.')}if(img.naturalWidth!==r.width||img.naturalHeight!==r.height)throw Error('Proposal image dimensions do not match the file.')}}
+function planLegendHtml(rows){if(!rows?.length)return '';return '<div class="design-key"><b>Plan reference key</b><div class="design-key-grid">'+rows.map(r=>'<div class="design-key-entry"><span class="design-key-no">'+esc(r.code||'—')+'</span><div><b>'+esc(r.name)+'</b><div class="mut sm">'+esc(r.scope==='proposed'?'Proposed':r.scope==='existing'?'Retained':'Context')+' · '+esc(num(r.quantity,r.unit==='count'?0:1))+' '+esc(r.unit)+(r.material?' · '+esc(r.material):'')+'</div></div></div>').join('')+'</div><p class="mut sm">Drawing quantities for reference. Unnumbered entries could not be labelled without obscuring other features. Final priced scope is listed separately.</p></div>'}
 function designArtworkHtml(j,review=false) {
   let d=j.designImport,a;try{a=OCDesignImport.artwork(d?.artwork)}catch{return review?'<div class="flag">Invalid artwork. Attach a new handoff.</div>':''}
   if(!a||(!review&&!OCDesignImport.approved(j)))return '';
-  const photo=(x,label,caption)=>x?'<figure class="design-art"><img src="'+esc(x.data)+'" alt="'+esc(label)+'" width="'+x.width+'" height="'+x.height+'"><figcaption><b>'+esc(label)+'</b> · '+esc(caption)+'</figcaption></figure>':'';
+  const photo=(x,label,caption)=>x?'<figure class="design-art"><img src="'+esc(x.data)+'" alt="'+esc(label)+'" width="'+x.width+'" height="'+x.height+'"><figcaption><b>'+esc(label)+'</b> · '+esc(caption)+'</figcaption>'+(x.kind==='measured-plan'?planLegendHtml(x.legend):'')+'</figure>':'';
   return '<section class="design-artwork">'+photo(a.plan,'Rendered landscape plan','Proposed and retained design · not a survey or construction drawing.')+photo(a.concept,a.concept?.kind==='ai'?'AI-generated concept vision':'Artist’s concept vision','Illustrative, not completed work or a guarantee of appearance.'+(a.concept?.caption?' '+a.concept.caption:''))+'</section>';
 }
 function designArtReview(j) {
   const d=j.designImport,ok=OCDesignImport.approved(j),has=!!d.artwork;
   return '<div class="card"><h2>Proposal artwork</h2>'+(has?designArtworkHtml(j,true)+'<div class="mut sm">'+(ok?'Approved for current estimate.':'Compare the rendered design with the current estimate, selected materials and retained/omitted objects. Only approve when they agree. Changes to work or choices require review again.')+'</div><div class="bar">'+(ok?'<button class="s o" data-act="designArtOff">Hide artwork from proposal</button>':'<button class="s" data-act="designArtApprove" '+(OCDesignImport.unresolved(j)?'disabled':'')+'>Approve artwork for proposal</button>')+'</div>':'<div class="mut">This import contains measurements only. Export the same saved design revision with rendered plan artwork enabled, then attach the file here. No priced items are replaced.</div>')+'<div class="bar"><span class="btn o file">Attach / replace artwork<input type="file" accept="application/json,.json" id="designArtIn"></span></div></div>';
 }
+function designComparison(row,it){const c=OCDesignImport.comparison(row,it);if(!c)return '';return '<div class="mut sm">Original plan: '+esc(num(c.original,2))+' '+esc(c.unit)+' · Estimator: '+(c.current===null?'not entered':esc(num(c.current,2))+' '+esc(c.unit))+(c.adjusted?' · <span class="tag w">Adjusted</span>':'')+(c.edgeInput===null?'':' · length input '+esc(num(c.edgeInput,2))+' ft (not imported)')+'</div>'}
 function designImportCard() {
   const d=job.designImport;if(!d||!Array.isArray(d.rows))return '';
   const items=job.areas.flatMap(a=>a.items.map(it=>({a,it}))),pending=OCDesignImport.unresolved(job);
@@ -859,7 +861,7 @@ function designImportCard() {
    '<details '+(pending?'open':'')+'><summary>Review imported measurements</summary>'+d.rows.map((row,i)=>{
     const linked=items.filter(x=>x.it.designSource===row.id),resolution=row.resolution,choices=OCDesignImport.candidates(row,E),done=resolution?.kind==='mapped'&&linked.length===1&&linked[0].it.id===resolution.itemId||resolution?.kind==='manual'&&linked.length===0&&resolution.note?.trim().length>=8;
     return '<div class="it" style="display:block"><b>'+esc(row.name)+'</b> · '+esc(num(row.quantity,3))+' '+esc(row.unit)+' '+(done?'<span class="tag">Reviewed</span>':'<span class="tag w">Review</span>')+'<div class="mut sm">'+esc([row.type,row.assetId,row.paletteId].filter(Boolean).join(' · '))+(row.perimeterFt!=null?' · perimeter '+num(row.perimeterFt,2)+' ft (reference only)':'')+(row.depthIn!=null?' · depth '+num(row.depthIn,2)+' in (reference only)':'')+'</div>'+(row.note?'<div class="mut sm">'+esc(row.note)+'</div>':'')+
-    (linked.length?linked.map(({a,it})=>'<button class="s o" data-act="fixIssue" data-a="'+esc(a.id)+'" data-i="'+esc(it.id)+'" data-t="X" data-g="">Open '+esc(itemTitle(it))+'</button>').join(' ')+(linked.length>1?'<div class="flag">Duplicate linked items. Remove extras before continuing.</div>':''):
+    (linked.length?linked.map(({a,it})=>designComparison(row,it)+'<button class="s o" data-act="fixIssue" data-a="'+esc(a.id)+'" data-i="'+esc(it.id)+'" data-t="X" data-g="">Open '+esc(itemTitle(it))+'</button>').join(' ')+(linked.length>1?'<div class="flag">Duplicate linked items. Remove extras before continuing.</div>':''):
     resolution?.kind==='manual'?'<div class="mut sm">Manual review: '+esc(resolution.note)+'</div><button class="s o" data-act="designReopen" data-i="'+i+'">Reopen review</button>':
     (choices.length?'<label>Choose current Master service '+(!row.assetId?'(material not selected in design)':'(verify material and scope)')+'<select id="designSvc'+i+'"><option value="">Select…</option>'+choices.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+' · '+esc(s.unit||s.kind)+'</option>').join('')+'</select></label><button class="s" data-act="designMap" data-i="'+i+'">Add measured draft item</button>':'<div class="mut sm">No current compatible service reference. Use the ordinary estimator planting or custom-work workflow, then record how this row was handled. Retained objects can be marked not proposed below.</div>')+
     '<label>Manual handling / omission reason<input id="designNote'+i+'" maxlength="350" placeholder="e.g. Added in planting schedule; or not in scope"></label><button class="s o" data-act="designManual" data-i="'+i+'">Record manual handling</button> <button class="s o" data-act="designRetain" data-i="'+i+'">Retain / not proposed</button>')+'</div>'
@@ -1737,6 +1739,16 @@ function logiWords(t) {
   if (any(['travel'])) w.push('travel to your property');
   return w;
 }
+function proposalMeasurement(it){
+ const row=job.designImport?.rows?.find(r=>r.id===it.designSource),c=row?OCDesignImport.comparison(row,it):null;
+ if(!c)return measureText(it);
+ let out=c.current===null?'':num(c.current,0)+' '+c.unit;
+ if(c.adjusted)out+=' priced (plan '+num(c.original,0)+' '+c.unit+')';
+ if(c.edgeInput!==null)out+=(out?' · ':'')+num(c.edgeInput,0)+' linear ft estimate input';
+ if(it.m?.height>0)out+=(out?' · ':'')+num(it.m.height,1)+' ft high';
+ return out;
+}
+function premiumScopeSummary(){return '<div class="premium-summary"><h3>Proposed installation</h3><div class="premium-scope-grid">'+job.areas.flatMap(a=>a.items.map(it=>'<div><b>'+esc(itemTitle(it))+'</b><span>'+esc(proposalMeasurement(it)||'See service details')+'</span></div>')).join('')+'</div></div>'}
 function vPresent() {
   const tF = TOT(job, 'F'), tS = TOT(job, 'S'), tP = TOT(job, 'P'), tC = TOT(job);
   const anyTier = job.areas.some(a => a.items.some(it => E.itemTiers(it).length > 1));
@@ -1750,7 +1762,7 @@ function vPresent() {
   const ready = isReady(tC), assessOnly = ready && tC.pre <= 0 && job.areas.some(a => a.items.some(it => E.priceItem(it, E.chosenTier(it), opts(a), PIDX).assess));
   const todo = ready ? [] : (tC.issues || []).filter(x => BLOCK.test(x.msg)).map(x => { const a = job.areas.find(y => y.id === x.aid), it = a && a.items.find(y => y.id === x.iid); return it ? itemTitle(it) : 'Delivery, disposal and travel'; }).filter((v, i, l) => l.indexOf(v) === i);
   const photos = job.areas.flatMap(a => a.photos.filter(id => !(a.hidePhotos || []).includes(id)).map(id => ({ id, a: a.name }))).slice(0, 8);
-  const fixed = [], adds = [];
+  const fixed = [], adds = []; const approvedArt=!!job.designImport&&OCDesignImport.approved(job);const compact=approvedArt&&!!job.designImport.artwork.plan&&!job.designImport.artwork.concept&&!anyTier&&job.areas.reduce((n,a)=>n+a.items.length,0)>0&&job.areas.reduce((n,a)=>n+a.items.length,0)<=6&&(job.designImport.artwork.plan.legend||[]).length<=10&&!photos.length&&String(job.wants?.text||'').length<=300;
   const blocks = job.areas.filter(a => a.items.length).map(a => {
     const cards = a.items.map(it => {
       const ts = E.itemTiers(it), ch = E.chosenTier(it), sid = tierSvcs(it, ch)[0], s = E.S[sid] || {};
@@ -1759,7 +1771,7 @@ function vPresent() {
       if (ts.length === 1) {
         const chx = choicesHtml(a, it, ch, 'cvSel');
         if (!chx) { fixed.push({ it, s, r, a }); return ''; }
-        return `<div class="cv-item">${bannerHtml(s)}<div class="body"><h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${measureText(it)?'<div class="cv-measure">Measured scope · '+esc(measureText(it))+'</div>':''}${OCA.SVC[sid] ? `<ul class="feat key">${OCA.SVC[sid][2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${lookbookHtml([sid])}<div class="choices"><h3>Your choices</h3>${chx}</div></div></div>`;
+        return `<div class="cv-item cv-service cv-single">${bannerHtml(s)}<div class="body"><h2>${esc(itemTitle(it))}</h2><div class="lead">${esc(s.lead || '')}</div>${proposalMeasurement(it)?'<div class="cv-measure">Estimate scope · '+esc(proposalMeasurement(it))+'</div>':''}${OCA.SVC[sid] ? `<ul class="feat key">${OCA.SVC[sid][2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${lookbookHtml([sid])}<div class="choices"><h3>Your choices</h3>${chx}</div></div></div>`;
       }
       let prev = new Set();
       // each level: its own headline points, then either "Everything in <previous>, plus" (only when that is true) or its own list
@@ -1774,7 +1786,7 @@ function vPresent() {
       });
       return `<div class="cv-item">${bannerHtml(s)}<div class="body">
         <h2>${esc(itemTitle(it))}</h2><div class="lead">${esc((it.kind === 'family' && OCA.lead(it.fam)) || s.lead || '')}</div>${it.kind === 'family' && OCA.intro(it.fam) ? `<div class="mut" style="margin-top:4px">${esc(OCA.intro(it.fam))}</div>` : ''}
-        ${measureText(it)?'<div class="cv-measure">Measured scope · '+esc(measureText(it))+'</div>':''}${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}${it.kind === 'planting' ? plantBriefHtml(it) + plantStrip(it) + bloomHtml(it, ch) + plantCareHtml(it) : ''}
+        ${proposalMeasurement(it)?'<div class="cv-measure">Estimate scope · '+esc(proposalMeasurement(it))+'</div>':''}${lookbookHtml([...new Set(ts.flatMap(x => tierSvcs(it, x)))])}${it.kind === 'planting' ? plantBriefHtml(it) + plantStrip(it) + bloomHtml(it, ch) + plantCareHtml(it) : ''}
         <div class="tiers">${cols.map(({ t, f, sup, same }) => `<button class="tier ${t} ${t === ch ? 'on' : ''}" data-act="cvPick" data-a="${a.id}" data-i="${it.id}" data-t="${t}" aria-pressed="${t === ch}">
           <div class="th"><span class="nm">${TN[t]}</span>${t === ch ? '<span class="sel">Selected</span>' : t === 'S' ? '<span class="tag S">Recommended</span>' : ''}</div><div class="what" style="margin-bottom:6px">${esc(tierWhat(it, t))}${E.priceItem(it, t, opts(a), PIDX).recurring ? ' · per visit' : ''}</div>${same ? `<div class="evr">Same as ${TN[same]} for this item</div>` : ''}
           ${(c => c ? `<div class="sm" style="margin:-2px 0 6px">${esc(c[1])}</div><ul class="feat key">${c[2].map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '')(it.kind === 'family' ? OCA.card(it.fam, t) : null)}${it.kind === 'family' && OCA.card(it.fam, t) ? '' : `${sup ? `<div class="evr">Everything in ${TN[sup]}${f.length ? ', plus:' : ''}</div>` : ''}<ul class="feat">${f.slice(0, it.kind === 'planting' ? 12 : (it.kind === 'family' && OCA.card(it.fam, t) && !sup) ? 4 : 6).map(z => `<li class="${z.plus && !sup ? 'plus' : sup ? 'plus' : ''}">${esc(z.x)}</li>`).join('')}</ul>`}</button>`).join('')}</div>
@@ -1785,21 +1797,21 @@ function vPresent() {
   }).join('');
   const g = guarantees();
   const obs = observations(), days = Math.max(1, Math.ceil(tC.crewDays || 0));
-  return `<div class="cv">
-  <div class="cover"><div><img class="wm" src="icons/logo-white.png" alt="Outside Concepts Landscaping"><h1>${esc(job.client.name ? 'Landscape proposal for ' + job.client.name : 'Your landscape proposal')}</h1>
+  return `<div class="cv ${compact?'cv-premium':''}">
+  <section class="cv-vision"><div class="cover"><div><img class="wm" src="icons/logo-white.png" alt="Outside Concepts Landscaping"><h1>${esc(job.client.name ? 'Landscape proposal for ' + job.client.name : 'Your landscape proposal')}</h1>
     <div class="lead">${esc(addrLine(job.prop, false))}${job.prop.street ? ' · ' : ''}${today.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</div></div>
     ${ready ? '<button class="s o noprint" data-act="print">Save as PDF</button>' : ''}</div>
 
-  ${job.designImport&&OCDesignImport.approved(job)?'<h2 class="cv-area">Your landscape design</h2>'+designArtworkHtml(job):''}
+  ${approvedArt?'<h2 class="cv-area">Your landscape design</h2>'+designArtworkHtml(job):''}${compact?premiumScopeSummary():''}
   ${photos.length || obs.length ? `<h2 class="cv-area">Your property</h2>${photos.length ? `<div class="cv-photos">${photos.map(p => `<figure><img data-photo="${esc(p.id)}" alt="${esc(p.a)}"><figcaption>${esc(p.a)}</figcaption></figure>`).join('')}</div>` : ''}${obs.length ? `<div class="cv-item"><div class="body"><div class="mut">What we noted on site</div><ul>${obs.map(o => `<li>${esc(o)}</li>`).join('')}</ul></div></div>` : ''}` : ''}
 
   ${job.wants.text || (job.wants.tiles || []).length ? `<h2 class="cv-area">What you asked for</h2><div class="cv-item"><div class="body">${job.wants.text ? `<div class="lead" style="margin:0">“${esc(job.wants.text.trim())}”</div>` : ''}${(job.wants.tiles || []).length ? `<div class="chips" style="margin-top:8px">${job.wants.tiles.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}</div></div>` : ''}
 
-  ${blocks ? `<h2 class="cv-area" style="font-size:28px">Our recommendation</h2>${anyTier ? `<div class="mut" style="margin:-4px 0 10px">Each part of the work comes in three levels. Tap a level to choose it.</div>` : ''}${blocks}` : ''}
-  ${fixed.length ? `<h2 class="cv-area">Also included</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${measureText(it)?' · '+esc(measureText(it)):''}${r.recurring ? ' (per visit)' : ''}${s.lead ? ': ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
+  </section><section class="cv-work">${blocks ? `<h2 class="cv-area" style="font-size:28px">Our recommendation</h2>${anyTier ? `<div class="mut" style="margin:-4px 0 10px">Each part of the work comes in three levels. Tap a level to choose it.</div>` : ''}${blocks}` : ''}
+  ${fixed.length ? `<h2 class="cv-area">Also included</h2><div class="cv-item"><div class="body"><ul>${fixed.map(({ it, s, r }) => `<li><b>${esc(itemTitle(it))}</b>${proposalMeasurement(it)?' · '+esc(proposalMeasurement(it)):''}${r.recurring ? ' (per visit)' : ''}${s.lead ? ': ' + esc(s.lead) : ''}${r.assess ? ' (priced after assessment)' : ''}${r.tm ? ' (time and materials)' : ''}</li>`).join('')}</ul></div></div>` : ''}
   ${!job.areas.some(a => a.items.length) ? '<div class="card mut">Add work on the Site tab first.</div>' : ''}
 
-  ${(() => { const ex = []; job.areas.forEach(a => a.items.forEach(it => { if (it.kind === 'planting') return; const ch = E.chosenTier(it); const cx = it.kind === 'family' && OCA.excl(it.fam, ch); if (cx) { if (!ex.some(x => x[1] === cx && x[0] === itemTitle(it))) ex.push([itemTitle(it), cx]); return; } tierSvcs(it, ch).forEach(sid => { const s2 = E.S[sid]; const line = s2 && (s2.scope || [])[1]; if (line && !ex.some(x => x[1] === line)) ex.push([itemTitle(it), line]); }); })); const g = []; ex.forEach(([n, l]) => { const y = g.find(z => z[0] === n); if (y) y[1].push(l); else g.push([n, [l]]); });
+  </section><section class="cv-investment">${(() => { const ex = []; job.areas.forEach(a => a.items.forEach(it => { if (it.kind === 'planting') return; const ch = E.chosenTier(it); const cx = it.kind === 'family' && OCA.excl(it.fam, ch); if (cx) { if (!ex.some(x => x[1] === cx && x[0] === itemTitle(it))) ex.push([itemTitle(it), cx]); return; } tierSvcs(it, ch).forEach(sid => { const s2 = E.S[sid]; const line = s2 && (s2.scope || [])[1]; if (line && !ex.some(x => x[1] === line)) ex.push([itemTitle(it), line]); }); })); const g = []; ex.forEach(([n, l]) => { const y = g.find(z => z[0] === n); if (y) y[1].push(l); else g.push([n, [l]]); });
       return ex.length ? `<h2 class="cv-area">What is and isn't included</h2><div class="cv-item"><div class="body"><ul class="exl">${g.map(([n, ls]) => `<li><b>${esc(n)}.</b> ${ls.map(esc).join(' ')}</li>`).join('')}</ul><div class="mut sm">Anything not listed in your proposal is quoted separately before we start.</div></div></div>` : ''; })()}
   <h2 class="cv-area">Why Outside Concepts</h2>
   <div class="why">
@@ -1828,8 +1840,8 @@ function vPresent() {
    : assessOnly ? `<div class="cv-total"><div><div>Your selection</div><b>Priced after a free on-site assessment</b></div><div class="sm">We confirm the price once we have assessed the work on site.</div></div>`
    : `<div class="cv-total"><div><div>Your selection</div><b class="money">${money(tC.total)}</b> <span>incl. GST</span></div><div class="sm">Valid until ${until.toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}.${tC.plan > 0 ? ` Includes the ${money0(tC.plan)} design and proposal fee, credited in full when you go ahead.` : tC.plan < 0 ? ` Your ${money0(-tC.plan)} design and proposal fee is credited in this price.` : ''}${tC.winter ? ` Includes our ${Math.round(WINTER_PCT * 100)}% winter rate for flexible scheduling.` : ''}${tC.tm ? ` Time and materials deposit ${money(tC.deposit)}.` : ''}</div></div>`}
 
-  ${adds.length ? `<h2 class="cv-area">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Priced at a site visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
-  <div class="cv-foot"><img src="icons/logo-full.png" alt="Outside Concepts Landscaping"><div class="sm mut">Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca${(CO().phone || '').trim() ? ' · ' + esc(CO().phone.trim()) : ''}</div>${CO().review ? `<a class="sm" href="${esc(CO().review)}" target="_blank" rel="noopener">Read our Google reviews</a>` : ''}</div></div>`;
+  ${adds.length ? `<h2 class="cv-area cv-add-heading">Often added</h2><div class="adds">${adds.slice(0, 6).map(x => `<div class="cv-item"><div class="body"><b>${esc(x.name)}</b><div class="mut sm">Pairs with ${esc(x.from)}</div><div class="pr2">${x.price ? 'from ' + money0(x.price * (1 + M.gst)) : x.assess ? 'Priced at a site visit' : 'Priced on request'}</div><button class="s o noprint" data-act="cvAdd" data-a="${x.a}" data-k="${esc(x.k)}">Add to my estimate</button></div></div>`).join('')}</div>` : ''}
+  <div class="cv-foot"><img src="icons/logo-full.png" alt="Outside Concepts Landscaping"><div class="sm mut">Outside Concepts Landscaping Ltd · outsideconcepts.ca · office@outsideconcepts.ca${(CO().phone || '').trim() ? ' · ' + esc(CO().phone.trim()) : ''}</div>${CO().review ? `<a class="sm" href="${esc(CO().review)}" target="_blank" rel="noopener">Read our Google reviews</a>` : ''}</div></section></div>`;
 }
 
 // ---------- Homeworks payload ----------

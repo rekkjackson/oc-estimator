@@ -33,3 +33,13 @@ assert.throws(()=>api.parse({...packet,artwork:{...art,plan:{...art.plan,width:1
 assert.throws(()=>api.parse({...packet,artwork:{...art,mode:'all'}}));
 assert.equal(api.parse(packet).artwork,null);
 console.log('Proposal artwork checks passed');
+
+const l=[{code:'01',name:'Patio',material:'',scope:'proposed',quantity:192,unit:'ft²',type:'patio'}];
+const keyArt=api.parse({...packet,artwork:{...art,plan:{...art.plan,legend:l}}});
+assert.deepEqual(keyArt.artwork.plan.legend,l);
+assert.throws(()=>api.parse({...packet,artwork:{...art,plan:{...art.plan,legend:[...l,...l]}}}));
+assert.throws(()=>api.parse({...packet,artwork:{...art,plan:{...art.plan,legend:[{...l[0],scope:'remove'}]}}}));
+assert.deepEqual(api.comparison({unit:'sq ft',quantity:192,perimeterFt:56},{m:{area:192,len:60}}),{unit:'sq ft',original:192,current:192,adjusted:false,edgeInput:60,planPerimeter:56});
+assert.equal(api.comparison({unit:'sq ft',quantity:192},{m:{area:200}}).adjusted,true);
+assert.equal(api.comparison({unit:'sq ft',quantity:192},{m:{area:''}}).current,null);
+assert.equal(api.comparison({unit:'linear ft',quantity:10},{m:{len:10}}).edgeInput,null);

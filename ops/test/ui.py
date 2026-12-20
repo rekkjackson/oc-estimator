@@ -712,7 +712,7 @@ def design_proposal(p):
             if loc.count() and loc.first.is_visible() and not loc.first.input_value():
                 loc.first.fill(val);loc.first.dispatch_event('change')
         go(pg,'site')
-        pkt['artwork']={'schema':1,'mode':'after','plan':{'kind':'measured-plan','data':'data:image/png;base64,'+base64.b64encode(png).decode(),'width':2,'height':2}}
+        pkt['artwork']={'schema':1,'mode':'after','plan':{'kind':'measured-plan','data':'data:image/png;base64,'+base64.b64encode(png).decode(),'width':2,'height':2,'legend':[{'code':'01','name':'New patio','material':'','scope':'proposed','quantity':192,'unit':'ft²','type':'patio'}]}}
         before=pg.evaluate('JSON.stringify(window.__oc?.job?.areas||[])') if pg.evaluate('!!window.__oc') else None
         upload('#designArtIn',pkt)
         pg.wait_for_selector('[data-act=designArtApprove]',timeout=10000)
@@ -724,10 +724,13 @@ def design_proposal(p):
         pg.wait_for_selector('.cv .design-art img',timeout=10000)
         check('design: plan present in proposal',pg.locator('.cv .design-art img').count()==1)
         check('design: measured scope shown','192 sq ft' in pg.locator('.cv').inner_text())
+        check('design: reference key shown','Plan reference key' in pg.locator('.cv').inner_text())
+        check('design: premium layout applied',pg.locator('.cv-premium').count()==1)
         pg.wait_for_timeout(500)
         pdf=PdfReader(io.BytesIO(pg.pdf(format='Letter',print_background=True,prefer_css_page_size=True)))
         pages=[(x.extract_text() or '').strip() for x in pdf.pages]
         check('design: plan caption prints',any('Rendered landscape plan' in x for x in pages))
+        check('design: reference key prints',any('Plan reference key' in x for x in pages))
         check('design: no empty page',all(len(x)>0 for x in pages),[len(x) for x in pages])
         check('design: no cover-only first page', 'Rendered landscape plan' in pages[0] or 'Our recommendation' in pages[0],pages[0][:250])
         check('design: compact proposal',len(pages)<=5,len(pages))
