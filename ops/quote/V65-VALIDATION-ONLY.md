@@ -1,0 +1,3 @@
+# Validation branch only — do not merge
+
+Candidate 0.6 source commit: 8b9d8f29c0cfd10777fd5312ac66b511a5050135. This branch adds a deliberately hard-coded read-only API guard and preview-only client blocks. It cannot save enquiries, send messages, hold visit windows or initiate payments through Pages, even if secrets were mistakenly inherited. The ordinary CI harness uses synthetic data and network interception. The payment feature remains disabled in production (main unchanged). Cherry-pick the clean candidate only after full regression and explicit owner deployment approval; never merge the validation lock or its branch-only workflow changes. No reference price regeneration. No changes to billing settings or installed Claude routine.

@@ -10,6 +10,22 @@
 const WEB3FORMS_KEY = '';
 // On Cloudflare Pages (quote.outsideconcepts.ca / *.pages.dev) requests go to /api/quote, which files them for the office.
 const API = /\.github\.io$/.test(location.hostname) ? '' : '/api/quote';
+// VALIDATION BRANCH ONLY: public previews never submit, save, track, or contact anyone.
+// The repository browser harness intercepts all requests at oc.test; about:blank is
+// used by the isolated content tests. The Pages middleware independently blocks APIs.
+const VALIDATION_PREVIEW = !['', 'oc.test', 'localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+if (VALIDATION_PREVIEW) {
+  const notice = document.createElement('div');
+  notice.setAttribute('role', 'status');
+  notice.style.cssText = 'background:#fff3cd;color:#392c13;padding:12px;text-align:center;font-weight:bold;';
+  notice.textContent = 'READ-ONLY VALIDATION PREVIEW — use sample information only. No enquiries, messages, appointments or payments can be sent.';
+  document.body.prepend(notice);
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href]');
+    if (a && /^(mailto:|sms:|tel:)/i.test(a.getAttribute('href') || '')) e.preventDefault();
+  }, true);
+}
+
 const T0 = Date.now();
 const pageNonce = document.currentScript?.nonce;
 const OFFICE = 'office@outsideconcepts.ca', PHONE = '(778) 909-1136', TEL = '+17789091136';
@@ -143,7 +159,7 @@ function loadSlots() {
   if (S.slotsBusy) return; S.slotsBusy = true;
   const local = () => OCQ.visitWindows(P).map(w => ({ date: w.date, part: w.part, left: null }));
   const done = list => { S.slots = list; S.slotsBusy = false; if (S.visit && !list.some(w => w.date === S.visit.date && w.part === S.visit.part && w.left !== 0)) S.visit = null; if (!S.sent) render(); };
-  if (!API) { setTimeout(() => done(local()), 0); return; }
+  if (VALIDATION_PREVIEW || !API) { setTimeout(() => done(local()), 0); return; }
   fetch(API + '?slots=1').then(r => r.json()).then(j => done(j && j.ok && Array.isArray(j.slots) ? j.slots : local())).catch(() => done(local()));
 }
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1042,6 +1058,7 @@ const copyCurrent = () => !!S.saved && S.savedKey === savedContent();
 // "Email it" shows its ✓ on true alone. The 3-save limit is for routine updates (prices, size, leaving the page): a changed
 // choice (copy, reminder, offers) is always sent, so what is filed matches the boxes on screen.
 function savePartial(opt) {
+  if (VALIDATION_PREVIEW) return Promise.resolve(false);
   opt = opt || {};
   // a copy only for "Email it", or the contact screen's box that asks for both; the estimate panel's box is a reminder alone
   const remindTo = remindAddr(), copyTo = opt.copyTo || S.saved || (S.remindCopy && remindTo) || '', consent = !!(copyTo || remindTo), mkTo = mkAddr(), choice = [copyTo, remindTo, mkTo].join('|');
@@ -1109,7 +1126,7 @@ function stageNow() {
 }
 // sent when the area is known and at the milestones (price shown, form started, sent), and when the visitor leaves
 function step(leaving) {
-  if (!API || !P) return;
+  if (VALIDATION_PREVIEW || !API || !P) return;
   const st = stageNow(), i = STAGES.indexOf(st); if (i < 0) return;
   stageMax = Math.max(stageMax, i);
   const stage = STAGES[stageMax], m = mode();
@@ -1146,6 +1163,7 @@ let tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
 // If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
 function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
 function tsInit() {
+  if (VALIDATION_PREVIEW) return;
   const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
   dbg('bot check: starting');
   window.__tsLoading = true;
@@ -1161,6 +1179,7 @@ function tsInit() {
 }
 async function submit(e) {
   e.preventDefault();
+  if (VALIDATION_PREVIEW) { $('#err').textContent = 'This is a read-only preview. Nothing was submitted.'; return; }
   if (sending) return;
   const PQ = ON().projectQs || {}, pq = (k, Q) => Q && Q.opts.includes(S.c[k]) && S.sel.some(x => isProject(off(x.id))) ? S.c[k] : '';
   const c = { nm: $('#nm').value.trim(), ph: $('#ph').value.trim(), em: $('#em').value.trim(), ad: $('#ad').value.trim(), pc: pcNorm(S.pc), wh: S.c.wh || '', hr: HEARD.includes($('#hr').value) ? $('#hr').value : '', nt: $('#nt').value.trim().slice(0, 1500),
@@ -1199,6 +1218,7 @@ async function submit(e) {
         clearTimeout(tmo);
         const j = await r.json().catch(() => ({}));
         dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
+        if (j.error === 'validation preview: submissions disabled') { unlock(); err.textContent = 'This is a read-only preview. Nothing was submitted.'; return; }
         // sent: no reminder is needed any more (a copy already asked for still goes)
         if (r.ok && j.ok) { if (S.filed && S.remind) { S.remind = false; S.remindTo = ''; savePartial({ force: true, done: true }); }
           sending = false; S.sent = { how: 'form', c, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent', nativeReview: c.wh !== PRICING_ONLY && j.ref === S.ref && j.onboarding === 'native-estimate-review' }; render(); scrollTo(0, 0); step(); return; }

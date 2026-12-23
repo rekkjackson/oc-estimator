@@ -3,7 +3,7 @@
 name: checks
 on:
   push:
-    branches: [main, 'planting-*']  # planting rework branches are checked before they are merged
+    branches: [main, 'planting-*', 'iq-v65-validation']  # validation branch is read-only and never merged directly
   workflow_dispatch:
     inputs:
       accept:
@@ -50,6 +50,11 @@ jobs:
         env:
           ACCEPT: ${{ inputs.accept && '--accept' || '' }}
         run: bash ops/test/run.sh $ACCEPT
+      - name: Validation branch API lock and targeted receipt tests
+        if: steps.pass.outputs.ok == '1'
+        run: |
+          node ops/test/preview_guard.mjs
+          python3 ops/test/payment_ui_local.py
       - name: Attach the new reference prices (encrypted)
         if: steps.pass.outputs.ok == '1' && inputs.accept
         uses: actions/upload-artifact@v4

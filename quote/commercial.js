@@ -17,6 +17,22 @@ const OPTS = {
   "approval": ["Council or board vote", "Property manager decides", "Owner decides", "Not sure"]
 };
 const API = /\.github\.io$/.test(location.hostname) ? '' : '/api/quote';
+// VALIDATION BRANCH ONLY: public previews never submit, save, track, or contact anyone.
+// The repository browser harness intercepts all requests at oc.test; about:blank is
+// used by the isolated content tests. The Pages middleware independently blocks APIs.
+const VALIDATION_PREVIEW = !['', 'oc.test', 'localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+if (VALIDATION_PREVIEW) {
+  const notice = document.createElement('div');
+  notice.setAttribute('role', 'status');
+  notice.style.cssText = 'background:#fff3cd;color:#392c13;padding:12px;text-align:center;font-weight:bold;';
+  notice.textContent = 'READ-ONLY VALIDATION PREVIEW — use sample information only. No enquiries, messages, appointments or payments can be sent.';
+  document.body.prepend(notice);
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href]');
+    if (a && /^(mailto:|sms:|tel:)/i.test(a.getAttribute('href') || '')) e.preventDefault();
+  }, true);
+}
+
 const OFFICE = 'office@outsideconcepts.ca', PHONE = '(778) 909-1136', TEL = '+17789091136';
 // a usable phone number: 10 digits (Canada and the US), optionally +1 first and an extension after
 const phoneOK = v => /^1?[2-9]\d{2}[2-9]\d{6}$/.test(String(v || '').replace(/\s*(?:ext\.?|x|#)\s*\d{1,6}\s*$/i, '').replace(/\D/g, ''));
@@ -46,7 +62,7 @@ document.querySelectorAll('[data-one],[data-many]').forEach(g => {
 let tsKey = '', tsWidget = null, tsTok = '', tsWait = null, tsErr = '', tsNeedsTap = false;
 function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
 function tsInit(key) {
-  if (!key || !API || tsWidget != null) return; tsKey = key;
+  if (VALIDATION_PREVIEW || !key || !API || tsWidget != null) return; tsKey = key;
   window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, action: 'commercial', execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
     callback: t => { tsTok = t; tsErr = ''; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(t); } },
     'expired-callback': () => { tsTok = ''; },
@@ -93,6 +109,7 @@ function showDone(c, how, texted, inArea) {
 let sending = false;
 $('#cf').addEventListener('submit', async e => {
   e.preventDefault(); if (sending) return;
+  if (VALIDATION_PREVIEW) { $('#err').textContent = 'This is a read-only preview. Nothing was submitted.'; return; }
   const err = $('#err'); err.textContent = '';
   const v = id => $(id).value.trim();
   const c = { nm: v('#nm'), role: sel.role, org: v('#org'), mgmt: v('#mgmt'), ph: v('#ph'), em: v('#em') };
@@ -124,6 +141,7 @@ $('#cf').addEventListener('submit', async e => {
       try {
         const r = await fetch(API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body });
         clearTimeout(tmo); const j = await r.json().catch(() => ({}));
+        if (j.error === 'validation preview: submissions disabled') { sending = false; btn.disabled = false; err.textContent = 'This is a read-only preview. Nothing was submitted.'; return; }
         if (r.ok && j.ok) { sending = false; return showDone(c, 'form', j.text === 'sent', j.inArea); }
         if (r.status === 400 && j.error === 'missing scope') { sending = false; btn.disabled = false; return bad('#nt', 'Choose at least one service above (Not sure yet is fine), or describe what you need here.'); }
         if (r.status === 400 && j.error === 'missing contact') { sending = false; btn.disabled = false; return bad('#ph', 'Enter a phone number or email so we can reach you.'); }

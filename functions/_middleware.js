@@ -57,6 +57,13 @@ function quotePage(response, preview) {
 
 export async function onRequest({ request, next }) {
   const u = new URL(request.url);
+  // VALIDATION BRANCH ONLY. Fail closed before routing, even if preview credentials
+  // are accidentally present, and even on an unexpected deployment hostname.
+  if (u.pathname === '/api' || u.pathname.startsWith('/api/') || !['GET', 'HEAD'].includes(request.method)) {
+    return new Response(JSON.stringify({ ok: false, error: 'validation preview: submissions disabled' }), {
+      status: 403, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'x-oc-validation': 'read-only' }
+    });
+  }
   // the quote's own addresses: quote.<company domain> once it exists, and the Cloudflare address in use today
   const h = u.hostname;
   if (!(h.startsWith('quote.') || h === 'oc-quote.pages.dev' || h.endsWith('.oc-quote.pages.dev'))) return next();
