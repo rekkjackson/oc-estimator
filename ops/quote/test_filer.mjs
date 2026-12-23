@@ -570,5 +570,46 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   ok('OC-17 a described rural site with no number is accepted and flagged to verify', s5 === 200 && filed('OCQ-261218-K005').verify.length > 0, filed('OCQ-261218-K005').verify);
   const [s6] = await j(await post(cq('OCQ-261218-K006', { ad: '9 Beach Rd', pc: 'V9K 1A1' }, { wants: ['Not sure yet'] })));
   ok('OC-17 "Not sure yet" counts as a service', s6 === 200 && filed('OCQ-261218-K006').wants[0] === 'Not sure yet', filed('OCQ-261218-K006').wants); }
+// PAY-V65: actual filing handler, native-estimate receipt hint and pricing-only safety.
+{
+  const request = (freq='1w', first=false, timing='As soon as possible') => {
+    const p = payload([pageLine('mow', 'X', 5000, F0, { first, freq })]);
+    p.contact.wh = timing; return p;
+  };
+  const hint = r => r.body.onboarding === 'native-estimate-review';
+  delete env.NATIVE_ESTIMATE_HANDOFF;
+  let p = request(), r = await send(p);
+  ok('PAY-V65 feature defaults off; lead retained', r.status===200 && r.rec.priceCheck==='ok' && !hint(r));
+  env.NATIVE_ESTIMATE_HANDOFF = 'true';
+  for (const freq of ['1w','2w']) for (const first of [false,true]) {
+    p = request(freq,first); r = await send(p);
+    ok(`PAY-V65 real filed ${freq} first=${first} is eligible`, r.status===200 && hint(r) && r.rec.lines[0].freq===freq && r.rec.priceCheck==='ok',r.body);
+    ok(`PAY-V65 ${freq} first=${first}: no new visit or payment or altered pricing`, !r.rec.visit && !r.rec.payment && r.rec.billing.perVisit.subtotal===r.rec.lines[0].price && r.rec.billing.firstVisitExtra.subtotal===(r.rec.lines[0].firstCutExtra||0));
+    const before = puts, dup=await send(p);
+    ok(`PAY-V65 ${freq} first=${first}: retry keeps original lead, no new onboarding hint`, dup.status===200 && !hint(dup) && puts===before);
+  }
+  for(const [label,mutate] of [
+    ['pricing only',p=>p.contact.wh='Just getting prices for now'],
+    ['unspecified timing',p=>p.contact.wh=''],
+    ['unverified bot',p=>p.ts='invalid'],
+    ['wrong price +1 cent',p=>p.lines[0].price=Math.round((p.lines[0].price+.01)*100)/100],
+    ['wrong price -1 cent',p=>p.lines[0].price=Math.round((p.lines[0].price-.01)*100)/100],
+    ['stale price list',p=>p.priceList='old'],
+    ['mixed basket',p=>{p.lines.push({id:'patio',kind:'siteVisit',name:'Patio',tier:'Signature',q:300,unit:'sq ft',per:'once',t:'S'});p.book=['patio'];}],
+    ['email absent',p=>p.contact.em=''],
+    ['outside V9P',p=>{p.contact.pc='V9K 1A1';p.local=false;}]
+  ]) {
+    p=request();mutate(p);r=await send(p);
+    ok('PAY-V65 '+label+': held from native receipt, enquiry retained',r.status===200&&!hint(r)&&!!r.rec,r.body);
+  }
+  const before=JSON.stringify(store.get('leads/slots.json'));
+  const w=OCQ.visitWindows(P)[0];
+  p=payload([{id:'patio',kind:'siteVisit',name:'Patio',tier:'Signature',q:300,unit:'sq ft',per:'once',t:'S'}],{book:['patio'],visit:{date:w.date,part:w.part}});
+  p.contact.wh='Just getting prices for now';r=await send(p);
+  ok('PAY-V65 pricing-only direct POST with a conflicting site visit is saved without holding a slot',r.status===200&&!r.rec.visit&&!hint(r)&&JSON.stringify(store.get('leads/slots.json'))===before,r.body);
+  ok('PAY-V65 requested project scope preserved',r.rec.lines[0].id==='patio'&&r.rec.lines[0].kind==='siteVisit');
+  delete env.NATIVE_ESTIMATE_HANDOFF;
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

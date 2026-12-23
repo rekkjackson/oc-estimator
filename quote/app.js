@@ -603,8 +603,16 @@ function nextSteps(T) {
   const st = [{ t: 'Request sent', d: 'Reference ' + S.ref, done: true }];
   st.push(S.sent.texted ? { t: 'We texted you', d: 'From ' + PHONE + '. Save the number: that’s us.', done: true } : { t: onlyOut ? 'We reply' : 'We get in touch', d: onlyOut ? 'Honestly: whether we can help, or who we’d recommend.' : 'Within one business day, by text or email.' });
   if (T.check.length) st.push({ t: 'Send 3–4 photos', d: S.sent.texted ? 'Just reply to our text.' : 'Text them to ' + PHONE + '.' }, { t: 'Your price', d: 'Within one business day of your photos.' });
+  if (S.sent.c.wh === PRICING_ONLY) {
+    st.push({ t: 'Pricing information', d: 'We’ll confirm what information is needed for your price. No visit or work is booked.' });
+    return nextStepsList(st);
+  }
   if (visitIn) st.push({ t: 'Your site visit', d: S.sent.pendingVisit ? 'We’ll check availability and confirm a time with you.' : S.sent.visit ? S.sent.visit + '. We confirm the arrival time.' : 'At a time that suits you.' }, { t: 'Your written price', d: 'Sent after the visit.' });
-  if (!onlyOut) st.push(instant && !T.check.length && !visitIn ? { t: plan ? 'Your first visit' : 'Work day', d: plan ? 'Season visits run ' + SEASON().label + '.' : 'On a date we agree with you.' } : { t: 'Work begins', d: 'Once you’re happy with the price.' });
+  if (S.sent.nativeReview) st.push({ t: 'Review your official estimate', d: 'After we check your property and availability, we’ll send an estimate for you to review in Homeworks. If a payment method is required, add it securely there.' }, { t: 'Agree on service', d: 'Work starts only after you accept the estimate and we confirm availability.' });
+  else if (!onlyOut) st.push(instant && !T.check.length && !visitIn ? { t: plan ? 'Your first visit' : 'Work day', d: plan ? 'Season visits run ' + SEASON().label + '.' : 'On a date we agree with you.' } : { t: 'Work begins', d: 'Once you’re happy with the price.' });
+  return nextStepsList(st);
+}
+function nextStepsList(st) {
   const now = st.findIndex(x => !x.done);
   return `<div class="card nx"><h2>What happens next</h2><ol class="steps">${st.map((x, i) => `<li class="${x.done ? 'done' : i === now ? 'now' : ''}"><span class="n" aria-hidden="true">${x.done ? '✓' : i + 1}</span><span><b>${esc(x.t)}</b><small>${esc(x.d)}</small>${x.done ? '<span class="sr-only"> (done)</span>' : ''}</span></li>`).join('')}</ol></div>`;
 }
@@ -1171,7 +1179,7 @@ async function submit(e) {
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — photos' : ''}${T.book.length ? ' — site visit' : ''}`;
   let text = quoteText(L, T, c);
-  const wantsVisit = T.book.some(l => !l.outside) && S.visit ? S.visit : null, visitLabel = wantsVisit ? OCQ.visitLabel(P, wantsVisit.date, wantsVisit.part) : '';
+  const wantsVisit = c.wh !== PRICING_ONLY && T.book.some(l => !l.outside) && S.visit ? S.visit : null, visitLabel = wantsVisit ? OCQ.visitLabel(P, wantsVisit.date, wantsVisit.part) : '';
   if (visitLabel) text += '\nSite visit window requested: ' + visitLabel;
   sending = true; const btn = $('#go'); if (btn) btn.disabled = true;
   const unlock = () => { sending = false; const b2 = $('#go'); if (b2) b2.disabled = false; };
@@ -1193,7 +1201,7 @@ async function submit(e) {
         dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
         // sent: no reminder is needed any more (a copy already asked for still goes)
         if (r.ok && j.ok) { if (S.filed && S.remind) { S.remind = false; S.remindTo = ''; savePartial({ force: true, done: true }); }
-          sending = false; S.sent = { how: 'form', c, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent' }; render(); scrollTo(0, 0); step(); return; }
+          sending = false; S.sent = { how: 'form', c, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent', nativeReview: c.wh !== PRICING_ONLY && j.ref === S.ref && j.onboarding === 'native-estimate-review' }; render(); scrollTo(0, 0); step(); return; }
         if (r.status === 409) {   // the window filled (or closed) while they were typing: nothing was sent, offer the others
           sending = false; S.visit = null; S.slots = Array.isArray(j.slots) ? j.slots : null; S.c.nm = c.nm; S.c.ph = c.ph; S.c.em = c.em; S.c.ad = c.ad; S.c.nt = c.nt;
           go('book'); const vb = $('#visit'); if (vb) { vb.insertAdjacentHTML('afterbegin', '<div class="err" role="alert">That site visit time was just taken. Please pick another time, or choose no preference, then send again.</div>'); vb.scrollIntoView({ block: 'center' }); }
@@ -1236,15 +1244,15 @@ function icsHref(vw) {
 }
 function renderSent(T, L) {
   $('#bar').hidden = true;
-  const c = S.sent.c, next = T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
+  const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : S.sent.nativeReview ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
   let h = S.sent.how === 'form'
-    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
+    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
        <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
-  if (S.sent.how === 'form' && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
+  if (S.sent.how === 'form' && c.wh !== PRICING_ONLY && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
   if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
   else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
-  if (S.sent.how === 'form') h += nextSteps(T);
+  if (S.sent.how === 'form') { h += nextSteps(T); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> This is a service request, not an accepted estimate or a confirmed booking. You do not need to enter card details on this form.</div>'; }
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());

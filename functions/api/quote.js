@@ -19,6 +19,7 @@
 import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
+import { nativeReviewEligible, pricingOnly } from '../_native-review.mjs';
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 // the only answers kept for "How did you hear about us?" (same list as quote/app.js)
@@ -258,7 +259,7 @@ export async function onRequestPost({ request, env }) {
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer
   const file = `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`;
-  const want = q.visit && typeof q.visit === 'object' ? { date: clean(q.visit.date, 10), part: clean(q.visit.part, 4) } : null;
+  const want = !pricingOnly(rec.contact?.timing) && q.visit && typeof q.visit === 'object' ? { date: clean(q.visit.date, 10), part: clean(q.visit.part, 4) } : null;
   if (want && rec.lines.some(l => l.kind === 'siteVisit')) {
     if (OCQ.visitWindows(PRICES).some(w => w.date === want.date && w.part === want.part)) {
       // On retry, respect the original result even if a new token now passes.
@@ -280,7 +281,10 @@ export async function onRequestPost({ request, env }) {
   const text = ok === true && trusted && rec.visit?.held !== false ? await textBack(env, request, rec) : 'skipped';
   const visitHeld = ok === 'dup' && rec.visit
     ? (await findVisit(env, repo, file, rec, want).catch(() => false)) === true : rec.visit?.held;
-  return json({ ok: true, ref: rec.ref, text, visitHeld });
+  // Preserve lead filing even if the optional receipt hint cannot be evaluated.
+  let nativeReview = false;
+  try { nativeReview = nativeReviewEligible(env, rec, q, ok, PRICES.built); } catch { /* do not fail a saved lead */ }
+  return json({ ok: true, ref: rec.ref, text, visitHeld, ...(nativeReview ? { onboarding: 'native-estimate-review' } : {}) });
 }
 
 // Cloudflare Turnstile result for this send: 'off' (no secret), 'no token', 'passed' or 'failed verification'. The token
