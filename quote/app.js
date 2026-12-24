@@ -29,18 +29,11 @@ const newRef = () => 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g
 const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, remindTo: '', saved: null, pseq: 0, filed: false, sentChoice: '', started: Date.now(), f: { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }, sent: null, ref: newRef(), partials: 0, partialKey: '', visit: null, slots: null, slotsBusy: false,
   ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false, pair: {}, dropped: [], mkTo: '', mkBy: '', remindCopy: false };
 const $ = q => document.querySelector(q);
-const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1', CARD_KEEP = 'ocq-card-67', CARD_PILOT = 'ocq-card-pilot-67';
-let cardAvailable = false, cardPilot = '', clearRetiredReminder = false;
-// A private pilot invite can be provided in a fragment; it is removed immediately,
-// never included in campaign data, quote text, URL query strings or public storage.
-try {
-  const invite = new URLSearchParams(location.hash.slice(1)).get('card-pilot');
-  if (invite && /^[A-Za-z0-9_-]{43}$/.test(invite)) { sessionStorage.setItem(CARD_PILOT,invite); history.replaceState(history.state,'',location.pathname+location.search); }
-  cardPilot=sessionStorage.getItem(CARD_PILOT)||'';
-} catch { /* normal quote remains available */ }
+const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1', CARD_KEEP = 'ocq-card-67';
+let cardAvailable = false, clearRetiredReminder = false;
 function loadCardAvailability() {
   if(!API || location.origin !== 'https://oc-quote.pages.dev' || window.top!==window.self) return;
-  fetch('/api/card-setup',{cache:'no-store',headers:cardPilot?{'X-OC-Card-Pilot':cardPilot}:{}}).then(r=>r.ok?r.json():null).then(j=>{
+  fetch('/api/card-setup',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
     cardAvailable=j?.enabled===true;
     // Do not replace a live dialog or the customer's submission in progress.
     if(cardAvailable&&P&&!sending&&!S.sent&&!$('#card-review-dialog')&&S.step==='contact')render();
@@ -853,7 +846,7 @@ function totalsTable(T) {
   return h ? `<table class="sum">${h}</table>` : '';
 }
 // Informational only: the quote never collects cards or confirms acceptance.
-// Match the narrow fully priced mowing pilot; no payment API or eligibility decision here.
+// Match the narrow fully priced mowing scope; no payment API or eligibility decision here.
 function mowingPaymentScope(L, T) {
   return mode() === 'local' && pcNorm(S.pc).startsWith('V9P ') && L.length === 1 &&
     L[0].id === 'mow' && !L[0].book && !L[0].check && !L[0].outside && !L[0].s.unsure &&
@@ -1205,8 +1198,8 @@ function showCardReview(c,L,T) {
     <div class="mrow card-due"><b>Due today</b><b>$0.00</b></div>
     <div class="card-review-contact"><b>${esc(c.nm)}</b><p>${esc(c.em)}${c.ph?` · ${esc(c.ph)}`:''}</p><p>${esc(c.ad)}, ${esc(c.pc)}</p></div>
     <label class="chk"><input type="checkbox" id="card-consent"><span>I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
-    <div class="note card-secure">Secure card setup on Stripe. Your bank may ask you to verify.</div>
-    <div class="err" role="alert" id="card-review-error"></div><button type="button" class="btn" id="card-continue" disabled>Continue to Stripe</button><button type="button" class="btn ghost" id="card-later">Send request only</button>`;
+    <div class="note card-secure">Verify your email, then add your card on Stripe.</div>
+    <div class="err" role="alert" id="card-review-error"></div><button type="button" class="btn" id="card-continue" disabled>Email me a code</button><button type="button" class="btn ghost" id="card-later">Send request only</button>`;
   document.body.appendChild(d);const consent=$('#card-consent'),go=$('#card-continue');
   consent.onchange=()=>{go.disabled=!consent.checked;};
   d.addEventListener('close',()=>d.remove(),{once:true});$('#card-edit').onclick=()=>d.close();
@@ -1214,7 +1207,7 @@ function showCardReview(c,L,T) {
   go.onclick=()=>{
     if(!consent.checked||sending)return;
     // A capability must survive the same-tab redirect. Never proceed if private storage is blocked.
-    let p;try{p=JSON.parse(sessionStorage.getItem(CARD_KEEP)||'null');if(!p||p.ref!==S.ref||!p.proof)p={ref:S.ref,month:'20'+S.ref.slice(4,6)+'-'+S.ref.slice(6,8),proof:cardProof(),stage:'start'};sessionStorage.setItem(CARD_KEEP,JSON.stringify(p));}catch{$('#card-review-error').textContent='Card setup unavailable. You can still send your request.';return;}
+    let p;try{p=JSON.parse(sessionStorage.getItem(CARD_KEEP)||'null');if(!p||p.ref!==S.ref||!p.proof)p={ref:S.ref,month:'20'+S.ref.slice(4,6)+'-'+S.ref.slice(6,8),proof:cardProof(),stage:'send_code'};sessionStorage.setItem(CARD_KEEP,JSON.stringify(p));}catch{$('#card-review-error').textContent='Card setup unavailable. You can still send your request.';return;}
     d.close();submit({preventDefault(){}},true);
   };
   if(typeof d.showModal==='function')d.showModal();else{d.remove();$('#err').textContent='Card setup unavailable. Please send your request.';}
@@ -1239,7 +1232,7 @@ async function submit(e, cardIntent=false) {
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   if (e.submitter?.id==='card-review') {
     if(!cardContactAvailable(L,T))return bad('em','Card setup is unavailable for this request. You can still send your request.');
-    if(!EM_RE.test(c.em))return bad('em','Please enter your email to save a payment method.');
+    if(!EM_RE.test(c.em)||c.em.length>160||c.em.includes('..')||!/^[a-z0-9_+%-][a-z0-9._+%-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$/i.test(c.em))return bad('em','Enter a valid email to receive your code.');
     showCardReview(c,L,T);return;
   }
   let card = null;
@@ -1258,7 +1251,7 @@ async function submit(e, cardIntent=false) {
     const ts = await tsToken(); err.textContent = 'Sending…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
     // same reference on every attempt, so a request that did arrive is never filed twice
     const payload = { kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: !!mkAddr(), marketingEmail: mkAddr(), lines: sysLines(L), pairs: pairsOut(), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' };
-    if(card)payload.cardConsent={version:'card-save-v2',accepted:true,proof:card.proof,...(cardPilot?{pilot:cardPilot}:{})};
+    if(card)payload.cardConsent={version:'card-save-v2',accepted:true,proof:card.proof,verifyEmail:true};
     for (let attempt = 1; attempt <= 2; attempt++) {
       // Verification tokens are single-use, including after a failed storage attempt.
       if (attempt > 1) payload.ts = await tsToken();
@@ -1275,7 +1268,7 @@ async function submit(e, cardIntent=false) {
           if(card&&j.ref===S.ref&&j.cardSetup?.ref===S.ref&&j.cardSetup.month===card.month){
             // Only the exact server-filed receipt authorizes progression. Keep the capability
             // in this tab, never in the redirect URL. The quote draft is no longer needed.
-            try{sessionStorage.setItem(CARD_KEEP,JSON.stringify({...card,stage:'start',filed:true}));sessionStorage.removeItem(KEEP);sessionStorage.removeItem(CARD_PILOT);location.assign('/quote/card-return.html');return;}catch{/* saved lead still gets normal receipt */}
+            try{sessionStorage.setItem(CARD_KEEP,JSON.stringify({...card,stage:'send_code',filed:true}));sessionStorage.removeItem(KEEP);location.assign('/quote/card-return.html');return;}catch{/* saved lead still gets normal receipt */}
           }
           if(card){try{sessionStorage.removeItem(CARD_KEEP);}catch{}}
           sending = false; S.sent = { how: 'form', c, cardDeferred:!!card, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent', nativeReview: c.wh !== PRICING_ONLY && j.ref === S.ref && j.onboarding === 'native-estimate-review' }; render(); scrollTo(0, 0); step(); return; }

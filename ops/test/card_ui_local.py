@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual v67 DOM, review, quote payload and return script; isolated browser document.
+"""Actual v68 DOM, review, quote payload and return script; isolated browser document.
 Only origin/navigation and provider transports are replaced. No real records/cards.
 """
 import json,re,os,pathlib,sys
@@ -29,6 +29,8 @@ mock='''({prices,variant,stored})=>{
   if(url==='/api/quote')return new Response(JSON.stringify({ok:true,ref:q.ref,text:'off',...(q.cardConsent&&window.__variant!=='mismatch'?{cardSetup:{ref:q.ref,month:'20'+q.ref.slice(4,6)+'-'+q.ref.slice(6,8)}}:{})}));
   if(url==='/api/card-setup'){
    const quote={ref:window.__variant==='wrongref'?'OCQ-000000-WRNG':q.ref,frequency:'2w',area:5000,perVisit:107.84,firstExtra:0};
+   if(q.action==='send_code')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'sent',quote}));
+   if(q.action==='start'&&q.code!=='012345')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'invalid',quote}));
    if(q.action==='start')return new Response(JSON.stringify({ok:true,state:'checkout',url:window.__variant==='badurl'?'https://wrong.example/pay/x':'https://checkout.stripe.com/c/pay/cs_test_qa',quote}));
    if(q.action==='cancel')return new Response(JSON.stringify({ok:true,state:'office_review',quote}));
    return new Response(JSON.stringify({ok:true,state:window.__saved?'card_saved':'pending',quote,...(window.__saved?{card:{brand:'visa',last4:'4242'}}:{})}));
@@ -107,6 +109,12 @@ with sync_playwright() as p:
  assert stored
  for variant in ['ok','badurl','wrongref','missing']:
   c,pg,errors=page(390,variant,stored if variant!='missing' else {},'card-return.html')
+  if variant in ['ok','badurl']:
+   pg.wait_for_selector('#email-code')
+   check('one-time email input before Stripe '+variant,pg.locator('#email-code').get_attribute('autocomplete')=='one-time-code' and pg.evaluate('window.__nav.length')==0)
+   pg.fill('#email-code','999999');pg.press('#email-code','Enter');pg.wait_for_selector('text=incorrect or expired')
+   check('invalid code cannot navigate '+variant,pg.evaluate('window.__nav.length')==0)
+   pg.fill('#email-code','012345');pg.press('#email-code','Enter')
   if variant=='ok':
    pg.wait_for_function('window.__nav.length===1');ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
    check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/c/pay/cs_test_qa' and ctx['stage']=='return')
@@ -119,5 +127,5 @@ with sync_playwright() as p:
   c.close()
  # finish later from a genuinely pending context; no implication of provider cancellation.
  ctx=json.loads(stored['ocq-card-67']);ctx['stage']='return';c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-defer');pg.click('#card-defer');pg.wait_for_selector('#card-done');check('finish later retains request and does not claim success','Your request is in' in pg.locator('#card-status').inner_text() and pg.evaluate("window.__requests.some(q=>q.action==='cancel')"));c.close();b.close()
-print(f'{sum(ok for _,ok in checks)}/{len(checks)} v67 browser checks passed (origin/navigation simulated)')
+print(f'{sum(ok for _,ok in checks)}/{len(checks)} v68 browser checks passed (origin/navigation simulated)')
 sys.exit(0 if all(ok for _,ok in checks) else 1)

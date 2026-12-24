@@ -1,4 +1,5 @@
 import { getOAuthToken, oauthConfigured, oauthOrigin } from '../_card-oauth.mjs';
+import { emailVerification } from '../_card-email.mjs';
 import PRICES from '../../quote/prices.json';
 import { cardEnabled, cardVisible, cardService, githubCardStore } from '../_card-onboarding.mjs';
 import { cardProvider, tokenReady } from '../_card-provider.mjs';
@@ -21,12 +22,13 @@ export async function onRequestPost({request,env}){
   let body;try{
     if(Number(request.headers.get('content-length')||0)>2048)return denied();
     const rd=request.body?.getReader();if(!rd)return denied();let n=0,parts=[];for(;;){const {value,done}=await rd.read();if(done)break;n+=value.length;if(n>2048){await rd.cancel();return denied();}parts.push(value);}const bytes=new Uint8Array(n);let o=0;for(const p of parts){bytes.set(p,o);o+=p.length;}body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-    if(!body||Array.isArray(body)||Object.keys(body).some(k=>!['action','ref','month','proof'].includes(k)))return denied();
+    if(!body||Array.isArray(body)||Object.keys(body).some(k=>!['action','ref','month','proof','code'].includes(k)))return denied();
+    if(Object.hasOwn(body,'code') && (body.action!=='start'||typeof body.code!=='string'||!/^\d{6}$/.test(body.code)))return denied();
     if(typeof caches!=='undefined'){
       const ip=request.headers.get('cf-connecting-ip')||'unknown',ck=new Request('https://rate.limit/card-onboarding/'+encodeURIComponent(ip));const old=await caches.default.match(ck),count=old?(Number(await old.text())||0)+1:1;await caches.default.put(ck,new Response(String(count),{headers:{'cache-control':'max-age=60'}}));if(count>20)return json({ok:false,state:'try_later'},429);
     }
     if(!await tokenReady(env))return json({ok:false,state:'try_later'},503);
-    const service=cardService({store:githubCardStore(env),hw:cardProvider(env),key:env.CARD_ON_FILE_KEY,priceList:PRICES.built});
+    const service=cardService({email:emailVerification(env,request),store:githubCardStore(env),hw:cardProvider(env),key:env.CARD_ON_FILE_KEY,priceList:PRICES.built});
     const out=await service(body);return json(out,out.ok?200:403);
   }catch{return json({ok:false,state:'try_later'},503);}
 }

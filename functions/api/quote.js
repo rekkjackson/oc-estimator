@@ -281,7 +281,7 @@ export async function onRequestPost({ request, env }) {
   // a repeat send of a quote already filed never texts the customer a second time
   // A retry may have a fresh verification result. Only confirm a hold on the
   // exact window saved by the original request. Never send a second text.
-  const text = ok === true && trusted && !rec.cardSetup && rec.visit?.held !== false ? await textBack(env, request, rec) : 'skipped';
+  const text = ok === true && trusted && !q.cardConsent && !rec.cardSetup && rec.visit?.held !== false ? await textBack(env, request, rec) : 'skipped';
   const visitHeld = ok === 'dup' && rec.visit
     ? (await findVisit(env, repo, file, rec, want).catch(() => false)) === true : rec.visit?.held;
   // Preserve lead filing even if the optional receipt hint cannot be evaluated.

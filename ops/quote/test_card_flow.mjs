@@ -6,18 +6,42 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
-import {GATE,VERSION,validHostedURL} from '../../functions/_card-onboarding.mjs';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {oauthStart,oauthCallback} from '../../functions/_card-oauth.mjs';
+import {claimMail,emailVerification} from '../../functions/_card-email.mjs';
+import {GATE,GATE_VERSION,VERSION,validHostedURL} from '../../functions/_card-onboarding.mjs';
 const require=createRequire(import.meta.url), OCE=require('../../engine.js'), OCQ=require('../../quote/quote.js'), P=require('../../quote/prices.json'), E=OCE.Engine(P);
 const filer=await import(pathToFileURL(path.resolve(process.argv[2]))), card=await import(pathToFileURL(path.resolve(process.argv[3])));
-const SITE='https://oc-quote.pages.dev', key=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'), pilot=key();
-const cfg={GITHUB_TOKEN:'synthetic-lead-repo',TURNSTILE_SECRET:'synthetic-turnstile',CARD_ON_FILE_V67:'true',CARD_ON_FILE_MODE:'pilot',CARD_ON_FILE_PILOT_KEY:pilot,CARD_ON_FILE_PILOT_EMAIL:'new@example.test',CARD_ON_FILE_INTAKE_ACK:VERSION,CARD_ON_FILE_COMMS_ACK:VERSION,CARD_ON_FILE_KEY:key(),HW_ONBOARDING_COMPANY_ID:'42',HW_ONBOARDING_TOKEN:'synthetic-provider-token',HW_ONBOARDING_TOKEN_EXPIRES_AT:new Date(Date.now()+3600e3).toISOString()};
+const SITE='https://oc-quote.pages.dev', key=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+const db = new DatabaseSync(':memory:');
+for(const type of ['auth','email']) db.exec(readFileSync(new URL('./card-'+type+'.sql',import.meta.url),'utf8'));
+const cfg={
+  GITHUB_TOKEN:'synthetic-lead-repo', TURNSTILE_SECRET:'synthetic-turnstile', CARD_ON_FILE_MODE:'production',
+  CARD_ON_FILE_INTAKE_ACK:VERSION,CARD_ON_FILE_COMMS_ACK:'codes-only-v68',CARD_ON_FILE_KEY:key(),
+  HW_ONBOARDING_COMPANY_ID:'301',HW_ONBOARDING_USER_ID:'350',HW_AUTH_KEY:key(),CARD_MAIL_DEPLOYMENT:'A'.repeat(60),
+  HW_AUTH_DB:{prepare(sql){const stmt=db.prepare(sql);return {bind(...args){return {
+    async first(){return stmt.get(...args)||null;},
+    async run(){return {success:true,meta:{changes:stmt.run(...args).changes}};}
+  };}};}}
+};
+const bootstrap=async url=>{
+  if(url.endsWith('/oauth/register'))return json(200,{client_id:'synthetic-client'});
+  if(url.endsWith('/oauth/token'))return json(200,{access_token:'synthetic-provider-token',refresh_token:'synthetic-refresh-token',expires_in:3600});
+  if(url.endsWith('/graphql'))return json(200,{data:{company,currentUser:{id:350}}});
+  throw Error('unexpected');
+};
+let envelope=null;const codes=new Map();
 let env={...cfg},files=new Map(),versions=new Map(),calls=[],people=new Map(),scanExtra={},failAt='',setupPatch={},syncPatch={},cardPresent=false,readbackPatch={},delayAt='',sequence=0,active=null,networkCalls=0;
 const json=(status,v)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
-const company={id:42,currency:'CAD',paymentMethodRequired:true};
+const company={id:301,currency:'CAD',paymentMethodRequired:true};
 const clone=v=>structuredClone(v);
 const stored=ref=>[...files.entries()].find(([p])=>p.endsWith('/'+ref+'.json'))?.[1];
 const recordPath=ref=>[...files.keys()].find(p=>p.endsWith('/'+ref+'.json'));
-function reset(){env={...cfg};files.clear();versions.clear();calls=[];people.clear();scanExtra={};failAt='';setupPatch={};syncPatch={};cardPresent=false;readbackPatch={};delayAt='';active=null;}
+const authURL=new URL(await oauthStart(cfg,{fetchImpl:bootstrap}));
+await oauthCallback(cfg,{code:'test',state:authURL.searchParams.get('state')},{fetchImpl:bootstrap});
+cfg.CARD_ON_FILE_V67='true';
+function reset(){env={...cfg};files.clear();versions.clear();files.set(GATE,{state:'free',version:GATE_VERSION});versions.set(GATE,'initial');db.exec('DELETE FROM card_email_challenge');codes.clear();envelope=null;calls=[];people.clear();scanExtra={};failAt='';setupPatch={};syncPatch={};cardPresent=false;readbackPatch={};delayAt='';active=null;}
 function opCount(op){return calls.filter(c=>c.op===op).length;}
 const sessionId='cs_test_synthetic_session_12345';
 const hosted='https://checkout.stripe.com/c/pay/'+sessionId+'#synthetic';
@@ -30,8 +54,19 @@ globalThis.fetch=async(url,opt={})=>{
     const d=JSON.parse(opt.body);if(files.has(p)&&d.sha!==versions.get(p))return json(d.sha?409:422,{});if(!files.has(p)&&d.sha)return json(409,{});
     const v='sha-'+(++sequence);files.set(p,JSON.parse(Buffer.from(d.content,'base64').toString()));versions.set(p,v);return json(201,{content:{sha:v}});
   }
+  if(u.startsWith('https://script.google.com/macros/s/')){
+    const body=JSON.parse(opt.body);
+    const clock=db.prepare('SELECT MAX(issued) AS time FROM card_email_challenge').get().time;
+    assert(!await claimMail(env,{...body,to:'other@example.test'},clock));
+    assert(await claimMail(env,body,clock));assert(!await claimMail(env,body,clock));
+    envelope=body;
+    return new Response(null,{status:302,headers:{location:'https://script.googleusercontent.com/macros/echo?synthetic=1'}});
+  }
+  if(u.startsWith('https://script.googleusercontent.com/macros/echo?')){
+    assert.equal(opt.method,'GET');assert(!opt.body);return new Response('sent');
+  }
   if(u==='https://api.home.works/graphql'){
-    const b=JSON.parse(opt.body),v=b.variables||{},op=b.query.match(/(?:query|mutation)\s+(\w+)/)?.[1];calls.push({op,v:clone(v)});assert.equal(opt.headers.authorization,'Bearer '+env.HW_ONBOARDING_TOKEN);
+    const b=JSON.parse(opt.body),v=b.variables||{},op=b.query.match(/(?:query|mutation)\s+(\w+)/)?.[1];calls.push({op,v:clone(v)});assert.equal(opt.headers.authorization,'Bearer synthetic-provider-token');
     if(delayAt===op)await new Promise(r=>setTimeout(r,60));
     if(failAt===op)throw Error('synthetic timeout');
     if(op==='OnboardIdentity')return json(200,{data:{company,active:[...people.values()].map(clone),deleted:[],p1:[],p2:[],p3:[],...scanExtra}});
@@ -53,25 +88,71 @@ function payload({freq='2w',first=false,over={},contact={},proof=key()}={}){
   const o=P.offerings.find(x=>x.id==='mow'),l=OCQ.line(E,o,'X',5000,factors,{freq,first,times:1}),line={id:'mow',kind:'priced',name:o.name,tier:'',q:5000,unit:'sq ft',per:'visit',t:l.tier,first:!!(l.first&&l.firstSell),freq:l.freq,times:l.times||1,price:l.sell,parts:l.parts,ans:{lawnlook:'open',reach:'yes'}};
   if(l.first&&l.firstSell)line.firstCutExtra=Math.round((l.firstSell-l.sell)*100)/100;
   const ref='OCQ-'+new Date().toISOString().slice(2,10).replaceAll('-','')+'-'+(++n).toString(36).toUpperCase().padStart(4,'0');
-  return {kind:'quote',ref,contact:{nm:'Synthetic New Customer',ph:'250 555 0199',em:'new@example.test',ad:'123 Fictional Street',pc:'V9P 2M9',wh:'Start of the season (mid-March)',...contact},local:true,area:'Parksville',freeVisit:true,subject:'Synthetic quote',text:'Synthetic quote',marketing:false,lines:[line],pairs:[],book:[],check:[],outside:[],f:factors,visit:null,track:{src:'isolated-qa'},page:'/quote/',priceList:P.built,elapsedMs:60000,ts:'valid',botcheck:'',cardConsent:{version:'card-save-v2',accepted:true,proof,pilot},...over};
+  return {kind:'quote',ref,contact:{nm:'Synthetic New Customer',ph:'250 555 0199',em:'new@example.test',ad:'123 Fictional Street',pc:'V9P 2M9',wh:'Start of the season (mid-March)',...contact},local:true,area:'Parksville',freeVisit:true,subject:'Synthetic quote',text:'Synthetic quote',marketing:false,lines:[line],pairs:[],book:[],check:[],outside:[],f:factors,visit:null,track:{src:'isolated-qa'},page:'/quote/',priceList:P.built,elapsedMs:60000,ts:'valid',botcheck:'',cardConsent:{version:'card-save-v2',accepted:true,proof,verifyEmail:true},...over};
 }
 const post=(url,body,origin=SITE,headers={})=>new Request(url,{method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(body)});
 async function quote(p){const r=await filer.onRequestPost({env,request:post(SITE+'/api/quote',p)});return {status:r.status,body:await r.json()};}
-async function setup(p,action='start',patch={}){const r=await card.onRequestPost({env,request:post(SITE+'/api/card-setup',{action,ref:p.ref,month:'20'+p.ref.slice(4,6)+'-'+p.ref.slice(6,8),proof:p.cardConsent.proof,...patch})});return {status:r.status,body:await r.json()};}
-async function ready(p=payload()){const r=await quote(p);assert.equal(r.status,200);assert.equal(r.body.cardSetup?.ref,p.ref,JSON.stringify(r.body));assert.equal(stored(p.ref).cardSetup.state,'reserved');return p;}
+async function setup(p,action='start',patch={}){const r=await card.onRequestPost({env,request:post(SITE+'/api/card-setup',{action,ref:p.ref,month:'20'+p.ref.slice(4,6)+'-'+p.ref.slice(6,8),proof:p.cardConsent.proof,...(action==='start'?{code:codes.get(p.ref)}:{}),...patch})});return {status:r.status,body:await r.json()};}
+async function ready(p=payload(),send=true){const r=await quote(p);assert.equal(r.status,200);assert.equal(r.body.cardSetup?.ref,p.ref,JSON.stringify(r.body));assert.equal(stored(p.ref).cardSetup.state,'reserved');
+  if(send){const r=await setup(p,'send_code');assert.equal(r.body.delivery,'sent');codes.set(p.ref,envelope.code);}
+  return p;}
 async function started(p=payload()){await ready(p);const r=await setup(p);assert.equal(r.body.state,'checkout',JSON.stringify(r.body));return p;}
 function unblockCheck(p){stored(p.ref).cardSetup.nextCheckAt=0;}
 let passed=0,failed=0;
 async function test(name,fn){reset();try{await fn();console.log('ok   '+name);passed++;}catch(e){console.error('FAIL '+name+': '+e.message);failed++;}}
 await test('feature off: ordinary lead saved, no consent marker or provider activity',async()=>{env.CARD_ON_FILE_V67='false';const p=payload(),r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);assert.equal(calls.length,0);});
-await test('pilot visibility needs secret header; preview always disabled',async()=>{for(const [url,h,expect] of [[SITE+'/api/card-setup',{},false],[SITE+'/api/card-setup',{'x-oc-card-pilot':pilot},true],['https://test.oc-quote.pages.dev/api/card-setup',{'x-oc-card-pilot':pilot},false]]){const r=await card.onRequestGet({env,request:new Request(url,{headers:h})});assert.equal((await r.json()).enabled,expect);}assert.equal(calls.length,0);});
-await test('public mode is locked even with a long-lived provider binding',async()=>{env.CARD_ON_FILE_MODE='public';env.HW_ONBOARDING_AUTH={fetch:async()=>{throw Error('must not call');}};const r=await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')});assert.equal((await r.json()).enabled,false);});
-await test('public mode rejects a temporary static token',async()=>{env.CARD_ON_FILE_MODE='public';const r=await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')});assert.equal((await r.json()).enabled,false);});
-for(const field of ['CARD_ON_FILE_INTAKE_ACK','CARD_ON_FILE_COMMS_ACK','CARD_ON_FILE_KEY','HW_ONBOARDING_TOKEN','TURNSTILE_SECRET'])await test('missing '+field+' leaves ordinary lead path',async()=>{delete env[field];const p=payload();const r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);});
-for(const [name,mutate] of [['pilot key wrong',p=>p.cardConsent.pilot=key()],['pilot email wrong',p=>p.contact.em='other@example.test'],['consent unchecked',p=>p.cardConsent.accepted=false],['consent version stale',p=>p.cardConsent.version='old'],['invalid capability',p=>p.cardConsent.proof='guess'],['price only',p=>p.contact.wh='Just getting prices for now'],['timing unspecified',p=>p.contact.wh=''],['outside V9P',p=>{p.contact.pc='V9K 1A1';p.local=false;}],['bot failed',p=>p.ts='bad'],['honeypot',p=>p.botcheck='spam'],['wrong price by one cent',p=>p.lines[0].price+=.01],['stale list',p=>p.priceList='old'],['contradictory visit',p=>p.visit={date:'2027-01-01',part:'am'}],['PO box address',p=>p.contact.ad='PO Box 12'],['mixed basket',p=>{p.lines.push({id:'patio',kind:'siteVisit',q:300,tier:'Signature',t:'S',per:'once'});p.book=['patio'];}]])await test(name+' retains quote but denies setup',async()=>{const p=payload();mutate(p);const r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);assert.equal(calls.length,0);});
-await test('actual biweekly quote: $102.70 plus $5.14 GST; consent durable before any CRM mutation',async()=>{const p=await ready();const r=stored(p.ref);assert.equal(r.billing.perVisit.total,107.84);assert.equal(r.billing.firstVisitExtra.total,0);assert.equal(r.cardSetup.officeHold,true);assert.equal(calls.length,0);assert(!JSON.stringify(r).includes(p.cardConsent.proof));assert(!JSON.stringify(r).includes(pilot));});
+await test('production needs no invitation and preview is always disabled',async()=>{
+ for(const [url,expect] of [[SITE+'/api/card-setup',true],['https://test.oc-quote.pages.dev/api/card-setup',false]]){
+ const r=await card.onRequestGet({env,request:new Request(url)});assert.deepEqual(await r.json(),{enabled:expect});}
+ assert.equal(calls.length,0);
+});
+await test('missing gate hides setup and is never recreated',async()=>{
+ files.delete(GATE);const r=await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')});
+ assert.equal((await r.json()).enabled,false);const p=await ready(payload(),false);assert.equal((await setup(p,'send_code')).body.state,'office_review');assert(!envelope);assert(!files.has(GATE));assert(!calls.length);
+});
+await test('static token cannot replace production OAuth',async()=>{
+ delete env.HW_AUTH_DB;env.HW_ONBOARDING_TOKEN='synthetic-provider-token';env.HW_ONBOARDING_TOKEN_EXPIRES_AT=new Date(Date.now()+3600e3).toISOString();
+ const r=await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')});assert.equal((await r.json()).enabled,false);
+});
+await test('no code, wrong code, guessed flags and wrong browser cannot create a record',async()=>{
+ const p=await ready(payload(),false);
+ assert.equal((await setup(p)).body.state,'verify_email');
+ assert.equal((await setup(p,'start',{emailVerifiedAt:new Date().toISOString()})).status,403);
+ assert.equal((await setup(p,'send_code',{proof:key()})).status,403);
+ assert(!envelope);
+ assert.equal((await setup(p,'send_code')).body.delivery,'sent');
+ const wrong=envelope.code==='123456'?'654321':'123456';
+ for(let i=0;i<5;i++) assert.equal((await setup(p,'start',{code:wrong})).body.delivery,'invalid');
+ assert.equal((await setup(p,'start',{code:envelope.code})).body.delivery,'invalid');
+ assert.equal((await setup(p,'send_code')).body.delivery,'limited');
+ assert(!calls.length);
+});
+await test('email expiry, digest-only storage, one-use and quote binding',async()=>{
+ const a=await ready(),b=await ready(payload(),false);
+ const v=emailVerification(env,new Request(SITE)),code=envelope.code;
+ const row=db.prepare('SELECT * FROM card_email_challenge').get();
+ assert(!Object.values(row).includes(code)&&!Object.values(row).includes(envelope.to)&&!Object.values(row).includes(envelope.ticket));
+ assert(!await v.verify(stored(b.ref),code));
+ assert(!await v.verify(stored(a.ref),code,row.issued+600001));
+ assert(await v.verify(stored(a.ref),code));
+ assert(!await v.verify(stored(a.ref),code));
+ assert(!calls.length);
+});
+await test('resend invalidates earlier codes and limits per address across quotes',async()=>{
+ const a=await ready(), v=emailVerification(env,new Request(SITE)), now=Date.now();
+ const code=envelope.code;
+ assert.equal(await v.send(stored(a.ref),now+61000),'sent');
+ if(code!==envelope.code)assert(!await v.verify(stored(a.ref),code,now+62000));
+ assert.equal(await v.send(stored(a.ref),now+122000),'sent');
+ const b=await ready(payload(),false);
+ assert.equal(await v.send(stored(b.ref),now+183000),'limited');
+ assert(!calls.length);
+});
+for(const field of ['CARD_ON_FILE_INTAKE_ACK','CARD_ON_FILE_COMMS_ACK','CARD_ON_FILE_KEY','HW_AUTH_DB','CARD_MAIL_DEPLOYMENT','TURNSTILE_SECRET'])await test('missing '+field+' leaves ordinary lead path',async()=>{delete env[field];const p=payload();const r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);});
+for(const [name,mutate] of [['no requested code',p=>p.cardConsent.verifyEmail=false],['multiple mail recipients',p=>p.contact.em='a,b@example.test'],['old private invitation',p=>p.cardConsent.pilot=key()],['consent unchecked',p=>p.cardConsent.accepted=false],['consent version stale',p=>p.cardConsent.version='old'],['invalid capability',p=>p.cardConsent.proof='guess'],['price only',p=>p.contact.wh='Just getting prices for now'],['timing unspecified',p=>p.contact.wh=''],['outside V9P',p=>{p.contact.pc='V9K 1A1';p.local=false;}],['bot failed',p=>p.ts='bad'],['honeypot',p=>p.botcheck='spam'],['wrong price by one cent',p=>p.lines[0].price+=.01],['stale list',p=>p.priceList='old'],['contradictory visit',p=>p.visit={date:'2027-01-01',part:'am'}],['PO box address',p=>p.contact.ad='PO Box 12'],['mixed basket',p=>{p.lines.push({id:'patio',kind:'siteVisit',q:300,tier:'Signature',t:'S',per:'once'});p.book=['patio'];}]])await test(name+' retains quote but denies setup',async()=>{const p=payload();mutate(p);const r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);assert.equal(calls.length,0);});
+await test('actual biweekly quote: $102.70 plus $5.14 GST; consent durable before any CRM mutation',async()=>{const p=await ready();const r=stored(p.ref);assert.equal(r.billing.perVisit.total,107.84);assert.equal(r.billing.firstVisitExtra.total,0);assert.equal(r.cardSetup.officeHold,true);assert.equal(calls.length,0);assert(!JSON.stringify(r).includes(p.cardConsent.proof));assert(!JSON.stringify(r).includes(envelope.ticket));});
 await test('weekly recovery price eligible, separately calculated, no visit',async()=>{const p=await ready(payload({freq:'1w',first:true}));const r=stored(p.ref);assert.equal(r.billing.perVisit.subtotal,79);assert.equal(r.billing.firstVisitExtra.subtotal,39.5);assert.equal(r.billing.firstVisitExtra.total,41.48);assert.equal(r.visit,undefined);});
-await test('same saved reference and consent retries return same receipt without extra file',async()=>{const p=await ready(),r=await quote(p);assert.equal(r.body.cardSetup.ref,p.ref);assert.equal(files.size,1);assert.equal(calls.length,0);});
+await test('same saved reference and consent retries return same receipt without extra file',async()=>{const p=await ready(),r=await quote(p);assert.equal(r.body.cardSetup.ref,p.ref);assert.equal(files.size,2);assert.equal(calls.length,0);});
 await test('same ref different proof or changed identity cannot resume another session',async()=>{const p=await ready(),other=clone(p);other.cardConsent.proof=key();assert(!(await quote(other)).body.cardSetup);other.cardConsent.proof=p.cardConsent.proof;other.contact.ad='999 Other Street';assert(!(await quote(other)).body.cardSetup);assert.equal(calls.length,0);});
 await test('exact stored quote and token required; reference alone, wrong proof, wrong month denied',async()=>{const p=await ready();for(const patch of [{proof:key()},{proof:''},{month:'2026-01'},{ref:'OCQ-261224-XXXX'},{customerId:999}])assert.equal((await setup(p,'start',patch)).status,403);assert.equal(calls.length,0);});
 await test('cross-origin and unsupported content type rejected',async()=>{const p=await ready();for(const req of [post(SITE+'/api/card-setup',{action:'start',ref:p.ref,month:'2026-12',proof:p.cardConsent.proof},'https://attacker.invalid'),post(SITE+'/api/card-setup',{},SITE,{'content-type':'text/plain'})])assert.equal((await card.onRequestPost({env,request:req})).status,403);assert.equal(calls.length,0);});
@@ -81,8 +162,8 @@ await test('fresh customer, property, and hosted setup: exactly one each; encryp
 await test('provider pending never claims saved; successful sync + fresh read-back gives masked card',async()=>{const p=await started();let r=await setup(p,'check');assert.equal(r.body.state,'pending');assert(!r.body.card);cardPresent=true;unblockCheck(p);r=await setup(p,'check');assert.equal(r.body.state,'card_saved');assert.deepEqual(r.body.card,{brand:'visa',last4:'4242'});assert.equal(r.body.quote.perVisit,107.84);const m=stored(p.ref).cardSetup;assert.equal(m.officeHold,false);assert.equal(m.sealed,null);assert.equal(m.accepted,false);assert.equal(m.charged,false);assert(!Object.hasOwn(r.body,'customerId'));assert(!Object.hasOwn(r.body,'propertyId'));assert.equal((await setup(p,'check')).body.state,'card_saved');assert.equal(opCount('OnboardSetup'),1);});
 await test('two simultaneous starts for one quote perform at most one CRM write and setup',async()=>{const p=await ready();delayAt='OnboardIdentity';const r=await Promise.all([setup(p),setup(p)]);assert(r.some(x=>x.body.state==='checkout'));assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardSetup'),1);});
 await test('two references racing same identity: shared gate prevents duplicate customer',async()=>{const a=await ready(),b=await ready();delayAt='OnboardIdentity';const r=await Promise.all([setup(a),setup(b)]);assert(r.some(x=>x.body.state==='checkout'));assert(r.some(x=>x.body.state==='office_review'));assert.equal(opCount('OnboardCustomer'),1);});
-await test('busy CRM gate blocks all customer writes',async()=>{const p=await ready();files.set(GATE,{version:VERSION,state:'busy',owner:'other-intake',attempt:'other'});versions.set(GATE,'locked');assert.equal((await setup(p)).body.state,'office_review');assert.equal(calls.length,0);});
-for(const [name,extra] of [['active email collision',{active:[{id:1,email:'NEW@example.test'}]}],['deleted email collision',{deleted:[{id:1,email:'new@example.test'}]}],['shared phone',{active:[{id:1,phone:'+1 (250) 555-0199'}]}],['same name',{active:[{id:1,fullName:'Synthetic New Customer'}]}],['property exact',{p1:[{id:1,address:{street1:'123 Fictional St',zip:'V9P2M9'}}]}],['deleted property',{p2:[{id:1,address:{street1:'123 Fictional Road',zip:'V9P 2M9'}}]}],['deactivated property',{p3:[{id:1,address:{street1:'123 Fictional St',zip:'V9P 2M9'}}]}],['incomplete result',{deleted:null}],['capped identity results',{active:Array.from({length:1000},(_,i)=>({id:i+1}))}]])await test(name+' held before customer creation',async()=>{const p=await ready();scanExtra=extra;assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount('OnboardCustomer'),0);assert.equal(opCount('OnboardSetup'),0);});
+await test('busy CRM gate blocks all customer writes',async()=>{const p=await ready();files.set(GATE,{version:GATE_VERSION,state:'busy',owner:'other-intake',attempt:'other'});versions.set(GATE,'locked');assert.equal((await setup(p)).body.state,'office_review');assert.equal(calls.length,0);});
+for(const [name,extra] of [['active email collision',{active:[{id:1,email:'NEW@example.test'}]}],['deleted email collision',{deleted:[{id:1,email:'new@example.test'}]}],['shared phone with extension',{active:[{id:1,phone:'+1 (250) 555-0199 ext 83'}]}],['shared phone',{active:[{id:1,phone:'+1 (250) 555-0199'}]}],['same name',{active:[{id:1,fullName:'Synthetic New Customer'}]}],['property exact',{p1:[{id:1,address:{street1:'123 Fictional St',zip:'V9P2M9'}}]}],['deleted property',{p2:[{id:1,address:{street1:'123 Fictional Road',zip:'V9P 2M9'}}]}],['deactivated property',{p3:[{id:1,address:{street1:'123 Fictional St',zip:'V9P 2M9'}}]}],['incomplete result',{deleted:null}],['capped identity results',{active:Array.from({length:1000},(_,i)=>({id:i+1}))}]])await test(name+' held before customer creation',async()=>{const p=await ready();scanExtra=extra;assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount('OnboardCustomer'),0);assert.equal(opCount('OnboardSetup'),0);});
 await test('wrong company cannot create customer',async()=>{const p=await ready();scanExtra={company:{id:999,currency:'CAD',paymentMethodRequired:true}};assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount('OnboardCustomer'),0);});
 for(const op of ['OnboardCustomer','OnboardProperty','OnboardReadback'])await test(op+' timeout retains locked gate; no blind retry',async()=>{const p=await ready();failAt=op;assert.equal((await setup(p)).body.state,'office_review');const count=opCount(op);assert.equal(files.get(GATE).state,'busy');assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount(op),count);assert.equal(opCount('OnboardSetup'),0);});
 await test('ambiguous setup timeout keeps known CRM records; no new setup on retry',async()=>{const p=await ready();failAt='OnboardSetup';assert.equal((await setup(p)).body.state,'office_review');assert.equal(files.get(GATE).state,'free');assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount('OnboardSetup'),1);});
