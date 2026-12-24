@@ -2,7 +2,7 @@
    Neither provider parameters nor an OCQ reference alone authorize a status check. */
 'use strict';
 (function(){
-  const key='ocq-card-67', box=document.getElementById('card-status');let active=false,ctx=null,rechecks=0,timerId;
+  const key='ocq-card-67', box=document.getElementById('card-status');let active=false,ctx=null,rechecks=0,timerId,poll;
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money=v=>Number.isFinite(v)&&v>=0?'$'+v.toFixed(2):'—';
   function read(){try{const p=JSON.parse(sessionStorage.getItem(key)||'null');return p&&p.filed===true&&/^OCQ-\d{6}-[A-Z0-9]{4}$/.test(p.ref)&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(p.month)&&/^[A-Za-z0-9_-]{43}$/.test(p.proof)?p:null;}catch{return null;}}
@@ -20,12 +20,29 @@
   function draw(state,q,verified){
     let h='';const end='<p class="help">Your estimate and start date still need confirmation.</p>';
     if(state==='card_saved'&&verified===true)h=`<div class="status-icon" aria-hidden="true">✓</div><h1>Card saved</h1><p>You haven't been charged for service.</p>${summary(q)}${end}<a class="btn" id="card-done" href="./">Done</a>`;
-    else if(state==='pending'||state==='checking'||state==='resume_setup')h=`<h1>${state==='resume_setup'?'Email verified':'Checking your card'}</h1><p>${state==='resume_setup'?'Your request is saved.':'Card not verified yet.'}</p>${summary(q)}${end}<button type="button" class="btn" id="card-check">${state==='resume_setup'?'Continue to Stripe':'Check again'}</button>${state==='pending'&&ctx.stage==='return'?'<button type="button" class="btn ghost" id="card-resume">Return to Stripe</button>':''}<button type="button" class="btn ghost" id="card-defer">Finish later</button>`;
+    else if(state==='pending'||state==='checking'||state==='resume_setup'){
+      const ready=state==='resume_setup',pending=state==='pending'&&ctx.stage==='return';
+      const heading=ready?'Email verified':pending?'Card setup pending':'Waiting for confirmation';
+      const button=ready?'Continue to Stripe':pending?'Return to Stripe':'Check status';
+      h=`<h1>${heading}</h1><p>Your request is saved. No charge today.</p>${summary(q)}${end}
+        <button type="button" class="btn" id="${pending?'card-resume':'card-check'}">${button}</button>
+        <button type="button" class="btn ghost" id="card-defer">Finish for now</button>
+        ${pending?'<button type="button" class="lnk" id="card-check">Check card status</button>':''}`;
+    }
     else h=`<h1>${ctx?'Your request is in':'Check your request'}</h1><p>${ctx?'Request saved. We’ll review it. Please don’t resubmit.':'Unable to verify. If you sent a request, contact us with its reference.'}</p>${summary(q)}${end}${ctx?'<button type="button" class="btn" id="card-check">Check again</button>':''}<a class="btn ghost" href="./" id="card-done">Done</a>`;
     box.innerHTML=h;const done=document.getElementById('card-done');if(done)done.onclick=()=>{try{sessionStorage.removeItem(key);}catch{}};
-    const check=document.getElementById('card-check');if(check)check.onclick=()=>run(state==='resume_setup'?'start':'check');
-    const resume=document.getElementById('card-resume');if(resume)resume.onclick=()=>run('start');
-    const defer=document.getElementById('card-defer');if(defer)defer.onclick=()=>run('cancel');
+    // A tap during a background check waits for its result. Never continue
+    // to Stripe if that check has already replaced the pending screen.
+    function bind(id,action){
+      const button=document.getElementById(id);
+      if(button)button.onclick=async()=>{
+        if(poll)await poll;
+        if(button.isConnected)run(action);
+      };
+    }
+    bind('card-check',state==='resume_setup'?'start':'check');
+    bind('card-resume','start');
+    bind('card-defer','cancel');
   }
   function verifyEmail(delivery){
     const sent=delivery==='sent';
@@ -64,13 +81,13 @@
     document.getElementById('card-defer').onclick=()=>run('cancel');
     field.focus();
   }
-  async function run(action,code){
+  async function run(action,code,background=false){
     if(active||!ctx)return;clearTimeout(timerId);active=true;
     if(action==='send_code'){
       ctx={...ctx,stage:'verify_email'};
       if(!save(ctx)){active=false;draw('unavailable');return;}
     }
-    box.innerHTML=`<h1>${action==='send_code'?'Sending your code':action==='start'?'Preparing secure card setup':'Checking your card'}</h1><p>Your request is saved.</p>`;
+    if(!background)box.innerHTML=`<h1>${action==='send_code'?'Sending your code':action==='start'?'Preparing secure card setup':action==='cancel'?'Finishing up':'Checking your card'}</h1><p>Your request is saved.</p>`;
     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
     try{
       const r=await fetch('/api/card-setup',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,ref:ctx.ref,month:ctx.month,proof:ctx.proof,code}),signal:ctl.signal});const j=await r.json();
@@ -86,9 +103,17 @@
         location.assign(j.url);return;
       }
       if(action==='check'&&['pending','checking'].includes(j.state)&&rechecks<2){
-        timerId=setTimeout(()=>{if(!document.hidden&&read()?.ref===ctx.ref)run('check');},3500*(++rechecks));
+        timerId=setTimeout(async()=>{
+          if(document.hidden||read()?.ref!==ctx.ref)return;
+          poll=run('check',undefined,true);
+          try{await poll;}finally{poll=null;}
+        },3500*(++rechecks));
       }
-      if(j.state==='checkout'||j.state==='pending'){ctx={...ctx,stage:'return'};save(ctx);draw('pending',j.quote);return;}
+      if(j.state==='checkout'||j.state==='pending'){
+        ctx={...ctx,stage:'return'};save(ctx);
+        if(!background||!document.getElementById('card-resume'))draw('pending',j.quote);
+        return;
+      }
       if(j.state==='card_saved'){ctx={...ctx,stage:'return'};save(ctx);draw('card_saved',j.quote,j.providerVerified===true&&Number.isFinite(Date.parse(j.verifiedAt)));return;}
       if(j.state==='office_review'){ctx={...ctx,stage:'return'};save(ctx);}
       draw(j.state,j.quote);

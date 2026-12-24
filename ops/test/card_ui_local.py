@@ -22,6 +22,13 @@ mock='''({prices,variant,stored})=>{
  Object.defineProperty(window,'localStorage',{configurable:true,value:ss});
  window.__requests=[];window.__nav=[];window.__qaNavigate=url=>window.__nav.push(url);
  window.__variant=variant;window.__saved=false;
+ if(variant==='poll'){
+  const schedule=window.setTimeout.bind(window);
+  window.setTimeout=(fn,ms,...args)=>{
+   if(ms===3500){window.__recheck=fn;return 0;}
+   return schedule(fn,ms,...args);
+  };
+ }
  window.fetch=async(url,opt={})=>{
   if(url==='prices.json')return new Response(JSON.stringify(prices),{headers:{'content-type':'application/json'}});
   if(url==='/api/quote?slots=1')return new Response(JSON.stringify({ok:false}));
@@ -31,8 +38,10 @@ mock='''({prices,variant,stored})=>{
   if(url==='/api/card-setup'){
    const quote={ref:window.__variant==='wrongref'?'OCQ-000000-WRNG':q.ref,frequency:'2w',area:5000,perVisit:107.84,firstExtra:0};
    if(q.action==='send_code')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'sent',quote}));
+   if(window.__variant==='poll'&&q.action==='check'&&window.__requests.length===2)
+     await new Promise(resolve=>window.__release=resolve);
    if(window.__variant==='reconcile'&&q.action==='check')return new Response(JSON.stringify({ok:true,state:'resume_setup',quote}));
-   if(q.action==='start'&&q.code!=='012345'&&window.__variant!=='reconcile')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'invalid',quote}));
+   if(q.action==='start'&&q.code!=='012345'&&!['reconcile','poll'].includes(window.__variant))return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'invalid',quote}));
    if(q.action==='start')return new Response(JSON.stringify({ok:true,state:'checkout',url:window.__variant==='badurl'?'https://wrong.example/pay/x':'https://checkout.stripe.com/g/pay/cs_live_synthetic_qa',quote}));
    if(q.action==='cancel')return new Response(JSON.stringify({ok:true,state:'office_review',quote}));
    return new Response(JSON.stringify({ok:true,state:window.__saved?'card_saved':'pending',quote,...(window.__saved?{providerVerified:true,verifiedAt:new Date().toISOString()}:{})}));
@@ -163,7 +172,7 @@ with sync_playwright() as p:
   if variant=='ok':
    pg.wait_for_function('window.__nav.length===1');ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
    check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/g/pay/cs_live_synthetic_qa' and ctx['stage']=='return')
-   c.close();c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-check');check('pending never says Card saved','Checking your card' in pg.locator('#card-status').inner_text() and 'Card saved' not in pg.locator('#card-status').inner_text());pg.evaluate('window.__saved=true');pg.click('#card-check');pg.wait_for_selector('#card-done');s=pg.locator('#card-status').inner_text()
+   c.close();c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-check');check('pending never says Card saved','Card setup pending' in pg.locator('#card-status').inner_text() and 'Card saved' not in pg.locator('#card-status').inner_text());pg.evaluate('window.__saved=true');pg.click('#card-check');pg.wait_for_selector('#card-done');s=pg.locator('#card-status').inner_text()
    check('verified success confirms no charge and no card data','ending in' not in s and all(t in s for t in ['Card saved','107.84',"haven't been charged",'still need confirmation']))
    check('verified success contains no raw card field',pg.locator('input').count()==0 and not errors)
   else:
@@ -177,6 +186,23 @@ with sync_playwright() as p:
  pg.click('#card-check');pg.wait_for_function('window.__nav.length===1')
  check('recovery navigates only on request',pg.evaluate("window.__requests.map(r=>r.action)") == ['check','start'] and pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/g/pay/cs_live_synthetic_qa' and not errors)
  c.close()
+ # A tap during an automatic status check must neither disappear nor reopen a verified session.
+ for width,saved in [(320,False),(390,True),(1280,False)]:
+  c,pg,errors=page(width,'poll',{'ocq-card-67':json.dumps(ctx)},'card-return.html')
+  pg.wait_for_selector('#card-resume')
+  check(str(width)+' primary unfinished action returns to Stripe',pg.locator('#card-status button').first.inner_text()=='Return to Stripe' and pg.locator('#card-status .btn:not(.ghost)').count()==1 and pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+  pg.evaluate("()=>{window.__recheck();}");pg.wait_for_function("typeof window.__release==='function'")
+  check(str(width)+' background check keeps controls stable',pg.locator('#card-resume').is_visible() and pg.locator('#card-check').inner_text()=='Check card status')
+  pg.click('#card-resume')
+  check(str(width)+' tap waits for the status response',pg.evaluate('window.__requests.length===2 && !window.__nav.length'))
+  pg.evaluate("saved=>{window.__saved=saved;window.__release()}",saved)
+  if saved:
+   pg.wait_for_selector('#card-done')
+   check('late verification wins without redirect',pg.locator('h1').inner_text()=='Card saved' and pg.evaluate('window.__requests.length===2 && !window.__nav.length') and not errors)
+  else:
+   pg.wait_for_function('window.__nav.length===1')
+   check(str(width)+' one tap resumes without another code',pg.evaluate("window.__requests.map(q=>q.action)")==['check','check','start'] and not errors)
+  c.close()
  # finish later from a genuinely pending context; no implication of provider cancellation.
  ctx=json.loads(stored['ocq-card-67']);ctx['stage']='return';c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-defer');pg.click('#card-defer');pg.wait_for_selector('#card-done');check('finish later retains request and does not claim success','Your request is in' in pg.locator('#card-status').inner_text() and pg.evaluate("window.__requests.some(q=>q.action==='cancel')"));c.close();b.close()
 print(f'{sum(ok for _,ok in checks)}/{len(checks)} v69 browser checks passed (origin/navigation simulated)')
