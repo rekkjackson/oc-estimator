@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Actual v67 DOM, review, quote payload and return script; isolated browser document.
+Only origin/navigation and provider transports are replaced. No real records/cards.
+"""
+import json,re,os,pathlib,sys
+from playwright.sync_api import sync_playwright
+ROOT=pathlib.Path(__file__).resolve().parents[2]
+P=json.loads((ROOT/'quote/prices.json').read_text())
+P['online']['turnstileSiteKey']=''
+css=re.sub(r'url\([^)]*\)','none',(ROOT/'quote/app.css').read_text())
+def shell(name):
+ s=(ROOT/'quote'/name).read_text()
+ s=re.sub(r'<script\b[^>]*src="[^"]+"[^>]*></script>','',s)
+ s=re.sub(r'<link\b[^>]*>','',s)
+ return s.replace('</head>','<style>'+css+'</style></head>')
+app=(ROOT/'quote/app.js').read_text().replace("location.assign('/quote/card-return.html')","window.__qaNavigate('/quote/card-return.html')")
+ret=(ROOT/'quote/card-return.js').read_text().replace('location.assign(j.url)','window.__qaNavigate(j.url)')
+mock='''({prices,variant,stored})=>{
+ const data=new Map(Object.entries(stored||{}));
+ const ss={getItem:k=>data.has(k)?data.get(k):null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k),clear:()=>data.clear()};
+ Object.defineProperty(window,'sessionStorage',{configurable:true,value:ss});
+ Object.defineProperty(window,'localStorage',{configurable:true,value:ss});
+ window.__requests=[];window.__nav=[];window.__qaNavigate=url=>window.__nav.push(url);
+ window.__variant=variant;window.__saved=false;
+ window.fetch=async(url,opt={})=>{
+  if(url==='prices.json')return new Response(JSON.stringify(prices),{headers:{'content-type':'application/json'}});
+  if(url==='/api/quote?slots=1')return new Response(JSON.stringify({ok:false}));
+  const q=JSON.parse(opt.body||'{}');window.__requests.push({url,...q});
+  if(url==='/api/quote')return new Response(JSON.stringify({ok:true,ref:q.ref,text:'off',...(q.cardConsent&&window.__variant!=='mismatch'?{cardSetup:{ref:q.ref,month:'20'+q.ref.slice(4,6)+'-'+q.ref.slice(6,8)}}:{})}));
+  if(url==='/api/card-setup'){
+   const quote={ref:window.__variant==='wrongref'?'OCQ-000000-WRNG':q.ref,frequency:'2w',area:5000,perVisit:107.84,firstExtra:0};
+   if(q.action==='start')return new Response(JSON.stringify({ok:true,state:'checkout',url:window.__variant==='badurl'?'https://wrong.example/pay/x':'https://checkout.stripe.com/c/pay/cs_test_qa',quote}));
+   if(q.action==='cancel')return new Response(JSON.stringify({ok:true,state:'office_review',quote}));
+   return new Response(JSON.stringify({ok:true,state:window.__saved?'card_saved':'pending',quote,...(window.__saved?{card:{brand:'visa',last4:'4242'}}:{})}));
+  }
+  throw Error('Unexpected network');
+ };
+}'''
+checks=[]
+def check(n,ok):
+ checks.append((n,bool(ok)));print(('ok   ' if ok else 'FAIL ')+n,flush=True)
+with sync_playwright() as p:
+ args={'headless':True}
+ if os.getenv('OC_CHROMIUM'): args['executable_path']=os.environ['OC_CHROMIUM']
+ b=p.chromium.launch(**args)
+ def page(width,variant='ok',stored=None,screen='index.html'):
+  c=b.new_context(viewport={'width':width,'height':820},service_workers='block');c.route('**/*',lambda r:r.abort());pg=c.new_page();pg.set_default_timeout(7000)
+  errors=[];pg.on('pageerror',lambda e:errors.append(str(e)))
+  pg.set_content(shell(screen),wait_until='domcontentloaded');pg.evaluate(mock,{'prices':P,'variant':variant,'stored':stored})
+  if screen=='index.html':
+   for src in ['engine.js','quote/quote.js']:pg.add_script_tag(content=(ROOT/src).read_text())
+   pg.add_script_tag(content=app);pg.wait_for_selector('#app h2')
+  else:pg.add_script_tag(content=ret)
+  return c,pg,errors
+ def fill(pg):
+  for k,v in {'nm':'Synthetic QA','ph':'250 555 0100','em':'qa@example.test','ad':'1 Fictional Road'}.items():pg.fill('#'+k,v)
+ def seed(pg,scenario='biweekly'):
+  pg.evaluate('''(scenario)=>{cardAvailable=true;S.pc=scenario==='outside'?'V9K 1A1':'V9P 2M9';add('mow');const l=S.sel[0];l.q=5000;l.todo={size:false,first:false};l.first=false;l.freq='2w';S.ans={lawnlook:'open',reach:'yes'};S.c.wh=scenario==='pricing'?'Just getting prices for now':'Start of the season (mid-March)';if(scenario==='mixed')add('patio');if(scenario==='busy')S.ans.lawnlook='busy';go('contact');}''',scenario)
+ def quotes(pg):return pg.evaluate('window.__requests.filter(q=>q.kind===\'quote\')')
+ stored=None
+ for width in [390,1280]:
+  c,pg,errors=page(width);label=str(width)
+  # Entire service and timing path (no seeded answers).
+  pg.click('[data-need=all]');pg.click('[data-tog=mow]');pg.click('#nextb');pg.wait_for_selector('#pc');pg.fill('#pc','V9P 2M9');pg.press('#pc','Enter')
+  pg.click('.sz[data-pre=mow][data-i="1"]');pg.click('[data-freq=mow][data-v="2w"]');pg.click('[data-ask=lawnlook][data-v="open"]');pg.click('[data-ask=reach][data-v="yes"]')
+  for _ in range(6):
+   if pg.locator('#wh').count():break
+   pg.click('#nextb');pg.wait_for_timeout(60)
+  pg.select_option('#wh','Start of the season (mid-March)');pg.click('#nextb');pg.evaluate('cardAvailable=true;render()');fill(pg)
+  pg.click('#card-review');pg.wait_for_selector('#card-review-dialog[open]');d=pg.locator('#card-review-dialog');s=d.inner_text()
+  check(label+' short review, no repeated card disclosure',len(s.split())<=88 and pg.locator('#payment-method-info').count()==0)
+  check(label+' actual review price, due now, contact',all(t in s for t in ['107.84','$0.00','Biweekly lawn mowing','qa@example.test','1 Fictional Road']))
+  check(label+' exact short consent',pg.locator('#card-review-dialog .chk').inner_text().strip()=="I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.")
+  check(label+' consent not prechecked and button disabled',not pg.is_checked('#card-consent') and pg.is_disabled('#card-continue'))
+  check(label+' no quote sent before consent',len(quotes(pg))==0)
+  check(label+' no card fields and no horizontal overflow',pg.locator('input[autocomplete^=cc-]').count()==0 and pg.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+  pg.click('#card-edit');pg.wait_for_selector('#card-review-dialog',state='detached');check(label+' edit retains details',pg.input_value('#em')=='qa@example.test' and pg.input_value('#ad')=='1 Fictional Road')
+  pg.click('#card-review');pg.check('#card-consent');check(label+' explicit consent enables continuation',pg.is_enabled('#card-continue'))
+  pg.click('#card-continue');pg.wait_for_function('window.__nav.length===1');q=quotes(pg)
+  check(label+' exactly one saved quote with consent and real price',len(q)==1 and q[0]['lines'][0]['price']==102.7 and q[0]['cardConsent']['accepted'] is True and q[0]['cardConsent']['version']=='card-save-v2' and not q[0].get('visit'))
+  ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
+  check(label+' proof retained only in tab and matched receipt',ctx['filed'] is True and ctx['proof']==q[0]['cardConsent']['proof'] and pg.evaluate('window.__nav[0]')=='/quote/card-return.html')
+  check(label+' no JS errors',not errors)
+  if width==390:stored={'ocq-card-67':json.dumps(ctx)}
+  c.close()
+ for sc in ['pricing','mixed','outside','busy']:
+  c,pg,errors=page(390);seed(pg,sc);check(sc+' scope cannot enter direct setup',pg.locator('#card-review').count()==0);c.close()
+ for variant in ['later','mismatch']:
+  c,pg,errors=page(390,variant);seed(pg);fill(pg);pg.click('#card-review')
+  if variant=='later':pg.click('#card-later')
+  else:pg.check('#card-consent');pg.click('#card-continue')
+  pg.wait_for_selector('#done');q=quotes(pg)
+  check(variant+' preserves one ordinary receipt and no navigation',len(q)==1 and pg.evaluate('window.__nav.length')==0 and (not q[0].get('cardConsent') if variant=='later' else bool(q[0].get('cardConsent'))));c.close()
+ assert stored
+ for variant in ['ok','badurl','wrongref','missing']:
+  c,pg,errors=page(390,variant,stored if variant!='missing' else {},'card-return.html')
+  if variant=='ok':
+   pg.wait_for_function('window.__nav.length===1');ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
+   check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/c/pay/cs_test_qa' and ctx['stage']=='return')
+   c.close();c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-check');check('pending never says Card saved','Checking your card' in pg.locator('#card-status').inner_text() and 'Card saved' not in pg.locator('#card-status').inner_text());pg.evaluate('window.__saved=true');pg.click('#card-check');pg.wait_for_selector('#card-done');s=pg.locator('#card-status').inner_text()
+   check('verified success displays masked card and no charge',all(t in s for t in ['Card saved','VISA ending in 4242','107.84',"haven't been charged",'still need confirmation']))
+   check('verified success contains no raw card field',pg.locator('input').count()==0 and not errors)
+  else:
+   pg.wait_for_selector('#card-done');check(variant+' blocked safely without hosted navigation or false success',pg.evaluate('window.__nav.length')==0 and 'Card saved' not in pg.locator('#card-status').inner_text());
+   if variant=='missing':check('missing capability makes no API call',pg.evaluate('window.__requests.length')==0)
+  c.close()
+ # finish later from a genuinely pending context; no implication of provider cancellation.
+ ctx=json.loads(stored['ocq-card-67']);ctx['stage']='return';c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-defer');pg.click('#card-defer');pg.wait_for_selector('#card-done');check('finish later retains request and does not claim success','Your request is in' in pg.locator('#card-status').inner_text() and pg.evaluate("window.__requests.some(q=>q.action==='cancel')"));c.close();b.close()
+print(f'{sum(ok for _,ok in checks)}/{len(checks)} v67 browser checks passed (origin/navigation simulated)')
+sys.exit(0 if all(ok for _,ok in checks) else 1)

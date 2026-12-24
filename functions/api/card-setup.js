@@ -1,0 +1,22 @@
+import PRICES from '../../quote/prices.json';
+import { cardEnabled, cardVisible, cardService, githubCardStore } from '../_card-onboarding.mjs';
+import { cardProvider, tokenReady } from '../_card-provider.mjs';
+const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','x-robots-tag':'noindex'}});
+export async function onRequestGet({request,env}){return json({enabled:await cardVisible(env,request)});}
+export async function onRequestPost({request,env}){
+  const denied=()=>json({ok:false,state:'unavailable'},403);
+  if(!cardEnabled(env,request.url)||request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return denied();
+  // The quote filer already verifies Turnstile. This endpoint additionally needs
+  // an unguessable 256-bit same-tab capability and exact stored consent snapshot.
+  let body;try{
+    if(Number(request.headers.get('content-length')||0)>2048)return denied();
+    const rd=request.body?.getReader();if(!rd)return denied();let n=0,parts=[];for(;;){const {value,done}=await rd.read();if(done)break;n+=value.length;if(n>2048){await rd.cancel();return denied();}parts.push(value);}const bytes=new Uint8Array(n);let o=0;for(const p of parts){bytes.set(p,o);o+=p.length;}body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    if(!body||Array.isArray(body)||Object.keys(body).some(k=>!['action','ref','month','proof'].includes(k)))return denied();
+    if(typeof caches!=='undefined'){
+      const ip=request.headers.get('cf-connecting-ip')||'unknown',ck=new Request('https://rate.limit/card-onboarding/'+encodeURIComponent(ip));const old=await caches.default.match(ck),count=old?(Number(await old.text())||0)+1:1;await caches.default.put(ck,new Response(String(count),{headers:{'cache-control':'max-age=60'}}));if(count>20)return json({ok:false,state:'try_later'},429);
+    }
+    if(!await tokenReady(env))return json({ok:false,state:'try_later'},503);
+    const service=cardService({store:githubCardStore(env),hw:cardProvider(env),key:env.CARD_ON_FILE_KEY,priceList:PRICES.built});
+    const out=await service(body);return json(out,out.ok?200:403);
+  }catch{return json({ok:false,state:'try_later'},503);}
+}

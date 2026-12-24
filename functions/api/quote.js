@@ -20,6 +20,7 @@ import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
 import { nativeReviewEligible, pricingOnly } from '../_native-review.mjs';
+import { reserveCard, receiptCard } from '../_card-onboarding.mjs';
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 // the only answers kept for "How did you hear about us?" (same list as quote/app.js)
@@ -273,18 +274,27 @@ export async function onRequestPost({ request, env }) {
       rec.subject = (rec.subject + ' — visit ' + rec.visit.label + (rec.visit.held ? '' : ' (NOT HELD, confirm)')).slice(0, 260);
     } else return json({ ok: false, error: 'window closed', slots: await slotList(env, repo).catch(() => null) }, 409);
   }
+  // Save consent + a durable office hold with the lead, before any CRM/Stripe operation.
+  try { const card = await reserveCard(env, request, rec, q, PRICES.built); if (card) rec.cardSetup = card; } catch { /* ordinary lead remains available */ }
   const ok = await put(env, repo, file, `Instant quote ${rec.ref}`, rec, false);
   if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
   // a repeat send of a quote already filed never texts the customer a second time
   // A retry may have a fresh verification result. Only confirm a hold on the
   // exact window saved by the original request. Never send a second text.
-  const text = ok === true && trusted && rec.visit?.held !== false ? await textBack(env, request, rec) : 'skipped';
+  const text = ok === true && trusted && !rec.cardSetup && rec.visit?.held !== false ? await textBack(env, request, rec) : 'skipped';
   const visitHeld = ok === 'dup' && rec.visit
     ? (await findVisit(env, repo, file, rec, want).catch(() => false)) === true : rec.visit?.held;
   // Preserve lead filing even if the optional receipt hint cannot be evaluated.
   let nativeReview = false;
   try { nativeReview = nativeReviewEligible(env, rec, q, ok, PRICES.built); } catch { /* do not fail a saved lead */ }
-  return json({ ok: true, ref: rec.ref, text, visitHeld, ...(nativeReview ? { onboarding: 'native-estimate-review' } : {}) });
+  let cardSetup = null;
+  try {
+    if (rec.cardSetup) {
+      const filed = ok === true ? rec : (await readRecord(env, repo, file))?.rec;
+      cardSetup = await receiptCard(filed, q, rec);
+    }
+  } catch { /* no token, no checkout; the stored lead remains held for review */ }
+  return json({ ok: true, ref: rec.ref, text, visitHeld, ...(nativeReview ? { onboarding: 'native-estimate-review' } : {}), ...(cardSetup ? { cardSetup } : {}) });
 }
 
 // Cloudflare Turnstile result for this send: 'off' (no secret), 'no token', 'passed' or 'failed verification'. The token

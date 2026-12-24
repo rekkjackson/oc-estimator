@@ -1,0 +1,174 @@
+/* v67.1 setup-only onboarding. A filed, verified quote is the durable transaction.
+   Every Homeworks write is behind a CAS reservation + shared CRM write gate.
+   Unknown outcomes never retry automatically. Existing identities are office-reviewed.
+   The private lead repo contains no plaintext Checkout URL or provider session id. */
+import { nativeReviewEligible } from './_native-review.mjs';
+import { tokenConfigured, tokenReady, PROVIDER_ORIGIN } from './_card-provider.mjs';
+export const VERSION = 'v67.1';
+export const CONSENT = 'card-save-v2';
+export const CONSENT_TEXT = 'I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.';
+export const GATE = 'leads/control/crm-create-gate-v67.json';
+const START_TTL = 30 * 60e3, STATUS_TTL = 48 * 3600e3;
+const enc = new TextEncoder(), dec = new TextDecoder('utf-8',{fatal:true});
+const refOK = v => typeof v === 'string' && /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(v);
+const monthOK = v => typeof v === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(v);
+const proofOK = v => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
+const goodID = v => Number.isSafeInteger(v) && v > 0;
+const iso = n => new Date(n).toISOString();
+const quotePath = (ref,month) => `leads/quotes/${month}/${ref}.json`;
+const b64 = bytes => { let s=''; for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192)); return btoa(s); };
+const unb64 = str => Uint8Array.from(atob(str.replace(/\s/g,'')),c=>c.charCodeAt(0));
+const b64u = bytes => b64(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function unb64u(v) { return unb64(v.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-v.length%4)%4)); }
+const digest = async text => b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(text))));
+const constantEqual = (a,b) => { if (typeof a!=='string'||typeof b!=='string'||a.length!==b.length) return false; let x=0; for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i); return x===0; };
+const keyOK = v => { try { return proofOK(v) && unb64u(v).length === 32 && b64u(unb64u(v))===v; } catch { return false; } };
+const proofHash = (ref,month,proof) => digest(`${VERSION}|${PROVIDER_ORIGIN}|${ref}|${month}|${proof}`);
+const validMonth = (ref,month) => refOK(ref) && monthOK(month) && month === '20'+ref.slice(4,6)+'-'+ref.slice(6,8);
+const norm = v => String(v||'').normalize('NFKC').toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const mail = v => String(v||'').normalize('NFKC').trim().toLowerCase();
+const aliasMail = v => {const [local,domain]=mail(v).split('@');return ['gmail.com','googlemail.com'].includes(domain)?local.split('+')[0].replace(/\./g,'')+'@gmail.com':mail(v);};
+const phone = v => String(v||'').replace(/\D/g,'').slice(-10);
+const pc = v => String(v||'').toUpperCase().replace(/\s/g,'');
+const street = v => norm(v).split(' ').map(x=>({street:'st',road:'rd',avenue:'ave',drive:'dr',lane:'ln',court:'ct',crescent:'cres',place:'pl',boulevard:'blvd',terrace:'terr',highway:'hwy'}[x]||x)).join(' ');
+const houseNumbers = v => street(v).match(/\b\d+\b/g)||[];
+const sameAddress = (a,c) => !!a && street([a.street1,a.street2].filter(Boolean).join(' '))===street(c.address) && pc(a.zip)===pc(c.postal);
+const possibleAddress = (a,c) => !!a && pc(a.zip)===pc(c.postal) && (street([a.street1,a.street2].filter(Boolean).join(' '))===street(c.address) || houseNumbers([a.street1,a.street2].filter(Boolean).join(' ')).some(n=>houseNumbers(c.address).includes(n)));
+function completeContact(c) {
+  return !!c && typeof c.name==='string' && norm(c.name).length>=3 && /\S+@[^@\s]+\.[^@\s]{2,}$/.test(mail(c.email)) && /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(mail(c.email)) && typeof c.address==='string' && /\d/.test(c.address) && /[a-zA-Z]{2}/.test(c.address) && !/\b(p\.?\s*o\.?\s*box|post office box|general delivery)\b/i.test(c.address) && /^V9P\d[ABCEGHJ-NPRSTV-Z]\d$/.test(pc(c.postal));
+}
+const cents = v => typeof v==='number' && Number.isSafeInteger(Math.round(v*100)) && Math.abs(v*100-Math.round(v*100))<1e-6 && v>=0 ? Math.round(v*100) : null;
+function validPrice(rec) {
+  const l=rec.lines?.[0], b=rec.billing, e=rec.estimateCheck;
+  if (rec.kind!=='quote'||rec.botCheck!=='passed'||rec.priceCheck!=='ok'||rec.local!==true||!completeContact(rec.contact)||rec.lines?.length!==1||l?.id!=='mow'||l.kind!=='priced'||l.per!=='visit'||!['1w','2w'].includes(l.freq)||l.times!==1||!Number.isSafeInteger(l.q)||l.q<1||rec.visit||!Array.isArray(rec.siteVisit)||rec.siteVisit.length||!Array.isArray(rec.quickCheck)||rec.quickCheck.length||!Array.isArray(rec.outsideArea)||rec.outsideArea.length||!Array.isArray(rec.adjustments)||rec.adjustments.length||!['Start of the season (mid-March)','As soon as possible','Within the next month'].includes(rec.contact.timing)) return false;
+  const p=cents(l.price), f=cents(l.firstCutExtra??0); if(p===null||p<=0||f===null||(l.freq==='2w'&&f!==0))return false;
+  const g=Math.round(p*.05), fg=Math.round(f*.05);
+  return cents(b?.oneTime?.subtotal)===0 && cents(b?.oneTime?.total)===0 && cents(b?.perVisit?.subtotal)===p && cents(b?.perVisit?.gst)===g && cents(b?.perVisit?.total)===p+g && cents(b?.firstVisitExtra?.subtotal)===f && cents(b?.firstVisitExtra?.gst)===fg && cents(b?.firstVisitExtra?.total)===f+fg && e?.adjustmentLines===0 && cents(e.subtotal)===p+f && cents(e.gst)===Math.round((p+f)*.05) && cents(e.total)===p+f+Math.round((p+f)*.05);
+}
+// Digest covers the server-owned scope and identity, not the browser's displayed text or marketing.
+const snapshot = r => digest(JSON.stringify({ref:r.ref,contact:r.contact,lines:r.lines,billing:r.billing,estimateCheck:r.estimateCheck,adjustments:r.adjustments,priceList:r.priceList,local:r.local,botCheck:r.botCheck,priceCheck:r.priceCheck,visit:r.visit??null,siteVisit:r.siteVisit,quickCheck:r.quickCheck,outsideArea:r.outsideArea}));
+export function cardEnabled(env, url, now=Date.now()) {
+  // Pilot-only release: broad public creation requires verified email ownership and separate approval.
+  const modeOK=env?.CARD_ON_FILE_MODE==='pilot' && keyOK(env.CARD_ON_FILE_PILOT_KEY) && typeof env.CARD_ON_FILE_PILOT_EMAIL==='string' && /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(env.CARD_ON_FILE_PILOT_EMAIL);
+  try { return modeOK && new URL(url).origin===PROVIDER_ORIGIN && env?.CARD_ON_FILE_V67==='true' && env.CARD_ON_FILE_INTAKE_ACK===VERSION && env.CARD_ON_FILE_COMMS_ACK===VERSION && !!env.GITHUB_TOKEN && !!env.TURNSTILE_SECRET && keyOK(env.CARD_ON_FILE_KEY) && goodID(Number(env.HW_ONBOARDING_COMPANY_ID)) && tokenConfigured(env,now); } catch { return false; }
+}
+export async function cardVisible(env,request) { return cardEnabled(env,request.url) && constantEqual(request.headers.get('x-oc-card-pilot'),env.CARD_ON_FILE_PILOT_KEY) && await tokenReady(env); }
+export async function reserveCard(env, request, rec, raw, currentPriceList, now=Date.now()) {
+  const proof=raw?.cardConsent?.proof, month=rec.receivedAt.slice(0,7);
+  if (env.CARD_ON_FILE_MODE==='pilot' && (!constantEqual(raw?.cardConsent?.pilot,env.CARD_ON_FILE_PILOT_KEY)||mail(rec.contact?.email)!==mail(env.CARD_ON_FILE_PILOT_EMAIL))) return null;
+  if (!cardEnabled(env,request.url,now)||raw?.cardConsent?.version!==CONSENT||raw.cardConsent.accepted!==true||!keyOK(proof)||!validMonth(rec.ref,month)||!nativeReviewEligible({NATIVE_ESTIMATE_HANDOFF:'true'},rec,raw,true,currentPriceList)||!validPrice(rec)) return null;
+  if (!await tokenReady(env,now)) return null;
+  return {version:VERSION,consentVersion:CONSENT,consentText:CONSENT_TEXT,consentAt:iso(now),origin:PROVIDER_ORIGIN,state:'reserved',stage:'awaiting-customer',proofHash:await proofHash(rec.ref,month,proof),snapshot:await snapshot(rec),updatedAt:iso(now),noCharge:true,officeHold:true};
+}
+export async function receiptCard(rec, raw, candidate) {
+  const m=rec?.cardSetup, month=rec?.receivedAt?.slice(0,7), proof=raw?.cardConsent?.proof;
+  if (!candidate || !validMonth(rec?.ref,month) || !keyOK(proof)||m?.version!==VERSION||!constantEqual(m.proofHash,await proofHash(rec.ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!constantEqual(m.snapshot,await snapshot(candidate))) return null;
+  return {ref:rec.ref,month};
+}
+function allowedPath(path){return path===GATE||/^leads\/quotes\/20\d{2}-(0[1-9]|1[0-2])\/OCQ-\d{6}-[A-Z0-9]{4}\.json$/.test(path);}
+export function githubCardStore(env, fetchImpl=globalThis.fetch){
+  const repo=env.QUOTE_REPO||'rekkjackson/oc-leads';if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))throw Error('store-config');
+  const headers={Authorization:'Bearer '+String(env.GITHUB_TOKEN).trim(),Accept:'application/vnd.github+json','User-Agent':'oc-card-onboarding','X-GitHub-Api-Version':'2022-11-28','content-type':'application/json'};
+  async function request(path,init){if(!allowedPath(path))throw Error('store-path');const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);try{return await fetchImpl(`https://api.github.com/repos/${repo}/contents/${path}`,{...init,headers,signal:ctl.signal,redirect:'error',cache:'no-store'});}finally{clearTimeout(timer);}}
+  return {
+    async read(path){const r=await request(path,{method:'GET'});if(r.status===404)return null;if(!r.ok)throw Error('store-unavailable');const j=await r.json();if(typeof j.sha!=='string'||!j.content||j.encoding&&j.encoding!=='base64')throw Error('store-unverified');const rec=JSON.parse(dec.decode(unb64(j.content)));if(!rec||typeof rec!=='object'||Array.isArray(rec))throw Error('store-unverified');return {sha:j.sha,rec};},
+    async write(path,rec,sha){const body={message:'Card onboarding state update',content:b64(enc.encode(JSON.stringify(rec,null,1))),...(sha?{sha}:{})};const r=await request(path,{method:'PUT',body:JSON.stringify(body)});if(r.status===409||r.status===422)return null;if(!r.ok)throw Error('store-unavailable');const j=await r.json();if(typeof j.content?.sha!=='string')throw Error('store-unverified');return {sha:j.content.sha,rec};}
+  };
+}
+const associated = (ref,month) => enc.encode(`${VERSION}|${PROVIDER_ORIGIN}|${ref}|${month}`);
+async function secretKey(key){return crypto.subtle.importKey('raw',unb64u(key),{name:'AES-GCM'},false,['encrypt','decrypt']);}
+async function seal(key,ref,month,data){const iv=crypto.getRandomValues(new Uint8Array(12));const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:associated(ref,month)},await secretKey(key),enc.encode(JSON.stringify(data)));return {iv:b64u(iv),ct:b64u(new Uint8Array(bytes))};}
+async function open(key,ref,month,box){if(!box||typeof box.iv!=='string'||typeof box.ct!=='string'||box.ct.length>12000)throw Error('invalid-session');return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(box.iv),additionalData:associated(ref,month)},await secretKey(key),unb64u(box.ct))));}
+export function validHostedURL(v){try{const u=new URL(v);return typeof v==='string'&&v.length<=6000&&u.origin==='https://checkout.stripe.com'&&!u.username&&!u.password&&/^\/(?:c\/)?pay\/[A-Za-z0-9_-]+$/.test(u.pathname);}catch{return false;}}
+const cardSummary = c => c&&typeof c.brand==='string'&&/^[a-z0-9 _-]{2,30}$/i.test(c.brand)&&/^\d{4}$/.test(c.last4||'')?{brand:c.brand,last4:c.last4}:null;
+function scanCollision(d,c){
+  for(const k of ['active','deleted','p1','p2','p3']) if(!Array.isArray(d[k])||d[k].length>=1000||d[k].some(x=>!goodID(x?.id)))throw Error('identity-unverified');
+  const n=norm(c.name), e=mail(c.email), ph=phone(c.phone);
+  return [...d.active,...d.deleted].some(x=>norm(x.fullName)===n||aliasMail(x.email)===aliasMail(e)||(ph.length===10&&[phone(x.phone),phone(x.cell)].includes(ph))||possibleAddress(x.address,c))||[...d.p1,...d.p2,...d.p3].some(x=>possibleAddress(x.address,c));
+}
+function customerMatches(c,rec,customerId,propertyId,requireCard){
+  if(!c||c.id!==customerId||c.isDeleted!==false||c.status!=='ACTIVE'||c.autoChargePolicy!=='DISABLED'||c.isReceiveEmail!==false||c.isReceiveText!==false||c.isReceivePhone!==false||c.paymentMethodRequired!==true||mail(c.email)!==mail(rec.contact.email)||norm(c.fullName)!==norm(rec.contact.name)||(phone(rec.contact.phone).length===10&&![phone(c.phone),phone(c.cell)].includes(phone(rec.contact.phone)))||!Array.isArray(c.properties)||c.properties.length!==1||!Array.isArray(c.paymentMethods)||c.paymentMethods.length>=100)return false;
+  const p=c.properties[0];if(p.id!==propertyId||p.customerId!==customerId||p.deletedStatus!=='ACTIVE'||!sameAddress(p.address,rec.contact))return false;
+  if(!requireCard)return c.hasPaymentMethod===false&&c.paymentMethods.length===0;
+  return c.hasPaymentMethod===true&&c.paymentMethods.some(x=>x.type==='card'&&cardSummary(x.card));
+}
+function quoteSummary(r){return {ref:r.ref,frequency:r.lines[0].freq,area:r.lines[0].q,perVisit:r.billing.perVisit.total,firstExtra:r.billing.firstVisitExtra.total};}
+const result=(state,rec,extra={})=>({ok:true,state,quote:quoteSummary(rec),...extra});
+const denied=()=>({ok:false,state:'unavailable'});
+export function cardService({store,hw,key,priceList,clock=()=>Date.now()}={}){
+  if(!keyOK(key))throw Error('invalid-key');
+  return async function handle(body){
+    if(!body||!['start','check','cancel'].includes(body.action)||!validMonth(body.ref,body.month)||!keyOK(body.proof))return denied();
+    const {ref,month,proof,action}=body,path=quotePath(ref,month),now=clock();let cur=await store.read(path);
+    if(!cur||cur.rec.ref!==ref)return denied();let rec=cur.rec,m=rec.cardSetup;
+    if(m?.version!==VERSION||m.consentVersion!==CONSENT||m.origin!==PROVIDER_ORIGIN||m.noCharge!==true||!constantEqual(m.proofHash,await proofHash(ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!validPrice(rec)||!Number.isFinite(Date.parse(m.consentAt))||Date.parse(m.consentAt)>now+30000||now-Date.parse(m.consentAt)>STATUS_TTL)return denied();
+    async function update(patch){const next={...rec,cardSetup:{...m,...patch,updatedAt:iso(clock())}};const saved=await store.write(path,next,cur.sha);if(!saved)throw Error('record-conflict');cur=saved;rec=cur.rec;m=rec.cardSetup;return m;}
+    async function hold(reason,extra={}){try{await update({state:'office_review',stage:'held',reason,officeHold:true,...extra});}catch{/* leave previous durable hold */}return result('office_review',rec);}
+    async function gateAcquire(attempt){const g=await store.read(GATE);if(g&&(g.rec.version!==VERSION||g.rec.state!=='free'))return null;return store.write(GATE,{version:VERSION,state:'busy',owner:ref,attempt,updatedAt:iso(clock())},g?.sha??null);}
+    async function gateRelease(g){if(!g||g.rec.owner!==ref||g.rec.state!=='busy')throw Error('gate-unverified');const saved=await store.write(GATE,{version:VERSION,state:'free',lastOwner:ref,updatedAt:iso(clock())},g.sha);if(!saved)throw Error('gate-release-unverified');}
+    if(m.state==='card_saved')return result('card_saved',rec,{card:cardSummary(m.card),verifiedAt:m.verifiedAt});
+    if(m.state==='office_review')return result('office_review',rec);
+    if(action==='cancel'){
+      if(m.state==='reserved')return hold('customer-deferred-before-setup',{safeNoCRMWrite:true});
+      // No provider cancellation endpoint is asserted. A hosted session can still complete.
+      if(m.state==='checkout'){try{await update({stage:'customer-deferred',customerDeferredAt:iso(clock())});}catch{}}
+      return result('office_review',rec);
+    }
+    if(m.state==='processing'||m.state==='checking')return result(clock()-Date.parse(m.updatedAt)>120000?'office_review':'checking',rec);
+    if(m.state==='checkout'){
+      let session;try{session=await open(key,ref,month,m.sealed);}catch{return hold('session-read-unverified');}
+      if(!validHostedURL(session.url)||!goodID(m.customerId)||!goodID(m.propertyId)||typeof session.id!=='string'||!Number.isFinite(Date.parse(session.expiresAt)))return hold('session-read-unverified');
+      if(action==='start'){
+        if(Date.parse(session.expiresAt)<=clock())return hold('checkout-expired');
+        return result('checkout',rec,{url:session.url});
+      }
+      // Rate limit polling per quote, and claim the check across all worker instances.
+      if(Number(m.nextCheckAt)>clock())return result('pending',rec);
+      try{await update({state:'checking',stage:'sync',nextCheckAt:clock()+2500});}catch{return result('checking',rec);}
+      try{
+        const s=await hw.sync(session.id);
+        if(!s||s.id!==session.id||s.customerId!==m.customerId)return hold('sync-identity-mismatch');
+        if(s.status==='PENDING'){if(Date.parse(session.expiresAt)<=clock())return hold('checkout-expired');await update({state:'checkout',stage:'stripe-pending'});return result('pending',rec);}
+        if(s.status!=='SUCCEEDED')return hold(['FAILED','CANCELED','EXPIRED'].includes(s.status)?'setup-'+s.status.toLowerCase():'sync-status-unverified');
+        const summary=cardSummary(s.card);if(s.hasPaymentMethod!==true||!summary)return hold('sync-card-unverified');
+        const fresh=await hw.customer(m.customerId);
+        if(!customerMatches(fresh,rec,m.customerId,m.propertyId,true)||!fresh.paymentMethods.some(p=>p.type==='card'&&cardSummary(p.card)?.brand.toLowerCase()===summary.brand.toLowerCase()&&p.card.last4===summary.last4))return hold('card-readback-unverified');
+        await update({state:'card_saved',stage:'verified',verifiedAt:iso(clock()),card:summary,sealed:null,officeHold:false,accepted:false,charged:false});
+        return result('card_saved',rec,{card:summary,verifiedAt:m.verifiedAt});
+      }catch{
+        // Sync is idempotent on the same native session. Never create another session.
+        try{await update({state:'checkout',stage:'sync-retry'});return result('pending',rec);}catch{return result('office_review',rec);}
+      }
+    }
+    if(m.state!=='reserved')return denied();
+    if(action!=='start')return result('reserved',rec);
+    if(rec.priceList!==priceList||now-Date.parse(m.consentAt)>START_TTL)return hold('quote-or-consent-stale',{safeNoCRMWrite:true});
+    const attempt=crypto.randomUUID().replace(/-/g,'').toUpperCase();
+    try{await update({state:'processing',stage:'claim',attempt});}catch{return result('checking',rec);}
+    let g=null, uncertain=false;
+    try{
+      g=await gateAcquire(attempt);if(!g)return hold('crm-write-gate-busy',{safeNoCRMWrite:true});
+      const scan=await hw.scan();if(scanCollision(scan,rec.contact)){await gateRelease(g);g=null;return hold('existing-or-ambiguous-identity',{safeNoCRMWrite:true});}
+      const c=rec.contact, address={street1:c.address,zip:c.postal,state:'BC',country:'CA'};
+      await update({stage:'creating-customer'});uncertain=true;
+      const created=await hw.create({fullName:c.name,email:c.email,...(c.phone?{phone:c.phone}:{}),address,description:`Website quote ${ref} · v67 card onboarding`,tags:['Website quote'],isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,autoChargePolicy:'DISABLED'});
+      if(!goodID(created?.id)||created.status!=='ACTIVE'||created.isDeleted!==false)throw Error('customer-create-unverified');
+      await update({stage:'creating-property',customerId:created.id});
+      const p=await hw.property({customerId:created.id,name:c.address,address,notes:`Website quote ${ref} · address as entered; office to verify`});
+      if(!goodID(p?.id)||p.customerId!==created.id||p.deletedStatus!=='ACTIVE'||!sameAddress(p.address,c))throw Error('property-create-unverified');
+      await update({stage:'crm-readback',propertyId:p.id});
+      const fresh=await hw.customer(created.id);if(!customerMatches(fresh,rec,created.id,p.id,false))throw Error('crm-readback-unverified');
+      await update({stage:'crm-verified'});await gateRelease(g);g=null;uncertain=false;
+      // Persist intent before setup. Same key is used only for this reservation; no blind retry after a timeout.
+      await update({stage:'creating-setup'});const s=await hw.setup(created.id,'ocq-v67-'+ref+'-'+attempt);
+      if(!s||s.customerId!==created.id||s.status!=='PENDING'||typeof s.id!=='string'||!/^[A-Za-z0-9_-]{8,255}$/.test(s.id)||!validHostedURL(s.hostedUrl)||!Number.isFinite(Date.parse(s.expiresAt))||Date.parse(s.expiresAt)<=clock()||Date.parse(s.expiresAt)>clock()+48*3600e3)throw Error('setup-unverified');
+      const box=await seal(key,ref,month,{id:s.id,url:s.hostedUrl,expiresAt:s.expiresAt});
+      await update({state:'checkout',stage:'stripe-ready',sealed:box,expiresAt:s.expiresAt});return result('checkout',rec,{url:s.hostedUrl});
+    }catch{
+      // A known pre-write failure can release the gate. An ambiguous CRM write keeps
+      // it locked until an operator reconciles the native records and durable history.
+      if(g&&!uncertain){try{await gateRelease(g);g=null;}catch{/* manual release */}}
+      return hold(uncertain?'crm-write-uncertain':'setup-or-storage-unverified',{gateNeedsReview:!!g});
+    }
+  };
+}

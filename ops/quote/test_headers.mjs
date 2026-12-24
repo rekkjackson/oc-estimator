@@ -79,6 +79,22 @@ assert(scripts.length >= 1);
 { const { headers: h } = await request('oc-quote.pages.dev', '/quote/commercial.html');
   const nonce = h.get('Content-Security-Policy').match(/script-src 'nonce-([^']+)'/)[1];
   for (const src of scripts) assert.equal(tagged.get(src), nonce, 'strata page script ' + src + ' would be blocked'); }
+// Pages may canonicalize .html to the extensionless URL. Both are private.
+for (const page of ['card-return','card-admin']) {
+  scripts = Array.from(readFileSync(new URL('quote/'+page+'.html', root), 'utf8').matchAll(/<script\b[^>]+src="([^"]+)"/g), m => m[1]);
+  assert(scripts.length >= 1);
+  for (const suffix of ['', '.html', '/']) {
+    const { headers: h } = await request('oc-quote.pages.dev', '/quote/'+page+suffix);
+    const policy = h.get('Content-Security-Policy');
+    const nonce = policy.match(/script-src 'nonce-([^']+)'/)[1];
+    for (const src of scripts) assert.equal(tagged.get(src), nonce);
+    assert(policy.includes("frame-ancestors 'none'"));
+    assert.equal(h.get('Referrer-Policy'), 'no-referrer');
+    assert.equal(h.get('X-Robots-Tag'), 'noindex');
+    assert.equal(removed, beacon);
+  }
+}
+console.log('Private card return/admin routes: 6/6 header checks passed');
 const size = path => statSync(new URL('quote/img/' + path, root)).size;
 const cards = ['season', 'lawn', 'gardens', 'cleanup', 'sprinklers', 'project'];
 const shared = cards.reduce((n, name) => n + size('work/' + name + '-card.avif'), size('brand.webp'));

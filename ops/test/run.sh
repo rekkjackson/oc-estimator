@@ -30,6 +30,9 @@ step "website quote = estimator (every offering, level, size, factor)" node ops/
 step "website totals = estimator job totals in V9P, no hidden charges" node ops/quote/parity.js "$T/master.json" quote/prices.json
 filer() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outfile="$T/filer.mjs" --log-level=warning && node ops/quote/test_filer.mjs "$T/filer.mjs" | tail -1; }
 step "quote filer" filer
+card_flow() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outfile="$T/card-filer.mjs" --log-level=warning && npx -y esbuild functions/api/card-setup.js --bundle --format=esm --outfile="$T/card-setup.mjs" --log-level=warning && node ops/quote/test_card_flow.mjs "$T/card-filer.mjs" "$T/card-setup.mjs"; }
+step "v67 card onboarding (isolated native handler tests)" card_flow
+step "v67 OAuth state, encrypted token storage and refresh" node ops/quote/test_card_oauth.mjs
 step "quote security headers and landing images" node ops/quote/test_headers.mjs
 step "planting logic (made-up stock list, no passcode needed)" node ops/test/planting.js
 step "Homeworks transfer: read-back, retries, property match (no passcode needed)" node ops/test/transfer.js
@@ -46,6 +49,8 @@ step "payroll engine" python3 -m unittest -q ops/payroll/test_engine.py ops/payr
 [ "$UI" = 1 ] && step "lockup and payroll apps (browser)" python3 ops/test/apps.py
 [ "$UI" = 1 ] && step "website quote service links (browser)" python3 ops/test/quote_ui.py
 [ "$UI" = 1 ] && step "prelaunch brief tickets (browser)" python3 ops/test/prelaunch_ui.py
+[ "$UI" = 1 ] && step "v66 payment disclosure browser regression" python3 ops/test/payment_ui_local.py
+[ "$UI" = 1 ] && step "v67 card review and return browser checks" python3 ops/test/card_ui_local.py
 echo "Expected Homeworks catalogue: $(python3 ops/quote/catalogue_line.py "$T/master.json" | md5sum | cut -c1-12) (full line: ops/quote/refresh.sh)"
 [ "$FAIL" = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
 exit $FAIL

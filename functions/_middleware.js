@@ -19,8 +19,8 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 const QUOTE_ONLY = [/^\/quote\//, /^\/api\//, /^\/engine\.js$/, /^\/icons\//, /^\/fonts\//, /^\/cdn-cgi\//, /^\/(favicon\.ico|robots\.txt)$/];
 // Keep other apps on the shared origin unchanged. Only the first-party
 // script tags shipped with the quote can receive this response's nonce.
-const quoteScript = /^(?:\.\.\/engine|quote|app|commercial)\.js\?v=\d+$/;
-function quotePage(response, preview) {
+const quoteScript = /^(?:\.\.\/engine|quote|app|commercial|card-return|card-admin)\.js\?v=\d+$/;
+function quotePage(response, preview, privatePage = false) {
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   const nonce = btoa(String.fromCharCode(...bytes));
   // Only the quote scripts, Turnstile and the Pages production analytics tag
@@ -31,16 +31,16 @@ function quotePage(response, preview) {
     "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https://*.copilotcrm.com", "font-src 'self'",
     "connect-src 'self' https://cloudflareinsights.com", "frame-src https://challenges.cloudflare.com",
-    "frame-ancestors 'self' https://outsideconcepts.ca https://*.outsideconcepts.ca",
+    privatePage ? "frame-ancestors 'none'" : "frame-ancestors 'self' https://outsideconcepts.ca https://*.outsideconcepts.ca",
     "base-uri 'none'", "form-action 'self'", "object-src 'none'"
   ].join('; ');
   const h = response.headers;
   h.set('Content-Security-Policy', policy);
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
-  h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  h.set('Referrer-Policy', privatePage ? 'no-referrer' : 'strict-origin-when-cross-origin');
   h.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   h.set('Cache-Control', 'private, no-store');
-  if (preview) h.set('X-Robots-Tag', 'noindex');
+  if (preview || privatePage) h.set('X-Robots-Tag', 'noindex');
   for (const name of ['ETag', 'Last-Modified', 'Content-Length']) h.delete(name);
   if (!response.body) return response;
   return new HTMLRewriter().on('script[src]', {
@@ -48,7 +48,7 @@ function quotePage(response, preview) {
       const src = el.getAttribute('src');
       if (quoteScript.test(src)) el.setAttribute('nonce', nonce);
       if (el.hasAttribute('data-cf-beacon') && /^https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js(?:\/[a-z0-9]+)?$/i.test(src)) {
-        if (preview) el.remove();
+        if (preview || privatePage) el.remove();
         else el.setAttribute('nonce', nonce);
       }
     }
@@ -66,7 +66,7 @@ export async function onRequest({ request, next }) {
   // HTTPS-only quote hosts. Never change HSTS for sibling apps or subdomains.
   if (u.protocol === 'https:') out.headers.set('Strict-Transport-Security', 'max-age=31536000');
   if (u.pathname.startsWith('/quote/') && out.status === 200 &&
-      /^text\/html\b/i.test(out.headers.get('Content-Type') || '')) return quotePage(out, h.endsWith('.oc-quote.pages.dev'));
+      /^text\/html\b/i.test(out.headers.get('Content-Type') || '')) return quotePage(out, h.endsWith('.oc-quote.pages.dev'), /^\/quote\/card-(?:return|admin)(?:\.html)?\/?$/.test(u.pathname));
   return out;
 }
 
