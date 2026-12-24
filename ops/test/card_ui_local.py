@@ -122,15 +122,43 @@ with sync_playwright() as p:
  tsWidget=1;tsTok='stale';tsAt=Date.now()-301000;window.turnstile={reset:()=>tsWait('fresh')};
  return waiting && result==='verified' && await tsToken(true)==='fresh'}''')
  check('a loading or expired check waits for its fresh result',ok);c.close()
+ # Simulate just the UI callbacks locally to check the widget lifecycle. No network or production proof.
+ c,pg,errors=page(355)
+ pg.evaluate("""()=>{P.online.turnstileSiteKey='isolated';
+   window.__widgets=[];
+   window.turnstile={render:(el,o)=>{window.__widgets.push(o);return 0},remove:()=>window.__removed=true};
+   render();
+ }""")
+ check('no challenge runs while choosing services',pg.evaluate('window.__widgets.length===0'))
+ seed(pg);fill(pg)
+ check('attached inline widget lets Cloudflare control visibility',pg.evaluate("""()=>{
+   const w=window.__widgets.at(-1),b=document.getElementById('tsbox');
+   return b.closest('#req')&&getComputedStyle(b).visibility==='visible'&&w.appearance==='interaction-only'&&w.retry==='never';
+ }"""))
+ pg.evaluate("window.__widgets.at(-1)['before-interactive-callback']()")
+ pg.check('#card-consent');pg.click('#card-continue')
+ check('pending challenge is visible and does not file a request', 'Complete the check' in pg.inner_text('#err') and not quotes(pg))
+ pg.evaluate("window.__widgets.at(-1).callback('local-ui-only')")
+ pg.wait_for_function('window.__nav.length===1')
+ check('no second click after interaction',len(quotes(pg))==1 and not errors)
+ c.close()
+ c,pg,errors=page(390);seed(pg)
+ ok=pg.evaluate("""()=>{P.online.turnstileSiteKey='isolated';
+   window.turnstile={render:(el,o)=>{window.prev=o;return 0},remove:()=>window.__removed=true};
+   tsInit();const old=window.prev;render();old.callback('old');
+   return window.__removed&&!tsTok&&window.prev!==old;
+ }""")
+ check('a replaced form ignores a late callback',ok and not errors);c.close()
  assert stored
  for variant in ['ok','badurl','wrongref','missing']:
   c,pg,errors=page(390,variant,stored if variant!='missing' else {},'card-return.html')
   if variant in ['ok','badurl']:
    pg.wait_for_selector('#email-code')
    check('one-time email input before Stripe '+variant,pg.locator('#email-code').get_attribute('autocomplete')=='one-time-code' and pg.evaluate('window.__nav.length')==0)
+   check('masked delivery destination and resend cooldown '+variant,'q•••@example.test' in pg.inner_text('#card-status') and 'qa@example.test' not in pg.inner_text('#card-status') and pg.is_disabled('#resend-code'))
    pg.fill('#email-code','999999');pg.wait_for_selector('text=incorrect or expired')
    check('invalid code cannot navigate '+variant,pg.evaluate('window.__nav.length')==0)
-   pg.fill('#email-code','012345')
+   pg.evaluate("()=>{let c=new DataTransfer();c.setData('text/plain','012 345');document.querySelector('#email-code').dispatchEvent(new ClipboardEvent('paste',{clipboardData:c,cancelable:true}));}")
   if variant=='ok':
    pg.wait_for_function('window.__nav.length===1');ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
    check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/c/pay/cs_test_qa' and ctx['stage']=='return')

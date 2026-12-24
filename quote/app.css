@@ -409,3 +409,7 @@ body[data-hero="0"] .aud{display:none}
 .fast-quote .quick-row,.fast-quote .quick-row button{font-size:14px}
 }
 @media(max-width:360px){.fast-quote .card-review-service img{display:none}}
+
+/* The verification iframe is sized and shown by Cloudflare when a tap is needed. */
+.verify-inline{width:100%;min-width:0;line-height:0;scroll-margin-block:6rem}
+.verify-inline iframe{max-width:100%;border:none}

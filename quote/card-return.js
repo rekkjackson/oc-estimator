@@ -21,22 +21,38 @@
   }
   function verifyEmail(delivery){
     const sent=delivery==='sent';
-    const note=({check:'Enter the latest code or request a new one.',invalid:'That code is incorrect or expired. Try the latest email.',limited:'No new code sent. Use your last code or try again later.',sent:'Code sent. Enter the six digits within 10 minutes.'})[delivery] || 'We couldn’t confirm delivery. If no code arrives, try again here.';
+    const dest=typeof ctx.hint==='string'&&/^.[•]{3}@[a-z0-9.-]{3,155}$/i.test(ctx.hint)?' to '+esc(ctx.hint):'';
+    if(sent){ctx.sentAt=Date.now();save(ctx);}
+    const note=({check:'Enter the latest code or request a new one.',invalid:'That code is incorrect or expired. Try the latest email.',limited:'No new code sent. Use your last code or try again later.',sent:'Code sent'+dest+'. Enter it within 10 minutes.'})[delivery] || 'We couldn’t confirm delivery. If no code arrives, try again here.';
     box.innerHTML=`<h1>${sent?'Check your email':'Verify your email'}</h1><p role="status">${note}</p>
-      <form id="code-form"><label class="l" for="email-code">Email code</label>
+      <form id="code-form"><label class="l" for="email-code">6-digit code</label>
       <input class="f" style="font-size:1.45rem;letter-spacing:.3em;text-align:center" id="email-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
       <button class="btn" type="submit">Continue to Stripe</button></form>
       <button type="button" class="lnk" id="resend-code">Send a new code</button>
       <button type="button" class="btn ghost" id="card-defer">Finish without a card</button>
       <p class="help">Request saved · ${esc(ctx.ref)}</p>`;
     const field=document.getElementById('email-code');
+    field.onpaste=e=>{
+      const digits=e.clipboardData?.getData('text')?.replace(/[\s-]/g,'');
+      if(!/^[0-9]{6}$/.test(digits||''))return;
+      e.preventDefault();field.value=digits;field.oninput();
+    };
     field.oninput=()=>{
       if(/^[0-9]{6}$/.test(field.value)&&!active)run('start',field.value);
     };
     document.getElementById('code-form').onsubmit=e=>{
       e.preventDefault();if(/^[0-9]{6}$/.test(field.value))run('start',field.value);
     };
-    document.getElementById('resend-code').onclick=()=>run('send_code');
+    const resend=document.getElementById('resend-code');
+    const countdown=()=>{
+      if(!resend.isConnected)return;
+      const seconds=Math.ceil((Number(ctx.sentAt||0)+60000-Date.now())/1000);
+      resend.disabled=seconds>0&&seconds<=60;
+      resend.textContent=resend.disabled?'Resend in '+seconds+'s':'Send a new code';
+      if(resend.disabled)setTimeout(countdown,1000);
+    };
+    countdown();
+    resend.onclick=()=>run('send_code');
     document.getElementById('card-defer').onclick=()=>run('cancel');
     field.focus();
   }

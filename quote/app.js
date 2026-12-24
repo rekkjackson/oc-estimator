@@ -379,8 +379,8 @@ function head() {
 }
 function renderInner() {
   if (S.sel.length) tidy();
-  // Start verification on the first choice, including resumed and direct quotes.
-  if (!S.sent && (S.view || S.sel.length)) tsInit();
+  // No security widget on service, price or timing screens. The iframe belongs to the live form.
+  tsDetach();
   const L = lines(), T = OCQ.totals(P, L);
   document.body.dataset.step = S.sent ? 'done' : S.step;
   document.body.dataset.hero = !S.sent && S.step === 'need' && !S.view && !S.sel.length ? '1' : '0';   // the banner only on the very first screen
@@ -401,6 +401,7 @@ function renderInner() {
   else if (S.step === 'book') ({ h, bar } = screenBook(h, L, T));
   else ({ h, bar } = screenContact(h, L, T));
   $('#app').innerHTML = h;
+  if ($('#req')) tsInit();
   const b = $('#bar');
   if (!bar) b.hidden = true;
   else { b.hidden = false; b.innerHTML = `<div class="in"><div class="t" aria-live="polite">${bar.main ? `<b>${bar.main}</b>` : ''}<small>${bar.sub || ''}</small></div><button class="btn" id="nextb" type="button"${bar.off ? ' aria-disabled="true"' : ''}>${esc(bar.btn || 'Next')}</button></div>`; }
@@ -1010,6 +1011,7 @@ function screenContact(h, L, T) {
       <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
       <div class="quick-row due"><b>Due today</b><b>$0.00</b></div>
       <label class="chk confirm"><input type="checkbox" id="card-consent" autocomplete="off"><span>I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
+      <div id="tsbox" class="verify-inline"></div>
       <div id="err" class="err" role="alert" tabindex="-1"></div>
       <button class="btn" id="card-continue" type="submit" disabled>Email me a code</button>
       <p class="help center">Verify your email, then add your card on Stripe.</p>
@@ -1035,6 +1037,7 @@ function screenContact(h, L, T) {
     <select class="f" id="hr"><option value="">Choose one</option>${HEARD.map(x => `<option>${esc(x)}</option>`).join('')}</select>
     <label class="chk"><input type="checkbox" id="mk2" ${S.mk && (S.mkBy === 'contact' || mkAddr() === contactEm()) ? 'checked' : ''}> <span>Send me seasonal reminders and offers by email. Unsubscribe any time.</span></label>
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
+    <div id="tsbox" class="verify-inline"></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn" id="go" style="width:100%;margin-top:6px">${cta}</button>
     ${T.book.some(l => !l.outside) && !freeVisit() ? `<p class="nopay"><b>No payment now.</b> The ${fee()} assessment is paid at the visit and credited in full when you go ahead.</p>` : '<p class="nopay"><b>No payment now.</b> We confirm the details with you before anything is booked.</p>'}
@@ -1207,7 +1210,7 @@ addEventListener('pagehide', () => { savePartial(); step(true); });
 // Warm the challenge before the send, refresh aged tokens and wait for
 // a loading widget. A missing result can save the lead but never start setup.
 async function tsToken(strict=false) {
-  if (!ON().turnstileSiteKey) return '';
+  if (!ON().turnstileSiteKey || !$('#tsbox')) return '';
   if(tsTok && Date.now()-tsAt<260000){
     const t=tsTok;tsTok='';return t;
   }
@@ -1215,7 +1218,7 @@ async function tsToken(strict=false) {
     const start=Date.now();let timer;
     const finish=t=>{
       if(tsWait!==finish)return;
-      clearTimeout(timer);tsWait=null;tsTok='';tsShow(false);resolve(t);
+      clearTimeout(timer);tsWait=null;tsTok='';resolve(t);
     };
     const timeout=()=>{
       if(tsWait!==finish)return;
@@ -1225,13 +1228,13 @@ async function tsToken(strict=false) {
     tsWait=finish;timer=setTimeout(timeout,strict?15000:3500);
     if(tsWidget==null){
       if(tsErr && !window.turnstile)window.__tsLoading=false;
-      if(tsErr && window.turnstile && window.ocTsReady){tsErr='';window.ocTsReady();return;}
+      if(tsErr && window.turnstile?.render && window.ocTsReady){tsErr='';window.ocTsReady();return;}
       tsErr='';tsInit();
     }else if(tsErr||tsTok||tsAt){
       tsErr='';tsAt=0;tsTok='';tsNeedsTap=false;
       try{turnstile.reset(tsWidget);}catch{tsErr='check unavailable';finish('');}
     }
-    if(tsNeedsTap)tsShow(true);
+    if(tsNeedsTap)showCheck();
   });
 }
 let sending = false, apiErr = '';
@@ -1240,26 +1243,66 @@ const DEBUG = params.get('debug') === '1', T1 = Date.now();
 function dbg(m) { if (!DEBUG) return; let el = document.getElementById('dbg'); if (!el) { el = document.createElement('pre'); el.id = 'dbg'; el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;margin:0;padding:8px;background:#111;color:#9f9;font:12px monospace;z-index:99;white-space:pre-wrap'; document.body.appendChild(el); }
   el.textContent += ((Date.now() - T1) / 1000).toFixed(1) + 's ' + m + '\n'; }
 let tsAt=0, tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
-// Warm up Turnstile while the visitor fills out their quote.
-// If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
-function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
+// Keep the real provider iframe in the form. Cloudflare alone controls whether
+// interaction is necessary. A slow or failed check must never imply mail was sent.
+function showCheck() {
+  if(!tsWait)return;
+  const box=$('#tsbox'),err=$('#err');
+  if(err)err.textContent='Complete the check above to continue.';
+  box?.scrollIntoView({block:'center'});
+}
+let tsRender=0;
+function tsDetach(){
+  ++tsRender;
+  if(tsWait)tsWait('');
+  if(tsWidget!=null){try{window.turnstile.remove(tsWidget);}catch{}}
+  tsWidget=null;tsNeedsTap=false;tsTok='';tsAt=0;tsErr='';
+}
 function tsInit() {
-  const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
-  dbg('bot check: starting');
-  window.__tsLoading = true;
-  window.ocTsReady = () => { if(tsWidget!=null)return;try { tsWidget = turnstile.render('#tsbox', { sitekey: key, action: 'quote', execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
-    callback: t => { dbg('bot check token ready'); tsAt=Date.now();tsNeedsTap=false;tsTok=t;tsErr='';tsShow(false);if(tsWait)tsWait(t); },
-    'expired-callback': () => { tsAt=0;tsTok=''; },
-    'refresh-timeout':'auto',
-    'timeout-callback':()=>{tsTok='';tsNeedsTap=false;tsErr='timeout';if(tsWait)tsWait('');},
-    // a tap is only asked for when they press Send, never while they're still choosing
-    'before-interactive-callback': () => { dbg('bot check wants a tap'); tsNeedsTap = true; if (tsWait) tsShow(true); }, 'after-interactive-callback': () => { tsNeedsTap = false; tsShow(false); },
-    'error-callback': code => { dbg('bot check error ' + code); tsErr = 'bot check error ' + (code || ''); tsShow(false); tsTok='';tsAt=0;tsNeedsTap=false;if(tsWait)tsWait('');return true; } }); }
-    catch (x) { tsWidget = null; tsErr = 'bot check did not start';window.__tsLoading=false;if(tsWait)tsWait(''); } };
-  const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true; if (pageNonce) sc.nonce = pageNonce;
-  sc.onerror = () => { tsErr='bot check did not load';window.__tsLoading=false;sc.remove();if(tsWait)tsWait('');dbg(tsErr); }; document.head.appendChild(sc);
+  const key=ON().turnstileSiteKey;
+  if(!key || !API || tsWidget!=null || !$('#tsbox'))return;
+  window.ocTsReady=()=>{
+    const box=$('#tsbox');
+    if(!box||tsWidget!=null)return;
+    const epoch=++tsRender;
+    const current=()=>epoch===tsRender&&box.isConnected;
+    const fail=reason=>{
+      if(!current())return true;
+      tsErr=reason;tsNeedsTap=false;tsTok='';tsAt=0;
+      dbg(reason);if(tsWait)tsWait('');return true;
+    };
+    try{
+      tsWidget=window.turnstile.render(box,{
+        sitekey:key,action:'quote',execution:'render',appearance:'interaction-only',
+        size:'flexible',retry:'never','refresh-expired':'auto','refresh-timeout':'manual',
+        'response-field':false,
+        callback:t=>{
+          if(!current())return;
+          tsAt=Date.now();tsNeedsTap=false;tsTok=t;tsErr='';
+          if(tsWait)tsWait(t);
+        },
+        'expired-callback':()=>{if(current()){tsTok='';tsAt=0;}},
+        'before-interactive-callback':()=>{if(current()){tsNeedsTap=true;showCheck();}},
+        'after-interactive-callback':()=>{if(current())tsNeedsTap=false;},
+        'timeout-callback':()=>fail('check timed out'),
+        'error-callback':code=>fail('check failed '+String(code||'').replace(/[^0-9]/g,'').slice(0,6))
+      });
+    }catch{tsWidget=null;fail('check could not start');}
+  };
+  if(window.turnstile?.render){window.ocTsReady();return;}
+  if(window.__tsLoading)return;
+  window.__tsLoading=true;
+  const sc=document.createElement('script');
+  sc.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady';
+  sc.async=true;if(pageNonce)sc.nonce=pageNonce;
+  sc.onerror=()=>{
+    tsErr='check could not load';window.__tsLoading=false;sc.remove();
+    if(tsWait)tsWait('');
+  };
+  document.head.appendChild(sc);
 }
 function finishSavedRequest(){
+  tsDetach();
   S.sent={how:'form',c:S.c,cardDeferred:true};S.remind=false;
   try{sessionStorage.removeItem(CARD_KEEP);sessionStorage.removeItem(KEEP);}catch{}
   $('#app').innerHTML=`<div class="ok" id="done" role="status" tabindex="-1"><b>No card added</b><p>Keep your reference ${esc(S.ref)}</p></div>`;
@@ -1328,13 +1371,13 @@ async function submit(e, cardIntent=false) {
           if(card&&j.ref===S.ref&&j.cardSetup?.ref===S.ref&&j.cardSetup.month===card.month){
             // Only the exact server-filed receipt authorizes progression. Keep the capability
             // in this tab, never in the redirect URL. The quote draft is no longer needed.
-            try{sessionStorage.setItem(CARD_KEEP,JSON.stringify({...card,stage:'send_code',filed:true}));sessionStorage.removeItem(KEEP);location.assign('/quote/card-return.html');return;}catch{/* saved lead still gets normal receipt */}
+            try{sessionStorage.setItem(CARD_KEEP,JSON.stringify({...card,stage:'send_code',filed:true,hint:c.em[0]+'•••@'+c.em.split('@')[1]}));sessionStorage.removeItem(KEEP);location.assign('/quote/card-return.html');return;}catch{/* saved lead still gets normal receipt */}
           }
           if(card&&j.ref===S.ref&&j.retryCheck===true){
             resumeCard=true;unlock();keep();
             $('#card-continue').textContent='Retry verification';
             $('#go').textContent='Finish without a card';
-            err.textContent='Request saved. The security check didn’t finish, so no code was sent. Retry here.';
+            err.textContent=tsErr==='check could not load'?'Request saved. The check couldn’t load, so no code was sent.':'Request saved. The security check didn’t finish, so no code was sent.';
             err.focus();return;
           }
           if(card){try{sessionStorage.removeItem(CARD_KEEP);}catch{}}
