@@ -1,8 +1,18 @@
+import { getOAuthToken, oauthConfigured, oauthOrigin } from '../_card-oauth.mjs';
 import PRICES from '../../quote/prices.json';
 import { cardEnabled, cardVisible, cardService, githubCardStore } from '../_card-onboarding.mjs';
 import { cardProvider, tokenReady } from '../_card-provider.mjs';
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','x-robots-tag':'noindex'}});
-export async function onRequestGet({request,env}){return json({enabled:await cardVisible(env,request)});}
+export async function onRequestGet({request,env}) {
+  // Warm the existing production grant before offering checkout. Only an expired
+  // or nearly expired access token causes a rotation, serialized by D1. No
+  // connection creation, CRM mutation, credential or auth state in the response.
+  try {
+    if (new URL(request.url).origin === oauthOrigin && oauthConfigured(env) &&
+        env.CARD_AUTH_PAUSED !== 'true') await getOAuthToken(env);
+    return json({enabled: env.CARD_AUTH_PAUSED !== 'true' && await cardVisible(env,request)});
+  } catch { return json({enabled:false}); }
+}
 export async function onRequestPost({request,env}){
   const denied=()=>json({ok:false,state:'unavailable'},403);
   if(!cardEnabled(env,request.url)||request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return denied();

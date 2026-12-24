@@ -33,7 +33,7 @@ export async function oauthHealth(env,now=clock()){
   if(!oauthConfigured(env))return 'not-configured';
   try{const c=await connection(env.HW_AUTH_DB);if(!c)return 'not-connected';if(c.status!=='connected')return c.status==='refreshing'?'refreshing':'reconnect-required';if(c.access_until<=now+120000&&c.refresh_until<=now+120000)return 'reconnect-required';const j=await open(env,connTag(env,c.revision),c.sealed);if(j.companyId!==Number(env.HW_ONBOARDING_COMPANY_ID)||j.userId!==Number(env.HW_ONBOARDING_USER_ID)||j.accessUntil!==c.access_until||j.refreshUntil!==c.refresh_until||!token(j.access)||!token(j.refresh))return 'reconnect-required';return 'connected';}catch{return 'unavailable';}
 }
-export async function oauthReady(env,now=clock()){return (await oauthHealth(env,now))==='connected';}
+export async function oauthReady(env,now=clock()){return env.CARD_AUTH_PAUSED!=='true' && (await oauthHealth(env,now))==='connected';}
 export async function oauthStart(env,{fetchImpl=globalThis.fetch,now=clock()}={}){
   if(!oauthConfigured(env)||env.CARD_ON_FILE_V67==='true')throw Error('turn-feature-off');
   const db=env.HW_AUTH_DB,c=await connection(db);let client=c?.client_id;
@@ -60,7 +60,7 @@ export async function oauthCallback(env,{code,state},{fetchImpl=globalThis.fetch
   }catch{try{await run(db,"UPDATE card_auth_pending SET status='hold',sealed='' WHERE id=1 AND state_hash=? AND status='exchanging'",hash);}catch{}throw Error('connection-unverified');}
 }
 export async function getOAuthToken(env,{fetchImpl=globalThis.fetch,now=clock()}={}){
-  if(!oauthConfigured(env))throw Error('auth-unverified');const db=env.HW_AUTH_DB,c=await connection(db);if(!c||c.status!=='connected'||!cid(c.client_id))throw Error('auth-unverified');
+  if(!oauthConfigured(env)||env.CARD_AUTH_PAUSED==='true')throw Error('auth-unverified');const db=env.HW_AUTH_DB,c=await connection(db);if(!c||c.status!=='connected'||!cid(c.client_id))throw Error('auth-unverified');
   const data=await open(env,connTag(env,c.revision),c.sealed);if(data.companyId!==Number(env.HW_ONBOARDING_COMPANY_ID)||data.userId!==Number(env.HW_ONBOARDING_USER_ID)||data.accessUntil!==c.access_until||data.refreshUntil!==c.refresh_until||!token(data.access)||!token(data.refresh))throw Error('auth-unverified');
   if(c.access_until>now+120000)return data.access;if(c.refresh_until<=now+120000)throw Error('auth-expired');
   // Claim refresh by revision and state; do not retry a possibly consumed rotating token.

@@ -38,6 +38,11 @@ async function start(){authUrl=new URL(await oauthStart(env,opts()));return auth
 async function connect(){const state=await start();assert.equal(await oauthCallback(env,{code:'synthetic-code',state},opts()),true);return state;}
 let pass=0,fail=0;
 async function test(name,fn){reset();try{await fn();console.log('ok   '+name);pass++;}catch(e){console.error('FAIL '+name+': '+e.message);fail++;}}
+await test('a paused production grant does not rotate or serve access tokens',async()=>{
+ await connect();env.CARD_AUTH_PAUSED='true';const count=log.length;
+ await assert.rejects(getOAuthToken(env,opts(NOW+4000e3)));
+ assert.equal(log.length,count);assert.equal((await row()).revision,1);
+});
 await test('configuration requires distinct server keys and pinned company/user',async()=>{assert(oauthConfigured(env));assert(!oauthConfigured({...env,HW_AUTH_KEY:env.CARD_ON_FILE_KEY}));assert(!oauthConfigured({...env,HW_ONBOARDING_USER_ID:''}));});
 await test('admin capability never accepted on preview or wrong bearer',async()=>{for(const [origin,key,expected] of [[SITE,env.HW_AUTH_ADMIN_KEY,true],[SITE,randomKey(),false],['https://preview.oc-quote.pages.dev',env.HW_AUTH_ADMIN_KEY,false]])assert.equal(oauthAdminAllowed(env,new Request(origin+'/api/card-admin',{headers:{authorization:'Bearer '+key}})),expected);});
 await test('empty database is not connected; no provider calls',async()=>{assert.equal(await oauthHealth(env,NOW),'not-connected');assert.equal(log.length,0);});
