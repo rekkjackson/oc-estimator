@@ -33,7 +33,7 @@ mock='''({prices,variant,stored})=>{
    if(q.action==='start'&&q.code!=='012345')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'invalid',quote}));
    if(q.action==='start')return new Response(JSON.stringify({ok:true,state:'checkout',url:window.__variant==='badurl'?'https://wrong.example/pay/x':'https://checkout.stripe.com/c/pay/cs_test_qa',quote}));
    if(q.action==='cancel')return new Response(JSON.stringify({ok:true,state:'office_review',quote}));
-   return new Response(JSON.stringify({ok:true,state:window.__saved?'card_saved':'pending',quote,...(window.__saved?{card:{brand:'visa',last4:'4242'}}:{})}));
+   return new Response(JSON.stringify({ok:true,state:window.__saved?'card_saved':'pending',quote,...(window.__saved?{providerVerified:true,verifiedAt:new Date().toISOString()}:{})}));
   }
   throw Error('Unexpected network');
  };
@@ -119,7 +119,7 @@ with sync_playwright() as p:
    pg.wait_for_function('window.__nav.length===1');ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
    check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/c/pay/cs_test_qa' and ctx['stage']=='return')
    c.close();c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-check');check('pending never says Card saved','Checking your card' in pg.locator('#card-status').inner_text() and 'Card saved' not in pg.locator('#card-status').inner_text());pg.evaluate('window.__saved=true');pg.click('#card-check');pg.wait_for_selector('#card-done');s=pg.locator('#card-status').inner_text()
-   check('verified success displays masked card and no charge',all(t in s for t in ['Card saved','VISA ending in 4242','107.84',"haven't been charged",'still need confirmation']))
+   check('verified success confirms no charge and no card data','ending in' not in s and all(t in s for t in ['Card saved','107.84',"haven't been charged",'still need confirmation']))
    check('verified success contains no raw card field',pg.locator('input').count()==0 and not errors)
   else:
    pg.wait_for_selector('#card-done');check(variant+' blocked safely without hosted navigation or false success',pg.evaluate('window.__nav.length')==0 and 'Card saved' not in pg.locator('#card-status').inner_text());

@@ -90,3 +90,18 @@ export function emailVerification(env,request,fetchImpl=globalThis.fetch) {
     }
   };
 }
+// No recipient or code. Only the deployed fixed-purpose relay returns the
+// expected denial through Google's one-time ContentService redirect.
+export async function relayAvailable(env,fetchImpl=globalThis.fetch){
+  const stop=new AbortController(), timer=setTimeout(()=>stop.abort(),12000);
+  try{
+    const init={signal:stop.signal,cache:'no-store',redirect:'manual'};
+    const res=await fetchImpl('https://script.google.com/macros/s/'+env.CARD_MAIL_DEPLOYMENT+'/exec',
+      {...init,method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    if(res.status!==302)return false;
+    const u=new URL(res.headers.get('location'));
+    if(u.origin!=='https://script.googleusercontent.com'||u.pathname!=='/macros/echo'||u.username||u.password)return false;
+    const echo=await fetchImpl(u.href,{...init,method:'GET',redirect:'error'});
+    return echo.ok&&(await echo.text())==='denied';
+  }catch{return false;}finally{clearTimeout(timer);}
+}

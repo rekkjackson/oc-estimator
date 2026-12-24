@@ -4,7 +4,7 @@
    The private lead repo contains no plaintext Checkout URL or provider session id. */
 import { nativeReviewEligible } from './_native-review.mjs';
 import { oauthConfigured } from './_card-oauth.mjs';
-import { emailReady, mailbox } from './_card-email.mjs';
+import { emailReady, mailbox, relayAvailable } from './_card-email.mjs';
 import { tokenReady, PROVIDER_ORIGIN } from './_card-provider.mjs';
 export const VERSION = 'v68';
 export const GATE_VERSION = 'v67.1';
@@ -66,8 +66,17 @@ export async function cardVisible(env,request) {
   // current SHA and rechecks the lock under contention.
   const db=await env.HW_AUTH_DB.prepare('SELECT COUNT(*) AS n FROM card_email_challenge WHERE issued>?').bind(Date.now()-86400000).first();
   if(!Number.isInteger(db?.n)||db.n>=200)return false;
-  const g=await githubCardStore(env).read(GATE);
-  return g?.rec?.version===GATE_VERSION && g.rec.state==='free';
+  const store=githubCardStore(env), g=await store.read(GATE);
+  if(g?.rec?.version!==GATE_VERSION||g.rec.state!=='free')return false;
+  const now=Date.now(), id='ready-'+await digest('ocq/preflight/v1/'+env.CARD_MAIL_DEPLOYMENT+'/'+env.CARD_ON_FILE_KEY);
+  const ready=await env.HW_AUTH_DB.prepare('SELECT expires,data FROM card_intake_cache WHERE id=?').bind(id).first();
+  if(ready?.expires>now)return ready.data==='ok';
+  await env.HW_AUTH_DB.prepare('DELETE FROM card_intake_cache WHERE expires<=?').bind(now).run();
+  let ok=false;
+  try{await intakeOverlap(env,store,g,null,now);ok=await relayAvailable(env);}catch{}
+  await env.HW_AUTH_DB.prepare('INSERT OR REPLACE INTO card_intake_cache(id,data,expires) VALUES(?,?,?)')
+    .bind(id,ok?'ok':'retry',now+(ok?3600000:30000)).run();
+  return ok;
 }
 export async function reserveCard(env, request, rec, raw, currentPriceList, now=Date.now()) {
   const proof=raw?.cardConsent?.proof, month=rec.receivedAt.slice(0,7);
@@ -83,15 +92,85 @@ export async function receiptCard(rec, raw, candidate) {
   if (!candidate || !validMonth(rec?.ref,month) || !keyOK(proof)||m?.version!==VERSION||!constantEqual(m.proofHash,await proofHash(rec.ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!constantEqual(m.snapshot,await snapshot(candidate))) return null;
   return {ref:rec.ref,month};
 }
-function allowedPath(path){return path===GATE||/^leads\/quotes\/20\d{2}-(0[1-9]|1[0-2])\/OCQ-\d{6}-[A-Z0-9]{4}\.json$/.test(path);}
+function allowedPath(path){return path===GATE||/^leads\/(?:quotes|commercial)\/20\d{2}-(0[1-9]|1[0-2])\/OCQ-\d{6}-[A-Z0-9]{4}\.json$/.test(path);}
 export function githubCardStore(env, fetchImpl=globalThis.fetch){
   const repo=env.QUOTE_REPO||'rekkjackson/oc-leads';if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))throw Error('store-config');
   const headers={Authorization:'Bearer '+String(env.GITHUB_TOKEN).trim(),Accept:'application/vnd.github+json','User-Agent':'oc-card-onboarding','X-GitHub-Api-Version':'2022-11-28','content-type':'application/json'};
   async function request(path,init){if(!allowedPath(path))throw Error('store-path');const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);try{return await fetchImpl(`https://api.github.com/repos/${repo}/contents/${path}`,{...init,headers,signal:ctl.signal,redirect:'error',cache:'no-store'});}finally{clearTimeout(timer);}}
   return {
+    async tree(){
+      const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);
+      try{
+        const r=await fetchImpl(`https://api.github.com/repos/${repo}/git/trees/main?recursive=1`,{method:'GET',headers,signal:ctl.signal,redirect:'error',cache:'no-store'});
+        if(!r.ok)throw Error('tree-unavailable');
+        const j=await r.json();if(j.truncated!==false||!Array.isArray(j.tree))throw Error('tree-unverified');
+        return j.tree;
+      }finally{clearTimeout(timer);}
+    },
+    async overlap(g,r,now){return intakeOverlap(env,this,g,r,now);},
     async read(path){const r=await request(path,{method:'GET'});if(r.status===404)return null;if(!r.ok)throw Error('store-unavailable');const j=await r.json();if(typeof j.sha!=='string'||!j.content||j.encoding&&j.encoding!=='base64')throw Error('store-unverified');const rec=JSON.parse(dec.decode(unb64(j.content)));if(!rec||typeof rec!=='object'||Array.isArray(rec))throw Error('store-unverified');return {sha:j.sha,rec};},
-    async write(path,rec,sha){const body={message:'Card onboarding state update',content:b64(enc.encode(JSON.stringify(rec,null,1))),...(sha?{sha}:{})};const r=await request(path,{method:'PUT',body:JSON.stringify(body)});if(r.status===409||r.status===422)return null;if(!r.ok)throw Error('store-unavailable');const j=await r.json();if(typeof j.content?.sha!=='string')throw Error('store-unverified');return {sha:j.content.sha,rec};}
+    async write(path,rec,sha){if(path.startsWith('leads/commercial/'))throw Error('read-only');const body={message:'Card onboarding state update',content:b64(enc.encode(JSON.stringify(rec,null,1))),...(sha?{sha}:{})};const r=await request(path,{method:'PUT',body:JSON.stringify(body)});if(r.status===409||r.status===422)return null;if(!r.ok)throw Error('store-unavailable');const j=await r.json();if(typeof j.content?.sha!=='string')throw Error('store-unverified');return {sha:j.content.sha,rec};}
   };
+}
+// Claude has read-only access. While holding the website's SHA lock, check
+// whether an older non-card request could already be in its hourly queue.
+// Subsequent Claude reads see our reservation. Re-check the tree on every
+// create. Cache only keyed match values tied to immutable, private blob IDs.
+const day=86400000;
+async function identityKeys(env,r) {
+  const c=r.contact, a=r.property||c;
+  if(!c?.name || (!c.email && !c.phone)) throw Error('invalid-prior-contact');
+  const ids=[['name',norm(c.name)]];
+  if(c.email)ids.push(['email',aliasMail(c.email)]);
+  if(phone(c.phone).length===10)ids.push(['phone',phone(c.phone)]);
+  if(pc(a.postal))for(const n of houseNumbers(a.address))ids.push(['address',pc(a.postal),n]);
+  const key=await crypto.subtle.importKey('raw',unb64u(env.CARD_ON_FILE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return Promise.all(ids.map(async x=>b64u(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('ocq/intake/v1/'+JSON.stringify(x)))))));
+}
+async function intakeOverlap(env,store,gate,current,now) {
+  const tree=await store.tree();
+  if(!tree.some(b=>b.path===GATE&&b.sha===gate.sha))throw Error('gate-snapshot');
+  if(current&&!tree.some(b=>b.path===quotePath(current.ref,current.receivedAt.slice(0,7))&&b.sha===current.sha))throw Error('lead-snapshot');
+  if(current&&tree.filter(b=>b.path.endsWith('/'+current.ref+'.json')&&allowedPath(b.path)).length!==1)return true;
+  const rows=tree.filter(b=>b.type==='blob'&&b.path!==GATE&&allowedPath(b.path)&&
+    b.path.split('/')[2]>=iso(now-8*day).slice(0,7)&&!b.path.endsWith('/'+current?.ref+'.json'));
+  const db=env.HW_AUTH_DB, prefix='lead-'+(await digest('key-version/'+env.CARD_ON_FILE_KEY)).slice(0,16)+'-';
+  const mine=current?new Set(await identityKeys(env,current)):new Set();
+  const cache=await db.prepare("SELECT json_group_object(id,data) AS entries FROM card_intake_cache WHERE expires>? AND id LIKE 'lead-%'").bind(now).first();
+  const known=JSON.parse(cache.entries), unknown=[];
+  const matches=r=>r.until>now && r.keys.some(k=>mine.has(k));
+  for(const b of rows) {
+    const id=prefix+b.sha;
+    if(!Object.hasOwn(known,id))unknown.push(b);
+    else if(matches(JSON.parse(known[id])))return true;
+  }
+  // Bound cold reads. A partial sweep can only defer checkout. Later checks
+  // resume from the verified blobs. No partial sweep authorizes a CRM write.
+  for(let i=0;i<Math.min(unknown.length,12);i+=4){
+    const group=await Promise.all(unknown.slice(i,i+4).map(async b=>{
+      const row=await store.read(b.path), r=row?.rec, received=Date.parse(r?.receivedAt);
+      if(!row||!Number.isFinite(received)||!refOK(r.ref)||!b.path.endsWith('/'+r.ref+'.json'))throw Error('prior-unverified');
+      const m=r.cardSetup;
+      // A concurrent card start is serialized by the same CAS gate. A
+      // reservation with time to spare cannot be processed by hourly intake.
+      const sibling=m?.version===VERSION && m.crmOwner==='website' && m.officeHold===true &&
+        (m.state==='reserved'||m.state==='processing'||(m.state==='office_review'&&m.reason==='crm-write-gate-busy'&&m.safeNoCRMWrite===true));
+      const protectedUntil=sibling?Date.parse(m.consentAt)+START_TTL:0;
+      // A simultaneous verified attempt may progress from claim to busy hold
+      // between reads. Never cache two revisions as if they were identical.
+      if(row.sha!==b.sha){
+        if(protectedUntil>now)return false;
+        throw Error('prior-changed');
+      }
+      const entry={until:received+8*day,keys:protectedUntil>now||received+8*day<=now?[]:await identityKeys(env,r)};
+      await db.prepare('INSERT OR REPLACE INTO card_intake_cache(id,data,expires) VALUES(?,?,?)')
+        .bind(prefix+b.sha,JSON.stringify(entry),protectedUntil>now?protectedUntil:now+40*day).run();
+      return matches(entry);
+    }));
+    if(group.includes(true))return true;
+  }
+  if(unknown.length>12)throw Error('intake-syncing');
+  return false;
 }
 const associated = (ref,month) => enc.encode(`${VERSION}|${PROVIDER_ORIGIN}|${ref}|${month}`);
 async function secretKey(key){return crypto.subtle.importKey('raw',unb64u(key),{name:'AES-GCM'},false,['encrypt','decrypt']);}
@@ -129,9 +208,9 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
     async function gateRelease(g){if(!g||g.rec.owner!==ref||g.rec.state!=='busy')throw Error('gate-unverified');const saved=await store.write(GATE,{version:GATE_VERSION,state:'free',lastOwner:ref,updatedAt:iso(clock())},g.sha);if(!saved)throw Error('gate-release-unverified');}
     if(['processing','checking','checkout','card_saved'].includes(m.state)&&!m.emailVerifiedAt)return denied();
     if(m.state==='card_saved'){
-      if(m.stage!=='verified'||!cardSummary(m.card)||!Number.isFinite(Date.parse(m.verifiedAt))||
+      if(m.stage!=='verified'||m.providerVerified!==true||m.officeHold!==false||!Number.isFinite(Date.parse(m.verifiedAt))||
          !goodID(m.customerId)||!goodID(m.propertyId)||m.charged!==false||m.accepted!==false)return denied();
-      return result('card_saved',rec,{card:cardSummary(m.card),verifiedAt:m.verifiedAt});
+      return result('card_saved',rec,{providerVerified:true,verifiedAt:m.verifiedAt});
     }
     if(m.state==='office_review')return result('office_review',rec);
     if(action==='cancel'){
@@ -159,8 +238,8 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
         const summary=cardSummary(s.card);if(s.hasPaymentMethod!==true||!summary)return hold('sync-card-unverified');
         const fresh=await hw.customer(m.customerId);
         if(!customerMatches(fresh,rec,m.customerId,m.propertyId,true)||!fresh.paymentMethods.some(p=>p.type==='card'&&cardSummary(p.card)?.brand.toLowerCase()===summary.brand.toLowerCase()&&p.card.last4===summary.last4))return hold('card-readback-unverified');
-        await update({state:'card_saved',stage:'verified',verifiedAt:iso(clock()),card:summary,sealed:null,officeHold:false,accepted:false,charged:false});
-        return result('card_saved',rec,{card:summary,verifiedAt:m.verifiedAt});
+        await update({state:'card_saved',stage:'verified',verifiedAt:iso(clock()),providerVerified:true,sealed:null,officeHold:false,accepted:false,charged:false});
+        return result('card_saved',rec,{providerVerified:true,verifiedAt:m.verifiedAt});
       }catch{
         // Sync is idempotent on the same native session. Never create another session.
         try{await update({state:'checkout',stage:'sync-retry'});return result('pending',rec);}catch{return result('office_review',rec);}
@@ -181,6 +260,9 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
     let g=null, uncertain=false;
     try{
       g=await gateAcquire(attempt);if(!g)return hold('crm-write-gate-busy',{safeNoCRMWrite:true});
+      if(await store.overlap(g,{...rec,sha:cur.sha},clock())){
+        await gateRelease(g);g=null;return hold('prior-intake-match',{safeNoCRMWrite:true});
+      }
       const scan=await hw.scan();if(scanCollision(scan,rec.contact)){await gateRelease(g);g=null;return hold('existing-or-ambiguous-identity',{safeNoCRMWrite:true});}
       const c=rec.contact, address={street1:c.address,zip:c.postal,state:'BC',country:'CA'};
       await update({stage:'creating-customer'});uncertain=true;
