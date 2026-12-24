@@ -207,7 +207,30 @@ const associated = (ref,month) => enc.encode(`${VERSION}|${PROVIDER_ORIGIN}|${re
 async function secretKey(key){return crypto.subtle.importKey('raw',unb64u(key),{name:'AES-GCM'},false,['encrypt','decrypt']);}
 async function seal(key,ref,month,data){const iv=crypto.getRandomValues(new Uint8Array(12));const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:associated(ref,month)},await secretKey(key),enc.encode(JSON.stringify(data)));return {iv:b64u(iv),ct:b64u(new Uint8Array(bytes))};}
 async function open(key,ref,month,box){if(!box||typeof box.iv!=='string'||typeof box.ct!=='string'||box.ct.length>12000)throw Error('invalid-session');return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(box.iv),additionalData:associated(ref,month)},await secretKey(key),unb64u(box.ct))));}
-export function validHostedURL(v){try{const u=new URL(v);return typeof v==='string'&&v.length<=6000&&u.origin==='https://checkout.stripe.com'&&!u.username&&!u.password&&/^\/(?:c\/)?pay\/[A-Za-z0-9_-]+$/.test(u.pathname);}catch{return false;}}
+export function validHostedURL(v,expectedId){
+  if(typeof v!=='string'||v.length>6000||/[\s\\\x00-\x1f\x7f]/.test(v))return false;
+  try{
+    const u=new URL(v);
+    const match=/^\/(?:(?:c|g)\/)?pay\/(cs_live_[A-Za-z0-9_-]{8,247})$/.exec(u.pathname);
+    return u.origin==='https://checkout.stripe.com'&&!u.username&&!u.password&&
+      v.split(/[?#]/,1)[0]===u.origin+u.pathname&&!!match&&
+      (expectedId===undefined||match[1]===expectedId);
+  }catch{return false;}
+}
+// An operator can pin a confirmed open native session on a held private lead.
+// No browser field can authorize recovery. No customer or property writes here.
+function approvedResume(rec,m,priceList,now){
+  const a=m.recovery, verified=Date.parse(m.emailVerifiedAt), confirmed=Date.parse(a?.confirmedAt);
+  return a?.kind==='pending-setup-v1'&&m.stage==='held'&&m.officeHold===true&&
+    m.reason==='setup-or-storage-unverified'&&m.gateNeedsReview===false&&
+    !m.sealed&&!m.providerVerified&&!m.customerDeferredAt&&!m.safeNoCRMWrite&&
+    rec.priceList===priceList&&goodID(m.customerId)&&goodID(m.propertyId)&&
+    a.customerId===m.customerId&&a.propertyId===m.propertyId&&a.attempt===m.attempt&&
+    /^[A-F0-9]{32}$/.test(m.attempt)&&keyOK(a.sessionHash)&&
+    verified>=Date.parse(m.consentAt)&&verified-Date.parse(m.consentAt)<=START_TTL&&
+    confirmed>=verified&&confirmed<=now&&Date.parse(a.expiresAt)>now+60000&&
+    Date.parse(a.expiresAt)<=verified+STATUS_TTL;
+}
 const cardSummary = c => c&&typeof c.brand==='string'&&/^[a-z0-9 _-]{2,30}$/i.test(c.brand)&&/^\d{4}$/.test(c.last4||'')?{brand:c.brand,last4:c.last4}:null;
 function scanCollision(d,c){
   for(const k of ['active','deleted','p1','p2','p3']) if(!Array.isArray(d[k])||d[k].length>=1000||d[k].some(x=>!goodID(x?.id)))throw Error('identity-unverified');
@@ -231,7 +254,7 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
   return async function handle(body){
     if(!body||!['send_code','start','check','cancel'].includes(body.action)||!validMonth(body.ref,body.month)||!keyOK(body.proof))return denied();
     const {ref,month,proof,action}=body,path=quotePath(ref,month),now=clock();let cur=await store.read(path);
-    if(!cur||cur.rec.ref!==ref)return denied();let rec=cur.rec,m=rec.cardSetup;
+    if(!cur||cur.rec.ref!==ref||cur.rec.deleted||cur.rec.suppressed||cur.rec.withdrawn)return denied();let rec=cur.rec,m=rec.cardSetup;
     if(m?.version!==VERSION||m.crmOwner!=='website'||m.emailVerificationRequested!==true||m.consentVersion!==CONSENT||m.consentText!==CONSENT_TEXT||m.origin!==PROVIDER_ORIGIN||m.noCharge!==true||!constantEqual(m.proofHash,await proofHash(ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!validPrice(rec)||!Number.isFinite(Date.parse(m.consentAt))||Date.parse(m.consentAt)>now+30000||now-Date.parse(m.consentAt)>STATUS_TTL)return denied();
     async function update(patch){const next={...rec,cardSetup:{...m,...patch,updatedAt:iso(clock())}};const saved=await store.write(path,next,cur.sha);if(!saved)throw Error('record-conflict');cur=saved;rec=cur.rec;m=rec.cardSetup;return m;}
     async function hold(reason,extra={}){try{await update({state:'office_review',stage:'held',reason,officeHold:true,...extra});}catch{/* leave previous durable hold */}return result('office_review',rec);}
@@ -243,7 +266,32 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
          !goodID(m.customerId)||!goodID(m.propertyId)||m.charged!==false||m.accepted!==false)return denied();
       return result('card_saved',rec,{providerVerified:true,verifiedAt:m.verifiedAt});
     }
-    if(m.state==='office_review')return result('office_review',rec);
+    async function hostedSetup(approval){
+      const session=await hw.setup(m.customerId,'ocq-v67-'+ref+'-'+m.attempt);
+      if(!session||session.customerId!==m.customerId||session.status!=='PENDING'||
+         typeof session.id!=='string'||!validHostedURL(session.hostedUrl,session.id)||
+         !(Date.parse(session.expiresAt)>clock()&&Date.parse(session.expiresAt)<=clock()+STATUS_TTL))
+        throw Error('setup-unverified');
+      if(approval&&(Date.parse(session.expiresAt)!==Date.parse(approval.expiresAt)||
+          !constantEqual(approval.sessionHash,await digest(session.id))))throw Error('different-setup');
+      const box=await seal(key,ref,month,{id:session.id,url:session.hostedUrl,expiresAt:session.expiresAt});
+      await update({state:'checkout',stage:'stripe-ready',sealed:box,expiresAt:session.expiresAt,reason:null});
+      return result('checkout',rec,{url:session.hostedUrl});
+    }
+    if(m.state==='office_review'){
+      if(!approvedResume(rec,m,priceList,now))return result('office_review',rec);
+      if(action==='cancel')return hold('customer-deferred',{recovery:null,customerDeferredAt:iso(now)});
+      if(action==='check')return result('resume_setup',rec);
+      if(action!=='start'||body.code!==undefined)return result('office_review',rec);
+      const approval=m.recovery;
+      try{await update({state:'processing',stage:'recovering-setup',recovery:null});}
+      catch{return result('checking',rec);}
+      try{
+        if(!await hw.ready()||!customerMatches(await hw.customer(m.customerId),rec,m.customerId,m.propertyId,false)||
+           Date.parse(approval.expiresAt)<=clock()+30000)throw Error('resume-unverified');
+        return await hostedSetup(approval);
+      }catch{return hold('setup-reconciliation-unverified');}
+    }
     if(action==='cancel'){
       if(m.state==='reserved')return hold('customer-deferred-before-setup',{safeNoCRMWrite:true});
       // No provider cancellation endpoint is asserted. A hosted session can still complete.
@@ -253,7 +301,7 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
     if(m.state==='processing'||m.state==='checking')return result(clock()-Date.parse(m.updatedAt)>120000?'office_review':'checking',rec);
     if(m.state==='checkout'){
       let session;try{session=await open(key,ref,month,m.sealed);}catch{return hold('session-read-unverified');}
-      if(!validHostedURL(session.url)||!goodID(m.customerId)||!goodID(m.propertyId)||typeof session.id!=='string'||!Number.isFinite(Date.parse(session.expiresAt)))return hold('session-read-unverified');
+      if(!validHostedURL(session.url,session.id)||!goodID(m.customerId)||!goodID(m.propertyId)||typeof session.id!=='string'||!Number.isFinite(Date.parse(session.expiresAt)))return hold('session-read-unverified');
       if(action==='start'){
         if(Date.parse(session.expiresAt)<=clock())return hold('checkout-expired');
         return result('checkout',rec,{url:session.url});
@@ -310,10 +358,8 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
       const fresh=await hw.customer(created.id);if(!customerMatches(fresh,rec,created.id,p.id,false))throw Error('crm-readback-unverified');
       await update({stage:'crm-verified'});await gateRelease(g);g=null;uncertain=false;
       // Persist intent before setup. Same key is used only for this reservation; no blind retry after a timeout.
-      await update({stage:'creating-setup'});const s=await hw.setup(created.id,'ocq-v67-'+ref+'-'+attempt);
-      if(!s||s.customerId!==created.id||s.status!=='PENDING'||typeof s.id!=='string'||!/^[A-Za-z0-9_-]{8,255}$/.test(s.id)||!validHostedURL(s.hostedUrl)||!Number.isFinite(Date.parse(s.expiresAt))||Date.parse(s.expiresAt)<=clock()||Date.parse(s.expiresAt)>clock()+48*3600e3)throw Error('setup-unverified');
-      const box=await seal(key,ref,month,{id:s.id,url:s.hostedUrl,expiresAt:s.expiresAt});
-      await update({state:'checkout',stage:'stripe-ready',sealed:box,expiresAt:s.expiresAt});return result('checkout',rec,{url:s.hostedUrl});
+      await update({stage:'creating-setup'});
+      return await hostedSetup();
     }catch{
       // A known pre-write failure can release the gate. An ambiguous CRM write keeps
       // it locked until an operator reconciles the native records and durable history.

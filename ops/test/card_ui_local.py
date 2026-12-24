@@ -31,8 +31,9 @@ mock='''({prices,variant,stored})=>{
   if(url==='/api/card-setup'){
    const quote={ref:window.__variant==='wrongref'?'OCQ-000000-WRNG':q.ref,frequency:'2w',area:5000,perVisit:107.84,firstExtra:0};
    if(q.action==='send_code')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'sent',quote}));
-   if(q.action==='start'&&q.code!=='012345')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'invalid',quote}));
-   if(q.action==='start')return new Response(JSON.stringify({ok:true,state:'checkout',url:window.__variant==='badurl'?'https://wrong.example/pay/x':'https://checkout.stripe.com/c/pay/cs_test_qa',quote}));
+   if(window.__variant==='reconcile'&&q.action==='check')return new Response(JSON.stringify({ok:true,state:'resume_setup',quote}));
+   if(q.action==='start'&&q.code!=='012345'&&window.__variant!=='reconcile')return new Response(JSON.stringify({ok:true,state:'verify_email',delivery:'invalid',quote}));
+   if(q.action==='start')return new Response(JSON.stringify({ok:true,state:'checkout',url:window.__variant==='badurl'?'https://wrong.example/pay/x':'https://checkout.stripe.com/g/pay/cs_live_synthetic_qa',quote}));
    if(q.action==='cancel')return new Response(JSON.stringify({ok:true,state:'office_review',quote}));
    return new Response(JSON.stringify({ok:true,state:window.__saved?'card_saved':'pending',quote,...(window.__saved?{providerVerified:true,verifiedAt:new Date().toISOString()}:{})}));
   }
@@ -161,7 +162,7 @@ with sync_playwright() as p:
    pg.evaluate("()=>{let c=new DataTransfer();c.setData('text/plain','012 345');document.querySelector('#email-code').dispatchEvent(new ClipboardEvent('paste',{clipboardData:c,cancelable:true}));}")
   if variant=='ok':
    pg.wait_for_function('window.__nav.length===1');ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
-   check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/c/pay/cs_test_qa' and ctx['stage']=='return')
+   check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/g/pay/cs_live_synthetic_qa' and ctx['stage']=='return')
    c.close();c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-check');check('pending never says Card saved','Checking your card' in pg.locator('#card-status').inner_text() and 'Card saved' not in pg.locator('#card-status').inner_text());pg.evaluate('window.__saved=true');pg.click('#card-check');pg.wait_for_selector('#card-done');s=pg.locator('#card-status').inner_text()
    check('verified success confirms no charge and no card data','ending in' not in s and all(t in s for t in ['Card saved','107.84',"haven't been charged",'still need confirmation']))
    check('verified success contains no raw card field',pg.locator('input').count()==0 and not errors)
@@ -169,6 +170,13 @@ with sync_playwright() as p:
    pg.wait_for_selector('#card-done');check(variant+' blocked safely without hosted navigation or false success',pg.evaluate('window.__nav.length')==0 and 'Card saved' not in pg.locator('#card-status').inner_text());
    if variant=='missing':check('missing capability makes no API call',pg.evaluate('window.__requests.length')==0)
   c.close()
+ ctx=json.loads(stored['ocq-card-67']);ctx['stage']='return'
+ c,pg,errors=page(390,'reconcile',{'ocq-card-67':json.dumps(ctx)},'card-return.html')
+ pg.wait_for_selector('#card-check')
+ check('verified recovery is one tap with no repeat email','Continue to Stripe' in pg.inner_text('#card-check') and pg.locator('input').count()==0 and pg.evaluate('window.__nav.length')==0)
+ pg.click('#card-check');pg.wait_for_function('window.__nav.length===1')
+ check('recovery navigates only on request',pg.evaluate("window.__requests.map(r=>r.action)") == ['check','start'] and pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/g/pay/cs_live_synthetic_qa' and not errors)
+ c.close()
  # finish later from a genuinely pending context; no implication of provider cancellation.
  ctx=json.loads(stored['ocq-card-67']);ctx['stage']='return';c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-defer');pg.click('#card-defer');pg.wait_for_selector('#card-done');check('finish later retains request and does not claim success','Your request is in' in pg.locator('#card-status').inner_text() and pg.evaluate("window.__requests.some(q=>q.action==='cancel')"));c.close();b.close()
 print(f'{sum(ok for _,ok in checks)}/{len(checks)} v69 browser checks passed (origin/navigation simulated)')

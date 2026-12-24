@@ -43,8 +43,8 @@ await oauthCallback(cfg,{code:'test',state:authURL.searchParams.get('state')},{f
 cfg.CARD_ON_FILE_V67='true';
 function reset(){env={...cfg};files.clear();versions.clear();files.set(GATE,{state:'free',version:GATE_VERSION});versions.set(GATE,'initial');db.exec('DELETE FROM card_email_challenge; DELETE FROM card_intake_cache');codes.clear();envelope=null;calls=[];people.clear();scanExtra={};failAt='';setupPatch={};syncPatch={};cardPresent=false;readbackPatch={};delayAt='';active=null;}
 function opCount(op){return calls.filter(c=>c.op===op).length;}
-const sessionId='cs_test_synthetic_session_12345';
-const hosted='https://checkout.stripe.com/c/pay/'+sessionId+'#synthetic';
+const sessionId='cs_live_synthetic_session_12345';
+const hosted='https://checkout.stripe.com/g/pay/'+sessionId+'#synthetic';
 globalThis.fetch=async(url,opt={})=>{
   const u=String(url);networkCalls++;
   if(u==='https://challenges.cloudflare.com/turnstile/v0/siteverify')return json(200,{success:opt.body.get('response')==='valid',hostname:'oc-quote.pages.dev',action:'quote'});
@@ -235,7 +235,72 @@ for(const [name,extra] of [['active email collision',{active:[{id:1,email:'NEW@e
 await test('wrong company cannot create customer',async()=>{const p=await ready();scanExtra={company:{id:999,currency:'CAD',paymentMethodRequired:true}};assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount('OnboardCustomer'),0);});
 for(const op of ['OnboardCustomer','OnboardProperty','OnboardReadback'])await test(op+' timeout retains locked gate; no blind retry',async()=>{const p=await ready();failAt=op;assert.equal((await setup(p)).body.state,'office_review');const count=opCount(op);assert.equal(files.get(GATE).state,'busy');assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount(op),count);assert.equal(opCount('OnboardSetup'),0);});
 await test('ambiguous setup timeout keeps known CRM records; no new setup on retry',async()=>{const p=await ready();failAt='OnboardSetup';assert.equal((await setup(p)).body.state,'office_review');assert.equal(files.get(GATE).state,'free');assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount('OnboardSetup'),1);});
-for(const [name,patch] of [['attacker redirect',{hostedUrl:'https://checkout.stripe.com.attacker.invalid/pay/x'}],['wrong customer',{customerId:999}],['wrong initial state',{status:'SUCCEEDED'}],['already expired',{expiresAt:new Date(Date.now()-1000).toISOString()}]])await test(name+' holds and never redirects',async()=>{const p=await ready();setupPatch=patch;const r=await setup(p);assert.equal(r.body.state,'office_review');assert(!r.body.url);});
+async function heldSetup(){
+  const p=await ready();failAt='OnboardSetup';
+  assert.equal((await setup(p)).body.state,'office_review');failAt='';
+  const m=stored(p.ref).cardSetup;
+  setupPatch.expiresAt=new Date(Date.now()+86400e3).toISOString();
+  const sessionHash=Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(sessionId))).toString('base64url');
+  m.recovery={kind:'pending-setup-v1',customerId:m.customerId,propertyId:m.propertyId,attempt:m.attempt,
+    confirmedAt:new Date().toISOString(),expiresAt:setupPatch.expiresAt,sessionHash};
+  return p;
+}
+const resume=p=>setup(p,'start',{code:undefined});
+await test('private confirmation + original browser can resume only the pinned native session',async()=>{
+  const p=await heldSetup();
+  assert.equal((await setup(p,'check',{proof:key()})).status,403);
+  assert.equal((await setup(p,'start',{proof:key(),code:undefined})).status,403);
+  assert.equal((await setup(p,'check',{recovery:stored(p.ref).cardSetup.recovery})).status,403);
+  assert.equal((await setup(p,'check')).body.state,'resume_setup');
+  assert.equal((await setup(p,'send_code')).body.state,'office_review');
+  assert.equal((await setup(p)).body.state,'office_review');
+  assert.equal(opCount('OnboardSetup'),1);
+  delayAt='OnboardReadback';const results=await Promise.all([resume(p),resume(p)]);
+  assert.equal(results.filter(r=>r.body.url===hosted).length,1);
+  assert.equal((await resume(p)).body.url,hosted);
+  const ops=calls.filter(c=>c.op==='OnboardSetup');
+  assert.equal(ops.length,2);assert.deepEqual(ops[0].v,ops[1].v);
+  assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardProperty'),1);
+  assert.equal(files.get(GATE).state,'free');assert.equal(stored(p.ref).cardSetup.recovery,null);
+  assert(!JSON.stringify(stored(p.ref)).includes(sessionId));
+  assert.equal((await setup(p,'check')).body.state,'pending');
+  cardPresent=true;unblockCheck(p);assert.equal((await setup(p,'check')).body.state,'card_saved');
+});
+for(const [name,patch] of [
+  ['missing email verification',m=>m.emailVerifiedAt=null],
+  ['expired confirmation',m=>m.recovery.expiresAt=new Date(0).toISOString()],
+  ['wrong attempt',m=>m.recovery.attempt='A'.repeat(32)],
+  ['wrong property',m=>m.recovery.propertyId++],
+  ['CRM hold',m=>m.gateNeedsReview=true],
+  ['different reason',m=>m.reason='existing-or-ambiguous-identity']
+])await test(name+' cannot resume',async()=>{
+  const p=await heldSetup();patch(stored(p.ref).cardSetup);
+  assert.equal((await resume(p)).body.state,'office_review');assert.equal(opCount('OnboardSetup'),1);
+});
+for(const flag of ['deleted','suppressed','withdrawn'])await test(flag+' blocks recovery',async()=>{
+  const p=await heldSetup();stored(p.ref)[flag]=true;assert.equal((await resume(p)).status,403);assert.equal(opCount('OnboardSetup'),1);
+});
+await test('defer revokes approval before recovery',async()=>{
+  const p=await heldSetup();await setup(p,'cancel');assert.equal((await resume(p)).body.state,'office_review');assert.equal(opCount('OnboardSetup'),1);
+});
+for(const how of ['deleted','policy','new-id','expiry','timeout'])await test('recovery is single use and fails closed on '+how,async()=>{
+  const p=await heldSetup();
+  if(how==='deleted')readbackPatch.isDeleted=true;
+  if(how==='policy')readbackPatch.autoChargePolicy='ENABLED';
+  if(how==='new-id')Object.assign(setupPatch,{id:sessionId+'x',hostedUrl:hosted.replace(sessionId,sessionId+'x')});
+  if(how==='expiry')setupPatch.expiresAt=new Date(Date.now()+7200e3).toISOString();
+  if(how==='timeout')failAt='OnboardSetup';
+  const r=await resume(p);assert(!r.body.url);assert.equal(r.body.state,'office_review');
+  assert.equal(stored(p.ref).cardSetup.recovery,null);assert.equal((await resume(p)).body.state,'office_review');
+  assert.equal(opCount('OnboardSetup'),['deleted','policy'].includes(how)?1:2);
+  assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardProperty'),1);
+});
+await test('Stripe live path variants require the exact provider session',async()=>{
+  for(const path of ['c/pay','g/pay','pay'])assert(validHostedURL('https://checkout.stripe.com/'+path+'/'+sessionId+'?a=1#b',sessionId));
+  for(const url of [hosted.replace('cs_live_','cs_test_'),hosted.replace('g/pay/','g/pay/../pay/'),hosted.replace('g/pay','v/pay'),hosted.replace('https://','https://user@'),hosted.replace('#','/extra#'),hosted.replace('https:','http:')])assert(!validHostedURL(url));
+  assert(!validHostedURL(hosted,sessionId+'x'));
+});
+for(const [name,patch] of [['session mismatch',{id:sessionId+'x'}],['attacker redirect',{hostedUrl:'https://checkout.stripe.com.attacker.invalid/pay/x'}],['wrong customer',{customerId:999}],['wrong initial state',{status:'SUCCEEDED'}],['already expired',{expiresAt:new Date(Date.now()-1000).toISOString()}]])await test(name+' holds and never redirects',async()=>{const p=await ready();setupPatch=patch;const r=await setup(p);assert.equal(r.body.state,'office_review');assert(!r.body.url);});
 for(const [name,patch] of [['wrong sync session',{id:'other_session'}],['wrong sync customer',{customerId:999}],['provider says failed',{status:'FAILED'}],['provider says canceled',{status:'CANCELED'}],['provider says expired',{status:'EXPIRED'}],['success without card',{status:'SUCCEEDED',hasPaymentMethod:false,card:null}]])await test(name+' never reports card saved',async()=>{const p=await started();syncPatch=patch;const r=await setup(p,'check');assert.equal(r.body.state,'office_review');assert(!r.body.card);});
 await test('success with missing fresh card or changed property cannot release office hold',async()=>{const p=await started();cardPresent=true;readbackPatch={paymentMethods:[]};const r=await setup(p,'check');assert.equal(r.body.state,'office_review');assert.equal(stored(p.ref).cardSetup.officeHold,true);});
 await test('sync transport failure permits same-session recheck, not a second setup',async()=>{const p=await started();failAt='OnboardSync';assert.equal((await setup(p,'check')).body.state,'pending');failAt='';cardPresent=true;unblockCheck(p);assert.equal((await setup(p,'check')).body.state,'card_saved');assert.equal(opCount('OnboardSetup'),1);});
