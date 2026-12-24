@@ -30,13 +30,18 @@ const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, remindTo: 
   ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false, pair: {}, dropped: [], mkTo: '', mkBy: '', remindCopy: false };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1', CARD_KEEP = 'ocq-card-67';
-let cardAvailable = false, clearRetiredReminder = false;
+let resumeCard = false, cardAvailable = false, clearRetiredReminder = false;
 function loadCardAvailability() {
   if(!API || location.origin !== 'https://oc-quote.pages.dev' || window.top!==window.self) return;
   fetch('/api/card-setup',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
     cardAvailable=j?.enabled===true;
     // Do not replace a live dialog or the customer's submission in progress.
-    if(cardAvailable&&P&&!sending&&!S.sent&&!$('#card-review-dialog')&&S.step==='contact')render();
+    if(cardAvailable&&P&&!sending&&!S.sent&&S.step==='contact'&&!$('#card-consent')){
+      const active=document.activeElement?.id;
+      render();
+      if(['nt','ph','hr','mk2'].includes(active)&&$('.quick-extras'))$('.quick-extras').open=true;
+      if(['nm','em','ad','ph','hr','nt'].includes(active))document.getElementById(active)?.focus({preventScroll:true});
+    }
   }).catch(()=>{});
 }
 function cardProof() { return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
@@ -45,7 +50,7 @@ function cardContactAvailable(L,T) { return cardAvailable&&mowingPaymentScope(L,
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
 // its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
 try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
-function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, savedKey: S.savedKey, pair: S.pair, dropped: S.dropped, mkTo: S.mkTo, mkBy: S.mkBy, remindCopy: S.remindCopy, pseq: S.pseq, filed: S.filed, sentChoice: S.sentChoice, started: S.started, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), resumeCard, sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, savedKey: S.savedKey, pair: S.pair, dropped: S.dropped, mkTo: S.mkTo, mkBy: S.mkBy, remindCopy: S.remindCopy, pseq: S.pseq, filed: S.filed, sentChoice: S.sentChoice, started: S.started, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit skips that step
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function selOf(x, tierPick) {
@@ -69,7 +74,7 @@ function restore() {
     Object.keys(S.f).forEach(k => { if (d.f && P.factors[k] && Object.prototype.hasOwnProperty.call(P.factors[k], d.f[k])) S.f[k] = d.f[k]; });
     if (d.ans && typeof d.ans === 'object') S.ans = cleanAns(d.ans);
     if (d.c && typeof d.c === 'object') ['nm', 'ph', 'em', 'ad', 'wh', 'hr', 'nt', 'bud', 'pst'].forEach(k => { if (typeof d.c[k] === 'string') S.c[k] = d.c[k].slice(0, 1500); });
-    if (/^OCQ-\d{6}-[A-Z0-9]{4}$/.test(d.ref || '')) S.ref = d.ref;
+    if (/^OCQ-\d{6}-[A-Z0-9]{4}$/.test(d.ref || '')) {S.ref = d.ref;resumeCard=d.resumeCard===true;}
     if (/^V[a-z0-9]{10}$/.test(d.vid || '')) S.vid = d.vid;
     if (d.visit && /^\d{4}-\d{2}-\d{2}$/.test(d.visit.date || '') && /^[a-z]{2}$/.test(d.visit.part || '')) S.visit = { date: d.visit.date, part: d.visit.part };
     if (STEPS.includes(d.step)) S.step = d.step; S.di = Math.max(0, Math.min(30, +d.di || 0)); if (typeof d.view === 'string') S.view = d.view.slice(0, 20);
@@ -194,6 +199,7 @@ fetch('prices.json').then(r => r.json()).then(d => {
   P = d; E = OCE.Engine(P);
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
+  const originalFragment=location.hash;
   let start = null;
   if (params.get('r') && fromLink(params.get('r'), params.get('f'), params.get('a'), params.get('p'))) start = 'price';   // quote reopened from a follow-up link
   else if (linked.length) { linked.forEach(id => add(id)); S.view = 'linked'; start = 'details';
@@ -202,6 +208,12 @@ fetch('prices.json').then(r => r.json()).then(d => {
   else restore();
   const pc = pcNorm(params.get('pc')); if (pc) S.pc = pc;
   if (!S.pc) { try { const kpc = pcNorm(localStorage.getItem(KEEP_PC)); if (kpc) { S.pc = kpc; S.returning = true; } } catch (x) { /* nothing kept */ } }
+  // The fragment routes back to an existing request. It contains no contact
+  // details or credentials. A reference alone cannot authorize any action.
+  const resume=/^#resume-(OCQ-\d{6}-[A-Z0-9]{4})$/.exec(originalFragment||'');
+  if(resume&&start==='price'&&S.sel.length===1&&S.sel[0].id==='mow'){
+    S.ref=resume[1];resumeCard=true;history.replaceState(null,'',location.pathname);
+  }
   if (start) { S.step = pcNorm(S.pc) ? start : 'where'; S.di = 0; }
   if (['price', 'book', 'contact'].includes(S.step) && S.sel.length) { const ds = detailSteps(), k = ds.findIndex(id => { const l = lines().find(x => x.id === id); return l && pending(l); });
     if (k >= 0) { S.step = 'details'; S.di = k; } }
@@ -322,12 +334,13 @@ function next() {
   if (S.step === 'need') return go(pcNorm(S.pc) ? 'details' : 'where');
   if (S.step === 'where') { if (!pcNorm(S.pc)) { const e = $('#pcerr'); if (e) e.textContent = 'Please enter your postal code (example: V9P 1A1).'; const i = $('#pc'); if (i) i.focus(); return; } return go('details'); }
   if (S.step === 'details') { const ds = detailSteps(), cl = lines().find(x => x.id === ds[S.di]); if (cl && pending(cl)) return; return S.di + 1 < ds.length ? go('details', S.di + 1) : go('price'); }
-  if (S.step === 'price') return go('book');
+  if (S.step === 'price') return go($('#wh') ? 'contact' : 'book');
   if (S.step === 'book') return go('contact');
   if (S.step === 'contact') { const f = $('#req'); if (f) f.requestSubmit ? f.requestSubmit() : submit({ preventDefault() {} }); }
 }
 function back() {
   currentFrom = S.step;
+  if (S.step==='contact'&&mowingPaymentScope(lines(),OCQ.totals(P,lines())))return go('price');
   if (S.step === 'details' && S.di > 0) return go('details', S.di - 1);
   if (S.step === 'details') return go('where');
   if (S.step === 'price') { const n = detailSteps().length; return n ? go('details', n - 1) : go('where'); }
@@ -359,7 +372,8 @@ function head() {
   const ds = detailSteps();
   const i = STEPS.indexOf(S.step), frac = ((i + (S.step === 'details' && ds.length ? (S.di + 1) / ds.length : 1)) / STEPS.length) * 100;
   // the six stages by name, always the same six (a stage skipped for this quote, like Details for a project, shows as done)
-  const at = STEPS.indexOf(S.step), stages = `<ol class="stages" aria-label="Stages">${STEPS.map((k, j) => `<li class="${j < at ? 'done' : j === at ? 'on' : ''}"${j === at ? ' aria-current="step"' : ''}>${esc(STAGE_SHORT[k])}</li>`).join('')}</ol>`;
+  const flow=S.sel.length===1&&S.sel[0].id==='mow'&&['price','contact'].includes(S.step)&&mowingPaymentScope(lines(),OCQ.totals(P,lines()))?STEPS.filter(x=>x!=='book'):STEPS;
+  const at = flow.indexOf(S.step), stages = `<ol class="stages" aria-label="Stages">${flow.map((k, j) => `<li class="${j < at ? 'done' : j === at ? 'on' : ''}"${j === at ? ' aria-current="step"' : ''}>${esc(STAGE_SHORT[k])}</li>`).join('')}</ol>`;
   return `<div class="stephd">${S.step !== 'need' ? '<button class="lnk backl" data-back="1">‹ Back</button>' : '<span></span>'}<span class="stepn">${esc(STEP_NAME[S.step])}</span></div>
     <div class="prog" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(frac)}"><i style="width:${frac.toFixed(1)}%"></i></div>${stages}`;
 }
@@ -871,9 +885,11 @@ function screenPrice(h, L, T) {
   if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. ${photoAsk(T)}</div>`;
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
   if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
-  if (mowingPaymentScope(L,T)) h += `<p class="help">No travel or fuel fees. Valid ${P.valid_days} days. We confirm scope before work starts.</p>`;
+  if (mowingPaymentScope(L,T)) h += `<p class="help">No travel or fuel fees. Valid ${P.valid_days} days.</p>
+    <label for="wh" class="l">When would you like to start?</label>
+    <select class="f" id="wh"><option value="">Choose a start time (optional)</option>${whOpts(L).map(w=>`<option${whNow(L)===w?' selected':''}>${esc(w)}</option>`).join('')}</select>`;
   else if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
-  h += `</div>` + mowingPaymentNotice(L, T, whNow(L)) + propertyCard(L);
+  h += `</div>` + (cardAvailable && mowingPaymentScope(L,T) && whNow(L)!==PRICING_ONLY?'':mowingPaymentNotice(L,T,whNow(L))) + propertyCard(L);
   { const rows = tlRows(L.map(l => l.id)); if (rows.length >= 2 || (rows.length && L.some(l => l.o.per === 'visit' || l.o.per === 'year'))) h += timeline(rows, 'When the work happens'); }
   { const seen = new Set(), ba = L.filter(l => !asks(l) && !l.outside).flatMap(l => baFor(l.id)).filter(b => !seen.has(b.id) && seen.add(b.id)); h += baBlock(ba, 2, 'Our work'); }   // projects have no details screen: show our work here
   h += overlapNotes() + recBlock();
@@ -892,7 +908,7 @@ function screenPrice(h, L, T) {
       <p class="help">We keep your email with these choices only to send you this quote, and one reminder if you tick that box. We never share or sell it.</p>`
     : `<button class="lnk sm" data-emopen="1">Not ready? Email me this ${instant ? 'quote' : 'summary'}</button>`}</div>`;
   const sum = barSum(L, T);
-  return { h, bar: Object.assign(sum, { btn: T.book.some(l => !l.outside) ? 'Choose a visit time' : 'Next: timing' }) };
+  return { h, bar: Object.assign(sum, { btn: mowingPaymentScope(L,T) ? 'Next: your details' : T.book.some(l => !l.outside) ? 'Choose a visit time' : 'Next: timing' }) };
 }
 
 // services chosen together that share some work (online.overlap): both stay on the quote. Say what each level includes,
@@ -967,6 +983,41 @@ function screenContact(h, L, T) {
   const cta = onlyOut ? 'Send my enquiry' : whNow(L) === PRICING_ONLY && !(visitIn && S.visit) ? 'Send my pricing request' : visitIn ? (freeVisit() ? 'Request my free visit' : 'Request my site visit') : instant && !T.check.length ? 'Send my quote request' : 'Send my request';
   const vw = visitIn && S.visit ? (OCQ.visitLabel(P, S.visit.date, S.visit.part) || '') : '';
   const ar = areaOf(pcNorm(S.pc));
+  const quick=cardContactAvailable(L,T);
+  if(quick) {
+    h+=`<h2>Review your quote</h2><form class="card fast-quote" id="req" novalidate>
+      <div class="card-review-service" id="sending">
+        <img src="img/work/mow.webp" alt="" width="66" height="54">
+        <div><b>${L[0].freq==='2w'?'Biweekly':'Weekly'} lawn mowing</b><span>${esc(num(L[0].q))} sq. ft.</span></div>
+        <div class="price">${money(T.visit.total)}<small>per visit incl. GST</small></div>
+      </div>
+      ${T.visit.firstExtra?`<p class="help">First visit with recovery cut <b>${money(T.visit.firstTotal)}</b> incl. GST.</p>`:''}
+      <div class="quick-row"><span>${esc(whNow(L))}</span><button type="button" class="lnk sm" data-back="1">Edit quote</button></div>
+      <div class="quick-fields">
+        <div><label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required></div>
+        <div><label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"></div>
+      </div>
+      <label class="l" for="ad">Service address</label><input class="f" id="ad" autocomplete="street-address" placeholder="Street number and name" required>
+      <div class="quick-row"><span>${esc(pcNorm(S.pc))}</span><button type="button" class="lnk sm" data-gopc="1">Change postal code</button></div>
+      <details class="quick-extras"${S.c.ph||S.c.nt||S.mk?' open':''}><summary>Phone, notes &amp; preferences (optional)</summary>
+        <label class="l" for="ph">Phone</label><input class="f" id="ph" type="tel" autocomplete="tel">
+        <label class="l" for="nt">Notes</label><textarea class="f" id="nt" placeholder="Please leave out gate codes" maxlength="1500"></textarea>
+        <label class="l" for="hr">How did you hear about us?</label>
+        <select class="f" id="hr"><option value="">Choose one</option>${HEARD.map(x=>`<option>${esc(x)}</option>`).join('')}</select>
+        <label class="chk"><input type="checkbox" id="mk2" ${S.mk&&(S.mkBy==='contact'||mkAddr()===contactEm())?'checked':''}><span>Send me seasonal reminders and offers by email. Unsubscribe any time.</span></label>
+      </details>
+      <div id="choiceerr" class="err" role="alert"></div>
+      <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
+      <div class="quick-row due"><b>Due today</b><b>$0.00</b></div>
+      <label class="chk confirm"><input type="checkbox" id="card-consent" autocomplete="off"><span>I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
+      <div id="err" class="err" role="alert" tabindex="-1"></div>
+      <button class="btn" id="card-continue" type="submit" disabled>Email me a code</button>
+      <p class="help center">Verify your email, then add your card on Stripe.</p>
+      <button class="lnk sm" type="button" id="go">${resumeCard?'Finish without a card':'Send request only'}</button>
+      <p class="help center">We’ll only contact you about this request unless you opt in.</p>
+    </form>`;
+    return {h,bar:null};
+  }
   h += `<h2>Your details</h2><div class="card mini" id="sending"><span class="l">You’re sending</span>${L.map(l => { const [big, small] = shown(l);
       return `<div class="mrow"><span><b>${esc(l.o.name)}</b> <small>${esc(big)}${small ? ' · ' + esc(small) : ''}</small></span><button class="lnk sm rm" data-rm="${l.o.id}" aria-label="Remove ${esc(l.o.name)}">Remove</button></div>`; }).join('')}
     ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? 'A visit with ' + esc(floorName(T).toLowerCase()) + ' has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
@@ -985,9 +1036,8 @@ function screenContact(h, L, T) {
     <label class="chk"><input type="checkbox" id="mk2" ${S.mk && (S.mkBy === 'contact' || mkAddr() === contactEm()) ? 'checked' : ''}> <span>Send me seasonal reminders and offers by email. Unsubscribe any time.</span></label>
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div class="err" id="err" role="alert"></div>
-    ${cardContactAvailable(L,T) ? '<button class="btn" id="card-review" type="submit" style="width:100%;margin-top:6px">Review &amp; save card</button><p class="help">No charge today.</p>' : ''}
-    <button class="btn${cardContactAvailable(L,T)?' ghost':''}" id="go" style="width:100%;margin-top:6px">${cardContactAvailable(L,T)?'Send request only':cta}</button>
-    ${cardContactAvailable(L,T) ? '' : T.book.some(l => !l.outside) && !freeVisit() ? `<p class="nopay"><b>No payment now.</b> The ${fee()} assessment is paid at the visit and credited in full when you go ahead.</p>` : '<p class="nopay"><b>No payment now.</b> We confirm the details with you before anything is booked.</p>'}
+    <button class="btn" id="go" style="width:100%;margin-top:6px">${cta}</button>
+    ${T.book.some(l => !l.outside) && !freeVisit() ? `<p class="nopay"><b>No payment now.</b> The ${fee()} assessment is paid at the visit and credited in full when you go ahead.</p>` : '<p class="nopay"><b>No payment now.</b> We confirm the details with you before anything is booked.</p>'}
     ${proof('sm')}
     <p class="help">By sending, you're asking us to contact you by phone, text or email about this request. We don't share or sell your details.</p>
     <p class="help" style="text-align:center;margin-top:10px">Prefer to talk? Call <a href="tel:${TEL}">${PHONE}</a></p>
@@ -1154,22 +1204,42 @@ function step(leaving) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { savePartial(); step(true); } });
 addEventListener('pagehide', () => { savePartial(); step(true); });
 
-// the bot-check token for this send: ready now, or wait up to 8 s (then '' and the filer decides; the email fallback catches it)
-function tsToken() {
-  if (!ON().turnstileSiteKey) return Promise.resolve('');
-  if (tsTok) { const t = tsTok; tsTok = ''; setTimeout(() => { try { turnstile.reset(tsWidget); } catch (x) { /* next token on its way */ } }, 50); return Promise.resolve(t); }
-  if (tsWidget == null || tsErr) return Promise.resolve('');
-  return new Promise(res => { tsWait = t => { tsTok = ''; setTimeout(() => { try { turnstile.reset(tsWidget); } catch (x) { /* ignore */ } }, 50); res(t); };
-    if (tsNeedsTap) tsShow(true);
-    const give = () => { if (tsWait) { if (tsNeedsTap && Date.now() - t0 < 90000) return setTimeout(give, 1000); tsWait = null; tsErr = tsErr || 'bot check timed out'; tsShow(false); res(''); } };
-    const t0 = Date.now(); setTimeout(give, 3000); });
+// Warm the challenge before the send, refresh aged tokens and wait for
+// a loading widget. A missing result can save the lead but never start setup.
+async function tsToken(strict=false) {
+  if (!ON().turnstileSiteKey) return '';
+  if(tsTok && Date.now()-tsAt<260000){
+    const t=tsTok;tsTok='';return t;
+  }
+  return new Promise(resolve=>{
+    const start=Date.now();let timer;
+    const finish=t=>{
+      if(tsWait!==finish)return;
+      clearTimeout(timer);tsWait=null;tsTok='';tsShow(false);resolve(t);
+    };
+    const timeout=()=>{
+      if(tsWait!==finish)return;
+      if(tsNeedsTap&&Date.now()-start<90000){timer=setTimeout(timeout,1000);return;}
+      tsErr='check timed out';finish('');
+    };
+    tsWait=finish;timer=setTimeout(timeout,strict?15000:3500);
+    if(tsWidget==null){
+      if(tsErr && !window.turnstile)window.__tsLoading=false;
+      if(tsErr && window.turnstile && window.ocTsReady){tsErr='';window.ocTsReady();return;}
+      tsErr='';tsInit();
+    }else if(tsErr||tsTok||tsAt){
+      tsErr='';tsAt=0;tsTok='';tsNeedsTap=false;
+      try{turnstile.reset(tsWidget);}catch{tsErr='check unavailable';finish('');}
+    }
+    if(tsNeedsTap)tsShow(true);
+  });
 }
 let sending = false, apiErr = '';
 // ?debug=1 shows each step of a send on screen (for troubleshooting on a phone)
 const DEBUG = params.get('debug') === '1', T1 = Date.now();
 function dbg(m) { if (!DEBUG) return; let el = document.getElementById('dbg'); if (!el) { el = document.createElement('pre'); el.id = 'dbg'; el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;margin:0;padding:8px;background:#111;color:#9f9;font:12px monospace;z-index:99;white-space:pre-wrap'; document.body.appendChild(el); }
   el.textContent += ((Date.now() - T1) / 1000).toFixed(1) + 's ' + m + '\n'; }
-let tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
+let tsAt=0, tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap = false;
 // Warm up Turnstile while the visitor fills out their quote.
 // If Cloudflare wants a tap, its box shows in a centred panel (#ts lives outside the re-rendered app).
 function tsShow(on) { const el = $('#ts'); if (!el) return; el.classList.toggle('on', !!on); if (on) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true'); }
@@ -1177,40 +1247,23 @@ function tsInit() {
   const key = ON().turnstileSiteKey; if (!key || tsWidget != null || window.__tsLoading) return;
   dbg('bot check: starting');
   window.__tsLoading = true;
-  window.ocTsReady = () => { try { tsWidget = turnstile.render('#tsbox', { sitekey: key, action: 'quote', execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
-    callback: t => { dbg('bot check token ready'); tsTok = t; tsErr = ''; tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(t); } },
-    'expired-callback': () => { tsTok = ''; },
+  window.ocTsReady = () => { if(tsWidget!=null)return;try { tsWidget = turnstile.render('#tsbox', { sitekey: key, action: 'quote', execution: 'render', appearance: 'interaction-only', 'refresh-expired': 'auto',
+    callback: t => { dbg('bot check token ready'); tsAt=Date.now();tsNeedsTap=false;tsTok=t;tsErr='';tsShow(false);if(tsWait)tsWait(t); },
+    'expired-callback': () => { tsAt=0;tsTok=''; },
+    'refresh-timeout':'auto',
+    'timeout-callback':()=>{tsTok='';tsNeedsTap=false;tsErr='timeout';if(tsWait)tsWait('');},
     // a tap is only asked for when they press Send, never while they're still choosing
     'before-interactive-callback': () => { dbg('bot check wants a tap'); tsNeedsTap = true; if (tsWait) tsShow(true); }, 'after-interactive-callback': () => { tsNeedsTap = false; tsShow(false); },
-    'error-callback': code => { dbg('bot check error ' + code); tsErr = 'bot check error ' + (code || ''); tsShow(false); if (tsWait) { const w = tsWait; tsWait = null; w(''); } return true; } }); }
-    catch (x) { tsWidget = null; tsErr = 'bot check did not start'; } };
+    'error-callback': code => { dbg('bot check error ' + code); tsErr = 'bot check error ' + (code || ''); tsShow(false); tsTok='';tsAt=0;tsNeedsTap=false;if(tsWait)tsWait('');return true; } }); }
+    catch (x) { tsWidget = null; tsErr = 'bot check did not start';window.__tsLoading=false;if(tsWait)tsWait(''); } };
   const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ocTsReady'; sc.async = true; if (pageNonce) sc.nonce = pageNonce;
-  sc.onerror = () => { tsErr = 'bot check did not load'; dbg(tsErr); }; document.head.appendChild(sc);
+  sc.onerror = () => { tsErr='bot check did not load';window.__tsLoading=false;sc.remove();if(tsWait)tsWait('');dbg(tsErr); }; document.head.appendChild(sc);
 }
-// Customer reviews exactly the quote already shown, before requesting a secure hosted setup.
-// No payment fields are ever rendered here. The checkbox authorizes saving only.
-function showCardReview(c,L,T) {
-  if($('#card-review-dialog'))return;
-  const d=document.createElement('dialog');d.id='card-review-dialog';d.className='card card-review';d.setAttribute('aria-labelledby','card-review-title');
-  d.innerHTML=`<button type="button" class="lnk card-edit" id="card-edit">‹ Edit details</button><h2 id="card-review-title">Review your quote</h2>
-    <div class="card-review-service"><img src="img/work/mow.webp" alt="" width="76" height="57"><div><b>${L[0].freq==='2w'?'Biweekly':'Weekly'} lawn mowing</b><span>${esc(num(L[0].q))} sq. ft. · ${L[0].freq==='2w'?'Every two weeks':'Every week'}</span></div><div class="price">${money(T.visit.total)}<small>per visit · incl. GST</small></div></div>
-    ${T.visit.firstExtra?`<p class="help">First visit (recovery cut included): <b>${money(T.visit.firstTotal)}</b> incl. GST.</p>`:''}
-    <div class="mrow card-due"><b>Due today</b><b>$0.00</b></div>
-    <div class="card-review-contact"><b>${esc(c.nm)}</b><p>${esc(c.em)}${c.ph?` · ${esc(c.ph)}`:''}</p><p>${esc(c.ad)}, ${esc(c.pc)}</p></div>
-    <label class="chk"><input type="checkbox" id="card-consent"><span>I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
-    <div class="note card-secure">Verify your email, then add your card on Stripe.</div>
-    <div class="err" role="alert" id="card-review-error"></div><button type="button" class="btn" id="card-continue" disabled>Email me a code</button><button type="button" class="btn ghost" id="card-later">Send request only</button>`;
-  document.body.appendChild(d);const consent=$('#card-consent'),go=$('#card-continue');
-  consent.onchange=()=>{go.disabled=!consent.checked;};
-  d.addEventListener('close',()=>d.remove(),{once:true});$('#card-edit').onclick=()=>d.close();
-  $('#card-later').onclick=()=>{d.close();submit({preventDefault(){}},false);};
-  go.onclick=()=>{
-    if(!consent.checked||sending)return;
-    // A capability must survive the same-tab redirect. Never proceed if private storage is blocked.
-    let p;try{p=JSON.parse(sessionStorage.getItem(CARD_KEEP)||'null');if(!p||p.ref!==S.ref||!p.proof)p={ref:S.ref,month:'20'+S.ref.slice(4,6)+'-'+S.ref.slice(6,8),proof:cardProof(),stage:'send_code'};sessionStorage.setItem(CARD_KEEP,JSON.stringify(p));}catch{$('#card-review-error').textContent='Card setup unavailable. You can still send your request.';return;}
-    d.close();submit({preventDefault(){}},true);
-  };
-  if(typeof d.showModal==='function')d.showModal();else{d.remove();$('#err').textContent='Card setup unavailable. Please send your request.';}
+function finishSavedRequest(){
+  S.sent={how:'form',c:S.c,cardDeferred:true};S.remind=false;
+  try{sessionStorage.removeItem(CARD_KEEP);sessionStorage.removeItem(KEEP);}catch{}
+  $('#app').innerHTML=`<div class="ok" id="done" role="status" tabindex="-1"><b>No card added</b><p>Keep your reference ${esc(S.ref)}</p></div>`;
+  $('#bar').hidden=true;$('#done').focus();
 }
 async function submit(e, cardIntent=false) {
   e.preventDefault();
@@ -1220,9 +1273,9 @@ async function submit(e, cardIntent=false) {
     bud: pq('bud', PQ.budget), pst: pq('pst', PQ.stage) };
   const err = $('#err');
   dbg('send pressed');
-  const bad = (id, msg) => { err.textContent = msg; const el = $('#' + id); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); } };
+  const bad = (id, msg) => { err.textContent = msg; const el = $('#' + id); if (el) { if(el.closest('details'))el.closest('details').open=true;el.setAttribute('aria-invalid', 'true'); el.focus(); } };
   if (!c.nm) return bad('nm', 'Please add your name.');
-  if (!c.ph && !c.em) return bad('ph', 'Enter a phone number or email so we can reach you.');
+  if (!c.ph && !c.em) return bad('em', 'Enter your email or add a phone number.');
   if (c.ph && !phoneOK(c.ph)) return bad('ph', 'That phone number looks incomplete. Include the area code, or leave it blank and use your email.');
   if (c.em && !EM_RE.test(c.em)) return bad('em', 'That email address doesn’t look right.');
   if (!c.ad) return bad('ad', 'Please add the property address.');
@@ -1230,31 +1283,38 @@ async function submit(e, cardIntent=false) {
   c.wh = whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
   apiErr = '';
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
-  if (e.submitter?.id==='card-review') {
-    if(!cardContactAvailable(L,T))return bad('em','Card setup is unavailable for this request. You can still send your request.');
-    if(!EM_RE.test(c.em)||c.em.length>160||c.em.includes('..')||!/^[a-z0-9_+%-][a-z0-9._+%-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$/i.test(c.em))return bad('em','Enter a valid email to receive your code.');
-    showCardReview(c,L,T);return;
-  }
-  let card = null;
+  let card=null;
   if(cardIntent===true){
-    if(!cardContactAvailable(L,T)||!EM_RE.test(c.em))return bad('em','Your request can still be sent without card setup.');
-    try{card=JSON.parse(sessionStorage.getItem(CARD_KEEP)||'null');if(!card||card.ref!==S.ref||!card.proof)throw Error();}catch{return bad('em','Card setup is unavailable in this browser. Please send your request without it.');}
+    if(!cardContactAvailable(L,T)||!$('#card-consent')?.checked)return;
+    if(!EM_RE.test(c.em)||c.em.length>160||c.em.includes('..')||!/^[a-z0-9_+%-][a-z0-9._+%-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$/i.test(c.em))return bad('em','Enter your email to get a code.');
+    if(c.nm.length<3)return bad('nm','Enter your full name.');
+    if(!/\d/.test(c.ad)||!/[a-zA-Z]{2}/.test(c.ad))return bad('ad','Include your street number and name.');
+    const embedded=c.ad.match(/\b([a-z]\d[a-z] *\d[a-z]\d)\b/i);
+    if(embedded&&pcNorm(embedded[1])!==c.pc)return bad('ad','The postal codes differ. Check the address or tap Change postal code.');
+    try{
+      card=JSON.parse(sessionStorage.getItem(CARD_KEEP)||'null');
+      if(!card||card.ref!==S.ref||!card.proof)card={ref:S.ref,month:'20'+S.ref.slice(4,6)+'-'+S.ref.slice(6,8),proof:cardProof(),stage:'send_code'};
+      sessionStorage.setItem(CARD_KEEP,JSON.stringify(card));
+    }catch{return bad('em','This browser cannot resume Stripe. You can still send just the request.');}
   }
   const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — photos' : ''}${T.book.length ? ' — site visit' : ''}`;
   let text = quoteText(L, T, c);
   const wantsVisit = c.wh !== PRICING_ONLY && T.book.some(l => !l.outside) && S.visit ? S.visit : null, visitLabel = wantsVisit ? OCQ.visitLabel(P, wantsVisit.date, wantsVisit.part) : '';
   if (visitLabel) text += '\nSite visit window requested: ' + visitLabel;
-  sending = true; const btn = $('#go'); if (btn) btn.disabled = true; if($('#card-review'))$('#card-review').disabled=true;
-  const unlock = () => { sending = false; const b2 = $('#go'); if (b2) b2.disabled = false; if($('#card-review'))$('#card-review').disabled=false; };
+  sending=true;
+  const controls=Array.from($('#req').querySelectorAll('input,button,textarea,select')).filter(el=>!el.disabled);
+  controls.forEach(el=>el.disabled=true);
+  const unlock=()=>{sending=false;controls.forEach(el=>el.disabled=false);};
   if (API) {
     err.textContent = ON().turnstileSiteKey && !tsTok ? 'Checking you’re a real person…' : 'Sending…';
-    const ts = await tsToken(); err.textContent = 'Sending…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
+    const ts = await tsToken(!!card);err.textContent = 'Saving your request…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
     // same reference on every attempt, so a request that did arrive is never filed twice
     const payload = { kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: !!mkAddr(), marketingEmail: mkAddr(), lines: sysLines(L), pairs: pairsOut(), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' };
+    if(card&&resumeCard)payload.resumeCard=true;
     if(card)payload.cardConsent={version:'card-save-v2',accepted:true,proof:card.proof,verifyEmail:true};
     for (let attempt = 1; attempt <= 2; attempt++) {
       // Verification tokens are single-use, including after a failed storage attempt.
-      if (attempt > 1) payload.ts = await tsToken();
+      if (attempt > 1) payload.ts = await tsToken(!!card);
       const body = JSON.stringify(payload);
       const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 12000);
       let again = false;
@@ -1270,8 +1330,16 @@ async function submit(e, cardIntent=false) {
             // in this tab, never in the redirect URL. The quote draft is no longer needed.
             try{sessionStorage.setItem(CARD_KEEP,JSON.stringify({...card,stage:'send_code',filed:true}));sessionStorage.removeItem(KEEP);location.assign('/quote/card-return.html');return;}catch{/* saved lead still gets normal receipt */}
           }
+          if(card&&j.ref===S.ref&&j.retryCheck===true){
+            resumeCard=true;unlock();keep();
+            $('#card-continue').textContent='Retry verification';
+            $('#go').textContent='Finish without a card';
+            err.textContent='Request saved. The security check didn’t finish, so no code was sent. Retry here.';
+            err.focus();return;
+          }
           if(card){try{sessionStorage.removeItem(CARD_KEEP);}catch{}}
           sending = false; S.sent = { how: 'form', c, cardDeferred:!!card, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent', nativeReview: c.wh !== PRICING_ONLY && j.ref === S.ref && j.onboarding === 'native-estimate-review' }; render(); scrollTo(0, 0); step(); return; }
+        if(card&&r.status===409){unlock();err.textContent='No code sent. Check that the details match your saved request.';err.focus();return;}
         if (r.status === 409) {   // the window filled (or closed) while they were typing: nothing was sent, offer the others
           sending = false; S.visit = null; S.slots = Array.isArray(j.slots) ? j.slots : null; S.c.nm = c.nm; S.c.ph = c.ph; S.c.em = c.em; S.c.ad = c.ad; S.c.nt = c.nt;
           go('book'); const vb = $('#visit'); if (vb) { vb.insertAdjacentHTML('afterbegin', '<div class="err" role="alert">That site visit time was just taken. Please pick another time, or choose no preference, then send again.</div>'); vb.scrollIntoView({ block: 'center' }); }
@@ -1324,11 +1392,11 @@ function renderSent(T, L) {
   if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
   else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
   if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> We’ll confirm your estimate and availability.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
-  if(S.sent.cardDeferred) h += '<div class="note"><b>Your request was saved.</b> Card setup unavailable. We’ll review your request.</div>';
+  if(S.sent.cardDeferred)h=`<div class="ok" id="done" role="status" tabindex="-1"><b>Request saved. No code sent.</b><p>Card setup couldn’t start. No card was added. We’ll review your request.</p><p>Reference ${esc(S.ref)}</p></div>`;
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
-  $('#again').onclick = () => { S.sent = null; S.sel = []; S.view = null; S.saved = null; S.savedKey = ''; S.pair = {}; S.dropped = []; S.emUpd = false; S.emErr = false; S.emOpen = false; S.em = ''; S.mk = false; S.mkTo = ''; S.mkBy = ''; S.remindCopy = false; S.remind = false; S.remindTo = ''; S.filed = false; S.pseq = 0; S.back = false; S.visit = null; S.slots = null; S.exact = {}; S.qErr = {}; S.ans = {}; S.f = { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }; S.linkFail = false; S.undo = null; S.sentChoice = ''; S.started = Date.now(); S.emBusy = false; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
+  $('#again').onclick = () => { resumeCard=false; S.sent = null; S.sel = []; S.view = null; S.saved = null; S.savedKey = ''; S.pair = {}; S.dropped = []; S.emUpd = false; S.emErr = false; S.emOpen = false; S.em = ''; S.mk = false; S.mkTo = ''; S.mkBy = ''; S.remindCopy = false; S.remind = false; S.remindTo = ''; S.filed = false; S.pseq = 0; S.back = false; S.visit = null; S.slots = null; S.exact = {}; S.qErr = {}; S.ans = {}; S.f = { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }; S.linkFail = false; S.undo = null; S.sentChoice = ''; S.started = Date.now(); S.emBusy = false; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
@@ -1440,7 +1508,13 @@ function bind() {
   if (em0) em0.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (sv) sv.click(); } };
   const f = $('#req');
   if (f) {
-    f.onsubmit = submit;
+    const consent=$('#card-consent'),send=$('#card-continue');
+    if(consent&&send){
+      consent.checked=false;
+      consent.onchange=()=>{send.disabled=!consent.checked;};
+      f.onsubmit=e=>{e.preventDefault();if(consent.checked)submit(e,true);};
+      $('#go').onclick=e=>{if(!sending){if(resumeCard)finishSavedRequest();else submit(e,false);}};
+    }else f.onsubmit=e=>{if(resumeCard){e.preventDefault();$('#err').textContent='Choose your original service and timing to continue card setup.';}else submit(e,false);};
     // the contact email follows the "email me this quote" box until the visitor changes it here
     ['nm', 'ph', 'em', 'ad', 'hr', 'nt'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, hr: heardFrom() }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;

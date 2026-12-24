@@ -87,6 +87,37 @@ export async function reserveCard(env, request, rec, raw, currentPriceList, now=
   if (!await tokenReady(env,now)) return null;
   return {version:VERSION,consentVersion:CONSENT,consentText:CONSENT_TEXT,consentAt:iso(now),origin:PROVIDER_ORIGIN,state:'reserved',stage:'awaiting-email',emailVerificationRequested:true,crmOwner:'website',proofHash:await proofHash(rec.ref,month,proof),snapshot:await snapshot(rec),updatedAt:iso(now),noCharge:true,officeHold:true};
 }
+// A missing challenge still files the lead. A retry marker has no authority to
+// send a code or authorize setup. Only a newly validated, identical request
+// with explicit consent and the original browser proof may progress.
+export async function cardRetryMarker(env,request,r,q,now=Date.now()){
+  const p=q?.cardConsent?.proof, mo=r.receivedAt.slice(0,7);
+  if(!cardEnabled(env,request.url)||!['no token','failed verification'].includes(r.botCheck)||
+    q.kind!=='quote'||q.cardConsent?.version!==CONSENT||q.cardConsent?.accepted!==true||
+    q.cardConsent?.verifyEmail!==true||!keyOK(p)||!validMonth(r.ref,mo)||r.visit||
+    r.contact.timing==='Just getting prices for now'||r.priceCheck!=='ok'||r.lines.length!==1||
+    r.lines[0]?.id!=='mow'||!mailbox(r.contact.email))return null;
+  return {proofHash:await proofHash(r.ref,mo,p),expires:now+START_TTL};
+}
+export async function retryCardRecord(prev,candidate,now=Date.now()){
+  const m=candidate?.cardSetup, retry=prev?.cardRetry;
+  if(!retry||!m||prev.cardSetup||prev.withdrawn||prev.deleted||prev.suppressed||
+    prev.ref!==candidate.ref||prev.kind!=='quote'||!['no token','failed verification'].includes(prev.botCheck)||
+    candidate.botCheck!=='passed'||m.stage!=='awaiting-email'||m.state!=='reserved'||
+    !Number.isSafeInteger(retry.expires)||retry.expires<=now||retry.expires>now+START_TTL||
+    prev.receivedAt.slice(0,7)!==candidate.receivedAt.slice(0,7)||
+    prev.marketing!==candidate.marketing||prev.marketingEmail!==candidate.marketingEmail)return null;
+  // An office-authorized retry for a legacy, interrupted form has no earlier
+  // browser key. It still requires a full new submission, exact identity,
+  // fresh Turnstile validation, fresh consent and verified email before CRM.
+  if(!constantEqual(retry.proofHash,m.proofHash)&&
+     !(retry.officeReopen===true&&!retry.proofHash&&prev.botCheck==='no token'))return null;
+  const next={...prev,botCheck:candidate.botCheck,cardSetup:m,priorBotCheck:prev.botCheck,
+    subject:prev.subject.replace(/^\[REVIEW\] /,'')};
+  if(!constantEqual(m.snapshot,await snapshot(next))||!validPrice(next))return null;
+  delete next.cardRetry;
+  return next;
+}
 export async function receiptCard(rec, raw, candidate) {
   const m=rec?.cardSetup, month=rec?.receivedAt?.slice(0,7), proof=raw?.cardConsent?.proof;
   if (!candidate || !validMonth(rec?.ref,month) || !keyOK(proof)||m?.version!==VERSION||!constantEqual(m.proofHash,await proofHash(rec.ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!constantEqual(m.snapshot,await snapshot(candidate))) return null;

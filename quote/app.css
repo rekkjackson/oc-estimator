@@ -90,7 +90,7 @@ table.sum tr.s td{color:var(--mut);font-size:15px}
 .tile .ourwork{position:absolute;left:8px;bottom:8px;background:rgba(20,58,18,.88);color:#fff;font-size:11px;font-weight:700;letter-spacing:.03em;padding:3px 8px;border-radius:999px;text-transform:uppercase}
 .tile .ph{overflow:hidden}.tile .ph img{position:absolute;inset:0}
 /* bot check: off-screen while it works invisibly; a centred panel only when Cloudflare asks for a tap */
-#ts{position:fixed;left:-10000px;top:0;width:340px}
+#ts{position:fixed;inset:0;pointer-events:none;visibility:hidden;display:flex;align-items:center;justify-content:center}#ts.on{visibility:visible;pointer-events:auto}
 #ts.on{left:0;right:0;top:0;bottom:0;width:auto;display:flex;align-items:center;justify-content:center;background:rgba(10,30,10,.45);z-index:60}
 #ts .tsin{background:#fff;border-radius:14px;padding:18px 18px 14px;max-width:340px;box-shadow:0 10px 40px rgba(0,0,0,.25);text-align:center}
 #ts .tsin p{font-size:14px;margin:6px 0 10px;color:var(--mut)}
@@ -376,3 +376,36 @@ body[data-hero="0"] .aud{display:none}
 .card-review-service{display:flex;align-items:center;gap:10px;padding:12px;background:var(--sky);border-radius:10px}.card-review-service img{flex:none;width:76px;height:57px;object-fit:cover;border-radius:7px}.card-review-service>div:nth-child(2){flex:1;min-width:0}.card-review-service span{display:block;font-size:13px;color:var(--mut)}.card-review-service .price{font-size:22px}.card-review-service .price small{font-size:11px}
 .card-due{display:flex;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--line);font-size:19px}.card-review-contact{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.card-review .chk{line-height:1.45}.card-secure{background:var(--moss);border-color:var(--fir2);margin-bottom:12px}.card-review .btn{width:100%;margin-top:8px}.card-review .btn.ghost{font-size:15px}.card-return{max-width:510px;margin:30px auto;padding:22px}.card-return h1{font:700 30px/1.15 var(--head);margin:8px 0 10px}.card-return .btn{width:100%;margin-top:12px}.card-return .sum{margin-top:12px}.card-return .status-icon{font-size:30px;color:var(--fir2)}.card-return .help{overflow-wrap:anywhere}
 @media(max-width:390px){.card-review{padding:16px}.card-review-service img{width:56px;height:44px}.card-review-service{gap:8px}.card-review-service .price{font-size:19px}}
+
+
+/* Compact review for fully priced mowing. */
+.fast-quote{max-width:660px;margin:0 auto;padding:18px}
+.fast-quote .quick-row{display:flex;align-items:center;gap:10px;justify-content:space-between;min-height:40px;color:var(--mut);font-size:15px}
+.quick-row button{min-height:40px;white-space:nowrap}
+.fast-quote .quick-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fast-quote .quick-fields>div{min-width:0}
+.fast-quote .l{margin-top:8px}
+.fast-quote .due{color:var(--fir);font-size:18px;padding-top:7px}
+.fast-quote .center{text-align:center;line-height:1.3;margin-top:7px}
+.fast-quote .quick-extras{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0}
+.fast-quote summary{font-weight:600;cursor:pointer;padding:11px 0;font-size:15px;color:var(--fir2)}
+.fast-quote .btn,.fast-quote #go{width:100%;min-height:48px}
+.fast-quote .confirm{margin:7px 0 13px;cursor:pointer;line-height:1.35}
+.fast-quote .err:not(:empty){font-size:15px;margin-bottom:12px}
+.fast-quote .card-review-service .price{text-align:right;flex:none;line-height:1.2}
+.fast-quote .card-review-service .price small{display:block;font-size:12px;color:var(--mut)}
+.fast-quote .card-review-service b{line-height:1.2;display:block}
+.fast-quote .card-review-service img{height:54px;width:60px}
+.fast-quote .card-review-service>div:nth-child(2){flex:1}
+.fast-quote .card-review-service>div:nth-child(2) span{margin-top:3px}
+.fast-quote .f{font-size:16px}
+@media(max-width:560px){
+.fast-quote{padding:14px}
+.fast-quote .quick-fields{grid-template-columns:1fr;gap:0}
+.fast-quote .card-review-service{padding:10px;gap:9px}
+.fast-quote .card-review-service b{font-size:16px}
+.fast-quote .card-review-service img{width:46px;height:50px}
+.fast-quote .card-review-service .price{font-size:20px}
+.fast-quote .quick-row,.fast-quote .quick-row button{font-size:14px}
+}
+@media(max-width:360px){.fast-quote .card-review-service img{display:none}}

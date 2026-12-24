@@ -20,8 +20,9 @@
     const defer=document.getElementById('card-defer');if(defer)defer.onclick=()=>run('cancel');
   }
   function verifyEmail(delivery){
-    const note=({check:'Enter your latest code or request a new one.',invalid:'That code is incorrect or expired. Use the latest email.',limited:'Please wait before requesting another code.',unavailable:'Delivery could not be confirmed. Check your inbox or try again.'})[delivery] || 'Enter the six-digit code we emailed you. It expires in 10 minutes.';
-    box.innerHTML=`<h1>Verify your email</h1><p role="status">${note}</p>
+    const sent=delivery==='sent';
+    const note=({check:'Enter the latest code or request a new one.',invalid:'That code is incorrect or expired. Try the latest email.',limited:'No new code sent. Use your last code or try again later.',sent:'Code sent. Enter the six digits within 10 minutes.'})[delivery] || 'We couldn’t confirm delivery. If no code arrives, try again here.';
+    box.innerHTML=`<h1>${sent?'Check your email':'Verify your email'}</h1><p role="status">${note}</p>
       <form id="code-form"><label class="l" for="email-code">Email code</label>
       <input class="f" style="font-size:1.45rem;letter-spacing:.3em;text-align:center" id="email-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
       <button class="btn" type="submit">Continue to Stripe</button></form>
@@ -29,6 +30,9 @@
       <button type="button" class="btn ghost" id="card-defer">Finish without a card</button>
       <p class="help">Request saved · ${esc(ctx.ref)}</p>`;
     const field=document.getElementById('email-code');
+    field.oninput=()=>{
+      if(/^[0-9]{6}$/.test(field.value)&&!active)run('start',field.value);
+    };
     document.getElementById('code-form').onsubmit=e=>{
       e.preventDefault();if(/^[0-9]{6}$/.test(field.value))run('start',field.value);
     };
@@ -46,7 +50,7 @@
     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
     try{
       const r=await fetch('/api/card-setup',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,ref:ctx.ref,month:ctx.month,proof:ctx.proof,code}),signal:ctl.signal});const j=await r.json();
-      if(!r.ok||!j.ok||j.quote?.ref!==ctx.ref){draw('unavailable');return;}
+      if(!r.ok||!j.ok||j.quote?.ref!==ctx.ref){if(action==='send_code'&&(r.status===429||r.status>=500))verifyEmail('unavailable');else draw('unavailable');return;}
       if(j.state==='verify_email'){
         if(action==='check'&&!j.delivery)verifyEmail('check');
         else verifyEmail(j.delivery);
@@ -64,7 +68,7 @@
       if(j.state==='card_saved'){ctx={...ctx,stage:'return'};save(ctx);draw('card_saved',j.quote,j.providerVerified===true&&Number.isFinite(Date.parse(j.verifiedAt)));return;}
       if(j.state==='office_review'){ctx={...ctx,stage:'return'};save(ctx);}
       draw(j.state,j.quote);
-    }catch{draw('unavailable');}finally{clearTimeout(timer);active=false;}
+    }catch{if(action==='send_code')verifyEmail('unavailable');else draw('unavailable');}finally{clearTimeout(timer);active=false;}
   }
   // Never trust query strings appended by a payment provider as success evidence.
   try{if(location.search||location.hash)history.replaceState(null,'',location.pathname);}catch{}

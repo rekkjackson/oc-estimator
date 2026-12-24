@@ -26,6 +26,7 @@ mock='''({prices,variant,stored})=>{
   if(url==='prices.json')return new Response(JSON.stringify(prices),{headers:{'content-type':'application/json'}});
   if(url==='/api/quote?slots=1')return new Response(JSON.stringify({ok:false}));
   const q=JSON.parse(opt.body||'{}');window.__requests.push({url,...q});
+  if(url==='/api/quote'&&q.cardConsent&&window.__variant==='retry'&&!q.resumeCard)return new Response(JSON.stringify({ok:true,ref:q.ref,retryCheck:true}));
   if(url==='/api/quote')return new Response(JSON.stringify({ok:true,ref:q.ref,text:'off',...(q.cardConsent&&window.__variant!=='mismatch'?{cardSetup:{ref:q.ref,month:'20'+q.ref.slice(4,6)+'-'+q.ref.slice(6,8)}}:{})}));
   if(url==='/api/card-setup'){
    const quote={ref:window.__variant==='wrongref'?'OCQ-000000-WRNG':q.ref,frequency:'2w',area:5000,perVisit:107.84,firstExtra:0};
@@ -55,7 +56,7 @@ with sync_playwright() as p:
   else:pg.add_script_tag(content=ret)
   return c,pg,errors
  def fill(pg):
-  for k,v in {'nm':'Synthetic QA','ph':'250 555 0100','em':'qa@example.test','ad':'1 Fictional Road'}.items():pg.fill('#'+k,v)
+  for k,v in {'nm':'Synthetic QA','em':'qa@example.test','ad':'1 Fictional Road'}.items():pg.fill('#'+k,v)
  def seed(pg,scenario='biweekly'):
   pg.evaluate('''(scenario)=>{cardAvailable=true;S.pc=scenario==='outside'?'V9K 1A1':'V9P 2M9';add('mow');const l=S.sel[0];l.q=5000;l.todo={size:false,first:false};l.first=false;l.freq='2w';S.ans={lawnlook:'open',reach:'yes'};S.c.wh=scenario==='pricing'?'Just getting prices for now':'Start of the season (mid-March)';if(scenario==='mixed')add('patio');if(scenario==='busy')S.ans.lawnlook='busy';go('contact');}''',scenario)
  def quotes(pg):return pg.evaluate('window.__requests.filter(q=>q.kind===\'quote\')')
@@ -72,15 +73,19 @@ with sync_playwright() as p:
   check(label+' contact reminder checkbox removed',pg.locator('#rm2').count()==0 and 'If I leave before sending' not in pg.locator('#req').inner_text())
   pg.evaluate("dispatchEvent(new Event('pagehide'))")
   check(label+' contact entry and leaving never saves a partial',pg.evaluate("window.__requests.filter(q=>q.kind==='partial').length===0"))
-  pg.click('#card-review');pg.wait_for_selector('#card-review-dialog[open]');d=pg.locator('#card-review-dialog');s=d.inner_text()
-  check(label+' short review, no repeated card disclosure',len(s.split())<=88 and pg.locator('#payment-method-info').count()==0)
-  check(label+' actual review price, due now, contact',all(t in s for t in ['107.84','$0.00','Biweekly lawn mowing','qa@example.test','1 Fictional Road']))
-  check(label+' exact short consent',pg.locator('#card-review-dialog .chk').inner_text().strip()=="I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.")
+  s=pg.locator('#req').inner_text()
+  check(label+' one review, no pop-up or repeated disclosure',pg.locator('dialog,#payment-method-info').count()==0)
+  check(label+' actual price, due now and frequency',all(t in s for t in ['107.84','$0.00','Biweekly lawn mowing']))
+  check(label+' only three essential visible fields',pg.locator('#req input.f:visible').count()==3)
+  check(label+' exact consent',pg.locator('#req .confirm').inner_text().strip()=="I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.")
   check(label+' consent not prechecked and button disabled',not pg.is_checked('#card-consent') and pg.is_disabled('#card-continue'))
   check(label+' no quote sent before consent',len(quotes(pg))==0)
   check(label+' no card fields and no horizontal overflow',pg.locator('input[autocomplete^=cc-]').count()==0 and pg.evaluate('document.documentElement.scrollWidth<=innerWidth'))
-  pg.click('#card-edit');pg.wait_for_selector('#card-review-dialog',state='detached');check(label+' edit retains details',pg.input_value('#em')=='qa@example.test' and pg.input_value('#ad')=='1 Fictional Road')
-  pg.click('#card-review');pg.check('#card-consent');check(label+' explicit consent enables continuation',pg.is_enabled('#card-continue'))
+  pg.click('#req [data-back]');pg.wait_for_selector('#wh')
+  check(label+' timing on price screen',pg.locator('body').get_attribute('data-step')=='price')
+  pg.click('#nextb');pg.wait_for_selector('#req')
+  check(label+' edit retains details',pg.input_value('#em')=='qa@example.test' and pg.input_value('#ad')=='1 Fictional Road')
+  pg.check('#card-consent');check(label+' explicit consent enables continuation',pg.is_enabled('#card-continue'))
   pg.click('#card-continue');pg.wait_for_function('window.__nav.length===1');q=quotes(pg)
   check(label+' exactly one saved quote with consent and real price',len(q)==1 and q[0]['lines'][0]['price']==102.7 and q[0]['cardConsent']['accepted'] is True and q[0]['cardConsent']['version']=='card-save-v2' and not q[0].get('visit'))
   ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
@@ -99,22 +104,33 @@ with sync_playwright() as p:
   check('legacy restore copy='+str(copied)+' clears retired consent',last['seq']>7 and last['reminder'] is False and not last.get('reminderEmail') and last['wantsCopy']==copied and (not copied or last['copyEmail']=='copy@example.test'))
   check('legacy restore has no errors and no removed checkbox',not errors and pg.locator('#rm2').count()==0);c.close()
  for sc in ['pricing','mixed','outside','busy']:
-  c,pg,errors=page(390);seed(pg,sc);check(sc+' scope cannot enter direct setup',pg.locator('#card-review').count()==0);c.close()
+  c,pg,errors=page(390);seed(pg,sc);check(sc+' scope cannot enter direct setup',pg.locator('#card-consent,#card-continue').count()==0);c.close()
  for variant in ['later','mismatch']:
-  c,pg,errors=page(390,variant);seed(pg);fill(pg);pg.click('#card-review')
-  if variant=='later':pg.click('#card-later')
+  c,pg,errors=page(390,variant);seed(pg);fill(pg)
+  if variant=='later':pg.click('#go')
   else:pg.check('#card-consent');pg.click('#card-continue')
   pg.wait_for_selector('#done');q=quotes(pg)
   check(variant+' preserves one ordinary receipt and no navigation',len(q)==1 and pg.evaluate('window.__nav.length')==0 and (not q[0].get('cardConsent') if variant=='later' else bool(q[0].get('cardConsent'))));c.close()
+ c,pg,errors=page(390,'retry');seed(pg);fill(pg);pg.check('#card-consent');pg.click('#card-continue')
+ pg.wait_for_selector('text=Retry verification')
+ check('no-token receipt explicitly stops waiting', 'no code was sent' in pg.inner_text('#err') and pg.evaluate('window.__nav.length===0'))
+ pg.click('#card-continue');pg.wait_for_function('window.__nav.length===1');q=quotes(pg)
+ check('one retry keeps original quote and proof',len(q)==2 and q[1]['resumeCard'] and q[0]['ref']==q[1]['ref'] and q[0]['cardConsent']==q[1]['cardConsent']);c.close()
+ c,pg,errors=page(390);seed(pg);fill(pg)
+ ok=pg.evaluate('''async()=>{P.online.turnstileSiteKey="isolated";tsWidget=null;window.__tsLoading=true;
+ const promise=tsToken(true);const waiting=!!tsWait;tsWait("verified");const result=await promise;
+ tsWidget=1;tsTok='stale';tsAt=Date.now()-301000;window.turnstile={reset:()=>tsWait('fresh')};
+ return waiting && result==='verified' && await tsToken(true)==='fresh'}''')
+ check('a loading or expired check waits for its fresh result',ok);c.close()
  assert stored
  for variant in ['ok','badurl','wrongref','missing']:
   c,pg,errors=page(390,variant,stored if variant!='missing' else {},'card-return.html')
   if variant in ['ok','badurl']:
    pg.wait_for_selector('#email-code')
    check('one-time email input before Stripe '+variant,pg.locator('#email-code').get_attribute('autocomplete')=='one-time-code' and pg.evaluate('window.__nav.length')==0)
-   pg.fill('#email-code','999999');pg.press('#email-code','Enter');pg.wait_for_selector('text=incorrect or expired')
+   pg.fill('#email-code','999999');pg.wait_for_selector('text=incorrect or expired')
    check('invalid code cannot navigate '+variant,pg.evaluate('window.__nav.length')==0)
-   pg.fill('#email-code','012345');pg.press('#email-code','Enter')
+   pg.fill('#email-code','012345')
   if variant=='ok':
    pg.wait_for_function('window.__nav.length===1');ctx=pg.evaluate("JSON.parse(sessionStorage.getItem('ocq-card-67'))")
    check('start routes only to hosted Stripe and records return state',pg.evaluate('window.__nav[0]')=='https://checkout.stripe.com/c/pay/cs_test_qa' and ctx['stage']=='return')
@@ -127,5 +143,5 @@ with sync_playwright() as p:
   c.close()
  # finish later from a genuinely pending context; no implication of provider cancellation.
  ctx=json.loads(stored['ocq-card-67']);ctx['stage']='return';c,pg,errors=page(390,'ok',{'ocq-card-67':json.dumps(ctx)},'card-return.html');pg.wait_for_selector('#card-defer');pg.click('#card-defer');pg.wait_for_selector('#card-done');check('finish later retains request and does not claim success','Your request is in' in pg.locator('#card-status').inner_text() and pg.evaluate("window.__requests.some(q=>q.action==='cancel')"));c.close();b.close()
-print(f'{sum(ok for _,ok in checks)}/{len(checks)} v68 browser checks passed (origin/navigation simulated)')
+print(f'{sum(ok for _,ok in checks)}/{len(checks)} v69 browser checks passed (origin/navigation simulated)')
 sys.exit(0 if all(ok for _,ok in checks) else 1)

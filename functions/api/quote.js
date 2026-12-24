@@ -20,7 +20,7 @@ import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
 import { nativeReviewEligible, pricingOnly } from '../_native-review.mjs';
-import { reserveCard, receiptCard } from '../_card-onboarding.mjs';
+import { reserveCard, receiptCard, retryCardRecord, cardRetryMarker } from '../_card-onboarding.mjs';
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 // the only answers kept for "How did you hear about us?" (same list as quote/app.js)
@@ -225,6 +225,7 @@ export async function onRequestPost({ request, env }) {
   }
   // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
   const botCheck = await verifyBot(env, request, q, page.hostname, q.kind === 'commercial' ? 'commercial' : 'quote');
+  if(q.resumeCard===true && (q.kind!=='quote'||!q.cardConsent||q.visit))return json({ok:false,error:'invalid resume'},400);
   if (q.kind === 'commercial') return fileCommercial(env, request, q, { ref, hp, botCheck, track, repo, postal });
   // Still file a legitimate customer's lead during an outage, but require a
   // verified quote for automatic holds and outgoing texts.
@@ -276,7 +277,16 @@ export async function onRequestPost({ request, env }) {
   }
   // Save consent + a durable office hold with the lead, before any CRM/Stripe operation.
   try { const card = await reserveCard(env, request, rec, q, PRICES.built); if (card) rec.cardSetup = card; } catch { /* ordinary lead remains available */ }
-  const ok = await put(env, repo, file, `Instant quote ${rec.ref}`, rec, false);
+  try{
+    if(!rec.cardSetup && q.cardConsent && !hp){
+      const marker=await cardRetryMarker(env,request,rec,q);
+      if(marker)rec.cardRetry=marker;
+    }
+  }catch{/* Ordinary capture remains independent. */}
+  // A resume is never permission to create a replacement for a missing file.
+  const resume=q.resumeCard===true;
+  if(resume && (!q.cardConsent||rec.visit))return json({ok:false,error:'invalid resume'},400);
+  const ok = resume?'dup':await put(env, repo, file, `Instant quote ${rec.ref}`, rec, false);
   if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
   // a repeat send of a quote already filed never texts the customer a second time
   // A retry may have a fresh verification result. Only confirm a hold on the
@@ -287,14 +297,22 @@ export async function onRequestPost({ request, env }) {
   // Preserve lead filing even if the optional receipt hint cannot be evaluated.
   let nativeReview = false;
   try { nativeReview = nativeReviewEligible(env, rec, q, ok, PRICES.built); } catch { /* do not fail a saved lead */ }
-  let cardSetup = null;
+  let cardSetup = null, retryCheck=false;
   try {
-    if (rec.cardSetup) {
-      const filed = ok === true ? rec : (await readRecord(env, repo, file))?.rec;
-      cardSetup = await receiptCard(filed, q, rec);
+    if(rec.cardSetup||rec.cardRetry){
+      const old=ok===true?null:await readRecord(env,repo,file);
+      let filed=ok===true?rec:old?.rec;
+      if(rec.cardSetup && old?.sha && old.rec?.cardRetry) {
+        const next=await retryCardRecord(old.rec,rec);
+        if(next && await putVersion(env,repo,file,'Complete challenge on the original card request',next,old.sha)===true)filed=next;
+      }
+      if(rec.cardSetup)cardSetup=await receiptCard(filed,q,rec);
+      retryCheck=!!rec.cardRetry && !!filed?.cardRetry && filed.cardRetry.expires>Date.now() &&
+        (filed.cardRetry.proofHash===rec.cardRetry.proofHash||filed.cardRetry.officeReopen===true);
     }
-  } catch { /* no token, no checkout; the stored lead remains held for review */ }
-  return json({ ok: true, ref: rec.ref, text, visitHeld, ...(nativeReview ? { onboarding: 'native-estimate-review' } : {}), ...(cardSetup ? { cardSetup } : {}) });
+  }catch{/* no trusted receipt, no email or checkout */}
+  if(resume&&!cardSetup&&!retryCheck)return json({ok:false,error:'cannot resume'},409);
+  return json({ ok: true, ref: rec.ref, text, visitHeld, ...(retryCheck?{retryCheck:true}:{}), ...(nativeReview ? { onboarding: 'native-estimate-review' } : {}), ...(cardSetup ? { cardSetup } : {}) });
 }
 
 // Cloudflare Turnstile result for this send: 'off' (no secret), 'no token', 'passed' or 'failed verification'. The token

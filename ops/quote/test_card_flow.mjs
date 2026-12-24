@@ -105,6 +105,37 @@ async function started(p=payload()){await ready(p);const r=await setup(p);assert
 function unblockCheck(p){stored(p.ref).cardSetup.nextCheckAt=0;}
 let passed=0,failed=0;
 async function test(name,fn){reset();try{await fn();console.log('ok   '+name);passed++;}catch(e){console.error('FAIL '+name+': '+e.message);failed++;}}
+for(const ts of ['', 'bad'])await test('incomplete security check holds the same reference until a real retry ('+(ts?'failed':'missing')+')',async()=>{
+ const p=payload({over:{ts}});
+ const first=await quote(p);assert.equal(first.body.retryCheck,true);assert(!first.body.cardSetup);assert(!envelope);
+ assert.equal(files.size,2);assert.equal((await setup(p,'send_code')).status,403);assert(!envelope);
+ const retry={...p,ts:'valid',resumeCard:true};
+ for(const alt of [{...retry,contact:{...retry.contact,em:'another@example.test'}},{...retry,cardConsent:{...retry.cardConsent,proof:key()}},{...retry,cardConsent:{...retry.cardConsent,accepted:false}}]){
+  const r=await quote(alt);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);assert(!envelope);
+ }
+ const good=await quote(retry);
+ assert.equal(good.body.cardSetup?.ref,p.ref);assert.equal(files.size,2);assert(!stored(p.ref).cardRetry);
+ assert.equal(stored(p.ref).botCheck,'passed');assert.equal(stored(p.ref).priorBotCheck,ts?'failed verification':'no token');
+ assert.equal((await setup(p,'send_code')).body.delivery,'sent');assert(envelope);assert.equal(calls.length,0);
+});
+await test('a resume cannot recreate a missing quote or modify an ordinary enquiry',async()=>{
+ const p=payload({over:{resumeCard:true}});assert.equal((await quote(p)).status,409);assert.equal(files.size,1);
+ const ordinary={...p,resumeCard:false,cardConsent:undefined,ts:''};await quote(ordinary);assert(!stored(p.ref).cardRetry);
+ assert.equal((await quote(p)).status,409);assert(!stored(p.ref).cardSetup);assert(!envelope);
+});
+await test('legacy failed form needs exact re-entry, office reopening, fresh bot check and consent',async()=>{
+ const p=payload({over:{ts:''}});await quote({...p,cardConsent:undefined});
+ stored(p.ref).cardRetry={officeReopen:true,expires:Date.now()+1200000};
+ const resume={...p,resumeCard:true};assert(!((await quote(resume)).body.cardSetup));
+ const good={...resume,ts:'valid'};
+ assert.equal((await quote({...good,contact:{...p.contact,nm:'Changed'}})).status,409);
+ assert.equal((await quote(good)).body.cardSetup?.ref,p.ref);
+ assert.equal(files.size,2);assert.equal((await setup(p,'send_code')).body.delivery,'sent');assert(!calls.length);
+});
+await test('expired retry is never promoted',async()=>{
+ const p=payload({over:{ts:''}});await quote(p);stored(p.ref).cardRetry.expires=1;
+ assert.equal((await quote({...p,ts:'valid',resumeCard:true})).status,409);assert(!stored(p.ref).cardSetup);assert(!envelope);
+});
 await test('feature off: ordinary lead saved, no consent marker or provider activity',async()=>{env.CARD_ON_FILE_V67='false';const p=payload(),r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);assert.equal(calls.length,0);});
 await test('production needs no invitation and preview is always disabled',async()=>{
  for(const [url,expect] of [[SITE+'/api/card-setup',true],['https://test.oc-quote.pages.dev/api/card-setup',false]]){
