@@ -67,6 +67,9 @@ with sync_playwright() as p:
    if pg.locator('#wh').count():break
    pg.click('#nextb');pg.wait_for_timeout(60)
   pg.select_option('#wh','Start of the season (mid-March)');pg.click('#nextb');pg.evaluate('cardAvailable=true;render()');fill(pg)
+  check(label+' contact reminder checkbox removed',pg.locator('#rm2').count()==0 and 'If I leave before sending' not in pg.locator('#req').inner_text())
+  pg.evaluate("dispatchEvent(new Event('pagehide'))")
+  check(label+' contact entry and leaving never saves a partial',pg.evaluate("window.__requests.filter(q=>q.kind==='partial').length===0"))
   pg.click('#card-review');pg.wait_for_selector('#card-review-dialog[open]');d=pg.locator('#card-review-dialog');s=d.inner_text()
   check(label+' short review, no repeated card disclosure',len(s.split())<=88 and pg.locator('#payment-method-info').count()==0)
   check(label+' actual review price, due now, contact',all(t in s for t in ['107.84','$0.00','Biweekly lawn mowing','qa@example.test','1 Fictional Road']))
@@ -83,6 +86,16 @@ with sync_playwright() as p:
   check(label+' no JS errors',not errors)
   if width==390:stored={'ocq-card-67':json.dumps(ctx)}
   c.close()
+ # A resumed draft with the retired checkbox checked must not reactivate it; keep deliberate copies.
+ for copied in [False,True]:
+  c,pg,errors=page(390);seed(pg);fill(pg)
+  d=pg.evaluate("()=>{let d=JSON.parse(sessionStorage.getItem('ocq-draft-2'));Object.assign(d,{remind:true,remindTo:'old@example.test',remindCopy:true,filed:true,pseq:7,sentChoice:'old@example.test|old@example.test|'});return d}")
+  if copied: d['saved']='copy@example.test'
+  c.close();c,pg,errors=page(390,stored={'ocq-draft-2':json.dumps(d)})
+  pg.wait_for_selector('#req');pg.wait_for_function("window.__requests.some(q=>q.kind==='partial')")
+  last=pg.evaluate("window.__requests.filter(q=>q.kind==='partial').at(-1)")
+  check('legacy restore copy='+str(copied)+' clears retired consent',last['seq']>7 and last['reminder'] is False and not last.get('reminderEmail') and last['wantsCopy']==copied and (not copied or last['copyEmail']=='copy@example.test'))
+  check('legacy restore has no errors and no removed checkbox',not errors and pg.locator('#rm2').count()==0);c.close()
  for sc in ['pricing','mixed','outside','busy']:
   c,pg,errors=page(390);seed(pg,sc);check(sc+' scope cannot enter direct setup',pg.locator('#card-review').count()==0);c.close()
  for variant in ['later','mismatch']:

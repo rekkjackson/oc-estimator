@@ -30,7 +30,7 @@ const S = { c: {}, sel: [], pc: '', em: '', mk: false, remind: false, remindTo: 
   ans: {}, vid: 'V' + (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 10), back: false, returning: false, projOpen: null, exact: {}, step: 'need', di: 0, view: null, emOpen: false, pair: {}, dropped: [], mkTo: '', mkBy: '', remindCopy: false };
 const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1', CARD_KEEP = 'ocq-card-67', CARD_PILOT = 'ocq-card-pilot-67';
-let cardAvailable = false, cardPilot = '';
+let cardAvailable = false, cardPilot = '', clearRetiredReminder = false;
 // A private pilot invite can be provided in a fragment; it is removed immediately,
 // never included in campaign data, quote text, URL query strings or public storage.
 try {
@@ -66,8 +66,9 @@ function restore() {
   try { const d = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (!d || Date.now() - d.at > 12 * 3600e3) return false;
     S.sel = (Array.isArray(d.sel) ? d.sel : []).filter(x => x && off(x.id)).map(x => selOf(x, o => Object.keys(o.tiers)[0]));
     S.pc = typeof d.pc === 'string' ? d.pc.slice(0, 10) : ''; S.em = typeof d.em === 'string' ? d.em.slice(0, 160) : ''; S.mk = d.mk === true;
-    // a reminder belongs to the address it was asked for; an older save without one is not a reminder
-    S.remindTo = typeof d.remindTo === 'string' && EM_RE.test(d.remindTo) ? d.remindTo.slice(0, 160) : ''; S.remind = d.remind === true && !!S.remindTo; S.remindCopy = S.remind && d.remindCopy === true;
+    // The retired contact-screen choice is not restored; preserve independently requested email copies and panel reminders.
+    clearRetiredReminder = d.remindCopy === true && d.remind === true && d.filed === true;
+    S.remindTo = d.remindCopy !== true && typeof d.remindTo === 'string' && EM_RE.test(d.remindTo) ? d.remindTo.slice(0, 160) : ''; S.remind = d.remind === true && !!S.remindTo; S.remindCopy = false;
     // offers belong to the address they were ticked beside (an older save without one: not ticked)
     S.mkBy = ['panel', 'contact'].includes(d.mkBy) ? d.mkBy : ''; S.mkTo = typeof d.mkTo === 'string' && EM_RE.test(d.mkTo) ? d.mkTo.slice(0, 160) : ''; if (S.mk && !S.mkBy) S.mk = false;
     S.saved = typeof d.saved === 'string' && EM_RE.test(d.saved) ? d.saved.slice(0, 160) : null; S.pseq = Number.isInteger(d.pseq) && d.pseq > 0 ? d.pseq : 0; S.filed = d.filed === true; S.savedKey = typeof d.savedKey === 'string' ? d.savedKey.slice(0, 60000) : ''; S.pair = cleanPair(d.pair); S.dropped = Array.isArray(d.dropped) ? d.dropped.filter(x => typeof x === 'string' && off(x)).slice(0, 40) : [];
@@ -214,6 +215,7 @@ fetch('prices.json').then(r => r.json()).then(d => {
   if (!S.sel.length) S.step = 'need';
   history.replaceState({ st: S.step, di: S.di }, '');
   render(); loadCardAvailability();
+  if (clearRetiredReminder) { clearRetiredReminder = false; saveChoice(); }
 }).catch(() => { $('#app').innerHTML = `<div class="note">Prices didn't load. Please call <a href="tel:${TEL}">${PHONE}</a> or email <a href="mailto:${OFFICE}">${OFFICE}</a>.</div>`; });
 
 function add(id, times) {
@@ -980,8 +982,7 @@ function screenContact(h, L, T) {
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" aria-describedby="reachh">
     <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="reachh">
     <p class="help" id="reachh">Enter a phone number or email so we can reach you. Both is best.</p>
-    <label class="chk"><input type="checkbox" id="rm2" ${S.remind && S.remindTo === contactEm() ? 'checked' : ''}> <span id="rm2t">${rm2Text(contactEm())}</span></label>
-    <div class="err small" id="rmerr2" role="alert"></div>
+    <div class="err small" id="choiceerr" role="alert"></div>
     <label class="l" for="ad">Property address</label><input class="f" id="ad" autocomplete="street-address" required>
     ${vw ? `<p class="help">Requested site visit: <b>${esc(vw)}</b>. We’ll confirm the arrival time by phone or email. <button type="button" class="lnk sm inl" data-gobook="1" aria-label="Change the site visit time">Change</button></p>` : ''}
     <p class="help">Postal code ${esc(pcNorm(S.pc))}${ar.name ? ' (' + esc(ar.name) + ')' : ''} · <button type="button" class="lnk sm inl" data-gopc="1" aria-label="Change the postal code">Change</button></p>
@@ -1079,8 +1080,8 @@ const copyCurrent = () => !!S.saved && S.savedKey === savedContent();
 // choice (copy, reminder, offers) is always sent, so what is filed matches the boxes on screen.
 function savePartial(opt) {
   opt = opt || {};
-  // a copy only for "Email it", or the contact screen's box that asks for both; the estimate panel's box is a reminder alone
-  const remindTo = remindAddr(), copyTo = opt.copyTo || S.saved || (S.remindCopy && remindTo) || '', consent = !!(copyTo || remindTo), mkTo = mkAddr(), choice = [copyTo, remindTo, mkTo].join('|');
+  // A copy only for "Email it"; a reminder only if explicitly selected in the estimate panel.
+  const remindTo = remindAddr(), copyTo = opt.copyTo || S.saved || '', consent = !!(copyTo || remindTo), mkTo = mkAddr(), choice = [copyTo, remindTo, mkTo].join('|');
   if (!API || S.sent || (consent ? !S.sel.length : !S.filed)) return Promise.resolve(null);
   const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null, content = savedContent(L, T);
   const key = [copyTo, remindTo, mkTo, content].join('|');
@@ -1107,17 +1108,16 @@ function saveChoice() {
   clearTimeout(choiceTimer);
   return savePartial().then(r => {
     const msg = r === false ? 'That change hasn’t saved yet. We’re trying again; please check your connection.' : '';
-    ['emerr', 'rmerr2'].forEach(id => { const e = $('#' + id); if (e && (msg || e.dataset.save)) { e.textContent = msg; e.dataset.save = msg ? '1' : ''; } });
+    ['emerr', 'choiceerr'].forEach(id => { const e = $('#' + id); if (e && (msg || e.dataset.save)) { e.textContent = msg; e.dataset.save = msg ? '1' : ''; } });
     if (r === false && choiceTry < 3) { choiceTry++; choiceTimer = setTimeout(saveChoice, 4000); }
     if (r !== false) choiceTry = 0;
     return r;
   });
 }
 // the reminder box: asked for one address, the one shown beside it; a different address there later clears the choice
-// withCopy: the contact screen's box says "email my estimate and one reminder"; the estimate panel's says reminder only
-function setRemind(on, addr, withCopy) {
+function setRemind(on, addr) {
   if (on && !EM_RE.test(addr || '')) return false;
-  S.remind = !!on; S.remindTo = on ? addr : ''; S.remindCopy = !!on && !!withCopy; keep(); saveChoice(); return true;
+  S.remind = !!on; S.remindTo = on ? addr : ''; S.remindCopy = false; keep(); saveChoice(); return true;
 }
 // offers by email: to the address beside the box when it was ticked (the contact screen's box: the address on the form)
 const mkAddr = () => !S.mk ? '' : S.mkBy === 'contact' ? (EM_RE.test(contactEm()) ? contactEm() : '') : S.mkTo;
@@ -1130,10 +1130,9 @@ function addrChanged(v, where) {
   if (S.mk && S.mkBy === 'panel' && where !== 'contact' && v !== S.mkTo) { S.mk = false; S.mkBy = ''; S.mkTo = ''; ['mk', 'mk2'].forEach(id => { const b = $('#' + id); if (b) b.checked = false; }); if (S.filed) saveChoice(); }
   if (!S.remind || v === S.remindTo) return;
   S.remind = false; S.remindTo = ''; S.remindCopy = false; saveChoice();
-  ['rm', 'rm2'].forEach(id => { const b = $('#' + id); if (b) b.checked = false; });
+  const b = $('#rm'); if (b) b.checked = false;
 }
 const contactEm = () => (S.c.em != null ? S.c.em : S.em || '').trim();
-const rm2Text = a => EM_RE.test(a) ? `If I leave before sending, email my estimate and one reminder to <b>${esc(a)}</b>.` : 'If I leave before sending, email me my estimate and one reminder (add your email above first).';
 // ---- anonymous step counter (no name, email, address or postal code): how far a visitor got, screen by screen
 const STAGES = ['service', 'postal', 'details', 'price', 'book', 'form', 'sent'];
 let stepSent = '', stepN = 0, stageMax = -1;
@@ -1432,8 +1431,7 @@ function bind() {
   const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); addrChanged(S.em); };
   const mk = $('#mk'); if (mk) mk.onchange = () => { const ok = setMk(mk.checked, 'panel', (($('#em0') || {}).value || '').trim()); if (!ok) { mk.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
   const mk2 = $('#mk2'); if (mk2) mk2.onchange = () => setMk(mk2.checked, 'contact');
-  const rm = $('#rm'); if (rm) rm.onchange = () => { const ok = setRemind(rm.checked, (($('#em0') || {}).value || '').trim(), false); if (!ok) { rm.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
-  const rm2 = $('#rm2'); if (rm2) rm2.onchange = () => { const ok = setRemind(rm2.checked, contactEm(), true); if (!ok) { rm2.checked = false; const e = $('#em'); if (e) { e.setAttribute('aria-invalid', 'true'); e.focus(); } } };
+  const rm = $('#rm'); if (rm) rm.onchange = () => { const ok = setRemind(rm.checked, (($('#em0') || {}).value || '').trim()); if (!ok) { rm.checked = false; $('#emerr').textContent = 'Enter your email above first.'; } };
   const sv = document.querySelector('[data-save]');
   if (sv) sv.onclick = async () => { const v = ($('#em0').value || '').trim(); if (S.emBusy) return; if (!EM_RE.test(v)) { $('#emerr').textContent = 'That email doesn’t look right.'; return; }
     // the ✓ appears only after the server confirms it stored the quote; otherwise the visitor sees an error and can retry
@@ -1454,7 +1452,7 @@ function bind() {
     ['nm', 'ph', 'em', 'ad', 'hr', 'nt'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, hr: heardFrom() }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;
       el.oninput = el.onchange = () => { S.c[k] = el.value; el.removeAttribute('aria-invalid');
-        if (k === 'em') { addrChanged(contactEm(), 'contact'); const t = $('#rm2t'); if (t) t.innerHTML = rm2Text(contactEm()); }
+        if (k === 'em') addrChanged(contactEm(), 'contact');
         keep(); if (k !== 'hr' && k !== 'nt') step(); }; });
   }
 }

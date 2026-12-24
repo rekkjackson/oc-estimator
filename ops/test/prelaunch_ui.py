@@ -369,15 +369,14 @@ with sync_playwright() as p:
         pg.click('[data-emopen]'); pg.wait_for_timeout(150); pg.fill('#em0', 'copy@example.com'); pg.click('[data-save]'); pg.wait_for_selector('#emq .ok')
         last = partials(sent)[-1]
         check('OC-07 Email it alone: a copy, no reminder, no offers', last['wantsCopy'] is True and last['copyEmail'] == 'copy@example.com' and last['reminder'] is False and last['marketing'] is False and 'email' not in last, last)
-        # the contact screen box asks for both, to the form address
-        to_contact(pg); pg.fill('#em', 'both@example.com'); pg.check('#rm2'); pg.wait_for_timeout(400)
+        # The retired contact opt-in is absent; editing the contact email never creates reminder consent.
+        to_contact(pg); pg.fill('#em', 'both@example.com'); leave(pg)
         last = partials(sent)[-1]
-        check('OC-07 the contact screen box: estimate and reminder, copy kept for the first address', last['reminder'] is True and last['reminderEmail'] == 'both@example.com' and last['copyEmail'] == 'copy@example.com', last)
+        check('OC-07 contact: explicit quote copy stays, no new reminder', pg.locator('#rm2').count() == 0 and last['reminder'] is False and last['copyEmail'] == 'copy@example.com', last)
         b.close()
         b, pg, errs, sent = open_quote(p, '?s=aerate', keep_pc='V9P 2M9'); aer(pg); to_contact(pg)
-        pg.fill('#em', 'only@example.com'); pg.check('#rm2'); pg.wait_for_timeout(400)
-        last = partials(sent)[-1]
-        check('OC-07 the contact screen box alone: the copy and the reminder both go to the form address it names', last['wantsCopy'] is True and last['copyEmail'] == 'only@example.com' and last['reminderEmail'] == 'only@example.com', last)
+        pg.fill('#em', 'only@example.com'); leave(pg)
+        check('OC-07 contact email alone never files unfinished quote', pg.locator('#rm2').count() == 0 and not partials(sent), partials(sent))
         # offers on the final form go with the address on the form
         pg.check('#mk2'); pg.fill('#nm', 'Pat Test'); pg.fill('#ph', '250 555 0100'); pg.fill('#ad', '1 Test Rd'); pg.wait_for_timeout(4200)
         pg.click('#go'); pg.wait_for_selector('#done', timeout=15000)
