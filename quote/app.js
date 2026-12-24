@@ -122,6 +122,9 @@ const cap = t => t ? t[0].toUpperCase() + t.slice(1) : '';
 const unitOf = (z, q) => +q === 1 ? String(z.unit).replace(/s$/, '') : z.unit;
 const params = new URLSearchParams(location.search);
 const track = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'src', 'gclid'].forEach(k => { if (params.get(k)) track[k] = params.get(k).slice(0, 80); });
+// Carry only campaign attribution, never quote answers, postal codes or return state.
+const campaign = new URLSearchParams(track).toString();
+if (campaign) document.querySelectorAll('.aud a').forEach(a => { a.search = campaign; });
 // "How did you hear about us?": the choices, and the one a campaign code on the link (?src=hanger-nb, ?src=mail-qb …) stands for
 const HEARD = ['Google search', 'A neighbour or friend', 'Door hanger', 'Mail flyer', 'Saw your truck or a job sign', 'Facebook', 'Other'];
 const heardFrom = () => { const c = String(track.src || track.utm_source || '').toLowerCase();
@@ -455,7 +458,7 @@ function screenNeed(h) {
     if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
     // stratas, commercial properties and property managers: no prices, a site walk and a written proposal (commercial.html)
-    h += `<a class="biz" href="commercial"><span><b>Strata, commercial or property manager?</b><small>A free site walk and a written proposal you can take to council.</small></span><span class="go" aria-hidden="true">›</span></a>` + proof();
+    h += `<a class="biz" href="commercial${campaign ? '?' + esc(campaign) : ''}"><span><b>Strata, commercial or property manager?</b><small>A free site walk and a written proposal you can take to council.</small></span><span class="go" aria-hidden="true">›</span></a>` + proof();
   }
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package;

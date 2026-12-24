@@ -24,6 +24,9 @@ const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/, PC_RE = /^([ABCEGHJ-NPRSTVXY]\d[A
 const T0 = Date.now(), $ = q => document.querySelector(q);
 const params = new URLSearchParams(location.search);
 const track = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'src', 'gclid'].forEach(k => { if (params.get(k)) track[k] = params.get(k).slice(0, 80); });
+// Carry only campaign attribution, never quote answers, postal codes or return state.
+const campaign = new URLSearchParams(track).toString();
+if (campaign) document.querySelectorAll('.aud a, .back a').forEach(a => { a.search = campaign; });
 const ref = 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sel = { role: '', type: '', grounds: '', count: '', timing: '', approval: '', wants: [] };

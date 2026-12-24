@@ -435,6 +435,12 @@ async function textBack(env, request, rec) {
 const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
 const TIER_CODE = Object.fromEntries(Object.entries(OCQ.TIER_NAME).map(([k, v]) => [v, k]));
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+// Use the same cent rounding as the amount shown to the customer. Multiplying
+// the subtotal by 1.05 separately can round half-cents in the other direction.
+function billed(subtotal, rate) {
+  const gst = OCQ.gstOf(subtotal, rate);
+  return { subtotal, gst, total: (Math.round(subtotal * 100) + Math.round(gst * 100)) / 100 };
+}
 export function verifyPrices(q, rec, P = PRICES) {
   const raw = Array.isArray(q.lines) ? q.lines.slice(0, 30) : [];
   const pcode = rec.contact ? rec.contact.postal : rec.postal || '';
@@ -520,11 +526,11 @@ export function verifyPrices(q, rec, P = PRICES) {
   rec.billing = {
     oneTime: { services: r2(T.once.sub - yearly), minimumAdjustment: T.once.minTop || 0, yearly, subtotal: T.once.pre, gst: T.once.gst, total: T.once.total },
     perVisit: { subtotal: T.visit.sub, gst: T.visit.gst, total: T.visit.total },
-    firstVisitExtra: { subtotal: T.visit.firstExtra || 0, gst: r2((T.visit.firstExtra || 0) * P.gst), total: r2((T.visit.firstExtra || 0) * (1 + P.gst)) },
+    firstVisitExtra: billed(T.visit.firstExtra || 0, P.gst),
   };
   // what the office's draft estimate must add up to: every priced line once (price x visits), the first-cut extra, the adjustment
   const estSub = r2(T.once.pre + T.visit.sub + (T.visit.firstExtra || 0));
-  rec.estimateCheck = { subtotal: estSub, gst: r2(estSub * P.gst), total: r2(estSub * (1 + P.gst)), adjustmentLines: rec.adjustments.length };
+  rec.estimateCheck = { ...billed(estSub, P.gst), adjustmentLines: rec.adjustments.length };
   rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ').slice(0, 600) : 'ok';
   return rec;
 }

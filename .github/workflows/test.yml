@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.pass.outputs.ok == '1'
         with:
-          node-version: 20
+          node-version: 24
       - uses: actions/setup-python@v5
         if: steps.pass.outputs.ok == '1'
         with:

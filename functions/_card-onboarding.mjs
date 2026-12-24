@@ -31,7 +31,10 @@ const validMonth = (ref,month) => refOK(ref) && monthOK(month) && month === '20'
 const norm = v => String(v||'').normalize('NFKC').toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const mail = v => String(v||'').normalize('NFKC').trim().toLowerCase();
 const aliasMail = v => {const [local,domain]=mail(v).split('@');return ['gmail.com','googlemail.com'].includes(domain)?local.split('+')[0].replace(/\./g,'')+'@gmail.com':mail(v);};
-const phone = v => String(v||'').replace(/\s*(?:ext\.?|x|#)\s*\d{1,6}\s*$/i,'').replace(/\D/g,'').slice(-10);
+// Keep the original extension in the filed lead. Validate before trimming a
+// country prefix so an invalid long number cannot be mistaken for a new contact.
+const phoneDigits = v => String(v||'').replace(/\s*(?:ext\.?|x|#)\s*\d{1,6}\s*$/i,'').replace(/\D/g,'');
+const phone = v => phoneDigits(v).slice(-10);
 const pc = v => String(v||'').toUpperCase().replace(/\s/g,'');
 const street = v => norm(v).split(' ').map(x=>({street:'st',road:'rd',avenue:'ave',drive:'dr',lane:'ln',court:'ct',crescent:'cres',place:'pl',boulevard:'blvd',terrace:'terr',highway:'hwy'}[x]||x)).join(' ');
 const houseNumbers = v => street(v).match(/\b\d+\b/g)||[];
@@ -80,7 +83,7 @@ export async function cardVisible(env,request) {
 }
 export async function reserveCard(env, request, rec, raw, currentPriceList, now=Date.now()) {
   const proof=raw?.cardConsent?.proof, month=rec.receivedAt.slice(0,7);
-  if((rec.contact?.phone && !/^1?[2-9]\d{2}[2-9]\d{6}$/.test(rec.contact.phone.replace(/\D/g,'')))||
+  if((rec.contact?.phone && !/^1?[2-9]\d{2}[2-9]\d{6}$/.test(phoneDigits(rec.contact.phone)))||
      raw?.kind!=='quote'||raw.cardConsent?.verifyEmail!==true||!mailbox(rec.contact?.email)||
      raw.contact?.em?.trim()!==rec.contact.email || Object.hasOwn(raw.cardConsent,'pilot'))return null;
   if (!cardEnabled(env,request.url)||raw?.cardConsent?.version!==CONSENT||raw.cardConsent.accepted!==true||!keyOK(proof)||!validMonth(rec.ref,month)||!nativeReviewEligible({NATIVE_ESTIMATE_HANDOFF:'true'},rec,raw,true,currentPriceList)||!validPrice(rec)) return null;
@@ -345,7 +348,7 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
       const scan=await hw.scan();if(scanCollision(scan,rec.contact)){await gateRelease(g);g=null;return hold('existing-or-ambiguous-identity',{safeNoCRMWrite:true});}
       const c=rec.contact, address={street1:c.address,zip:c.postal,state:'BC',country:'CA'};
       await update({stage:'creating-customer'});uncertain=true;
-      const created=await hw.create({fullName:c.name,email:c.email,...(c.phone?{phone:c.phone}:{}),address,description:`Website quote ${ref} · card setup`,tags:['Website quote'],isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,autoChargePolicy:'DISABLED'});
+      const created=await hw.create({fullName:c.name,email:c.email,...(c.phone?{phone:phone(c.phone)}:{}),address,description:`Website quote ${ref} · card setup`,tags:['Website quote'],isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,autoChargePolicy:'DISABLED'});
       if(!goodID(created?.id)||created.status!=='ACTIVE'||created.isDeleted!==false)throw Error('customer-create-unverified');
       if(created.autoChargePolicy!=='DISABLED'||created.isReceiveEmail!==false||created.isReceiveText!==false||
           created.isReceivePhone!==false||!Array.isArray(created.properties)||created.properties.length>1)

@@ -89,11 +89,12 @@ globalThis.fetch=async(url,opt={})=>{
 };
 const factors={condition:'normal',slope:'flat',access:'direct',ground:'normal'};
 let n=0;
-function payload({freq='2w',first=false,over={},contact={},proof=key()}={}){
-  const o=P.offerings.find(x=>x.id==='mow'),l=OCQ.line(E,o,'X',5000,factors,{freq,first,times:1}),line={id:'mow',kind:'priced',name:o.name,tier:'',q:5000,unit:'sq ft',per:'visit',t:l.tier,first:!!(l.first&&l.firstSell),freq:l.freq,times:l.times||1,price:l.sell,parts:l.parts,ans:{lawnlook:'open',reach:'yes'}};
+function payload({freq='2w',first=false,q=5000,slope='flat',over={},contact={},proof=key()}={}){
+  const f={...factors,slope};
+  const o=P.offerings.find(x=>x.id==='mow'),l=OCQ.line(E,o,'X',q,f,{freq,first,times:1}),line={id:'mow',kind:'priced',name:o.name,tier:'',q,unit:'sq ft',per:'visit',t:l.tier,first:!!(l.first&&l.firstSell),freq:l.freq,times:l.times||1,price:l.sell,parts:l.parts,ans:{lawnlook:'open',reach:'yes'}};
   if(l.first&&l.firstSell)line.firstCutExtra=Math.round((l.firstSell-l.sell)*100)/100;
   const ref='OCQ-'+new Date().toISOString().slice(2,10).replaceAll('-','')+'-'+(++n).toString(36).toUpperCase().padStart(4,'0');
-  return {kind:'quote',ref,contact:{nm:'Synthetic New Customer',ph:'250 555 0199',em:'new@example.test',ad:'123 Fictional Street',pc:'V9P 2M9',wh:'Start of the season (mid-March)',...contact},local:true,area:'Parksville',freeVisit:true,subject:'Synthetic quote',text:'Synthetic quote',marketing:false,lines:[line],pairs:[],book:[],check:[],outside:[],f:factors,visit:null,track:{src:'isolated-qa'},page:'/quote/',priceList:P.built,elapsedMs:60000,ts:'valid',botcheck:'',cardConsent:{version:'card-save-v2',accepted:true,proof,verifyEmail:true},...over};
+  return {kind:'quote',ref,contact:{nm:'Synthetic New Customer',ph:'250 555 0199',em:'new@example.test',ad:'123 Fictional Street',pc:'V9P 2M9',wh:'Start of the season (mid-March)',...contact},local:true,area:'Parksville',freeVisit:true,subject:'Synthetic quote',text:'Synthetic quote',marketing:false,lines:[line],pairs:[],book:[],check:[],outside:[],f,visit:null,track:{src:'isolated-qa'},page:'/quote/',priceList:P.built,elapsedMs:60000,ts:'valid',botcheck:'',cardConsent:{version:'card-save-v2',accepted:true,proof,verifyEmail:true},...over};
 }
 const post=(url,body,origin=SITE,headers={})=>new Request(url,{method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(body)});
 async function quote(p){const r=await filer.onRequestPost({env,request:post(SITE+'/api/quote',p)});return {status:r.status,body:await r.json()};}
@@ -218,6 +219,35 @@ await test('resend invalidates earlier codes and limits per address across quote
 });
 for(const field of ['CARD_ON_FILE_INTAKE_ACK','CARD_ON_FILE_COMMS_ACK','CARD_ON_FILE_KEY','HW_AUTH_DB','CARD_MAIL_DEPLOYMENT','TURNSTILE_SECRET'])await test('missing '+field+' leaves ordinary lead path',async()=>{delete env[field];const p=payload();const r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);});
 for(const [name,mutate] of [['no requested code',p=>p.cardConsent.verifyEmail=false],['multiple mail recipients',p=>p.contact.em='a,b@example.test'],['old private invitation',p=>p.cardConsent.pilot=key()],['consent unchecked',p=>p.cardConsent.accepted=false],['consent version stale',p=>p.cardConsent.version='old'],['invalid capability',p=>p.cardConsent.proof='guess'],['price only',p=>p.contact.wh='Just getting prices for now'],['timing unspecified',p=>p.contact.wh=''],['outside V9P',p=>{p.contact.pc='V9K 1A1';p.local=false;}],['bot failed',p=>p.ts='bad'],['honeypot',p=>p.botcheck='spam'],['wrong price by one cent',p=>p.lines[0].price+=.01],['stale list',p=>p.priceList='old'],['contradictory visit',p=>p.visit={date:'2027-01-01',part:'am'}],['PO box address',p=>p.contact.ad='PO Box 12'],['mixed basket',p=>{p.lines.push({id:'patio',kind:'siteVisit',q:300,tier:'Signature',t:'S',per:'once'});p.book=['patio'];}]])await test(name+' retains quote but denies setup',async()=>{const p=payload();mutate(p);const r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);assert.equal(calls.length,0);});
+// Regression coverage for half cents in the estimate and the first-cut charge.
+for(const [q,slope,first] of [[15500,'flat',false],[38000,'flat',false],[33000,'moderate',false],[17500,'steep',true]]){
+ await test('whole-cent GST allows setup for '+q+' sq ft '+slope,async()=>{
+   const p=await ready(payload({q,slope,first,freq:first?'1w':'2w'}),false), r=stored(p.ref);
+   for(const x of [r.billing.perVisit,r.billing.firstVisitExtra,r.estimateCheck]){
+     const c=Math.round(x.subtotal*100), g=Math.floor((5*c+50)/100);
+     assert.equal(x.gst,g/100);assert.equal(x.total,(c+g)/100);
+   }
+   assert.equal(r.estimateCheck.total,r.totals.firstVisit||r.totals.perVisit);
+   if(q===15500)assert.equal(r.estimateCheck.total,277.10);
+ });
+}
+for(const suffix of [' ext 7',' ext. 123456',' x23','#42']){
+ await test('extension '+suffix+' retained privately, base number verified in CRM',async()=>{
+   const ph='+1 (250) 555-0199'+suffix, p=await started(payload({contact:{ph}}));
+   assert.equal(stored(p.ref).contact.phone,ph);
+   assert.equal(calls.find(c=>c.op==='OnboardCustomer').v.input.phone,'2505550199');
+   assert.equal(opCount('OnboardCustomer'),1);
+ });
+}
+await test('extension cannot bypass a shared base phone match',async()=>{
+ const p=await ready(payload({contact:{ph:'250 555 0199 ext. 8'}}));
+ scanExtra={active:[{id:14,phone:'1 (250) 555-0199 x32'}]};
+ assert.equal((await setup(p)).body.state,'office_review');assert.equal(opCount('OnboardCustomer'),0);
+});
+await test('extra leading digits still block setup and keep the lead',async()=>{
+ const p=payload({contact:{ph:'92505550199 x4'}}),r=await quote(p);
+ assert.equal(r.status,200);assert(!r.body.cardSetup);assert(stored(p.ref));assert(!opCount('OnboardCustomer'));
+});
 await test('actual biweekly quote: $102.70 plus $5.14 GST; consent durable before any CRM mutation',async()=>{const p=await ready();const r=stored(p.ref);assert.equal(r.billing.perVisit.total,107.84);assert.equal(r.billing.firstVisitExtra.total,0);assert.equal(r.cardSetup.officeHold,true);assert.equal(calls.length,0);assert(!JSON.stringify(r).includes(p.cardConsent.proof));assert(!JSON.stringify(r).includes(envelope.ticket));});
 await test('weekly recovery price eligible, separately calculated, no visit',async()=>{const p=await ready(payload({freq:'1w',first:true}));const r=stored(p.ref);assert.equal(r.billing.perVisit.subtotal,79);assert.equal(r.billing.firstVisitExtra.subtotal,39.5);assert.equal(r.billing.firstVisitExtra.total,41.48);assert.equal(r.visit,undefined);});
 await test('same saved reference and consent retries return same receipt without extra file',async()=>{const p=await ready(),r=await quote(p);assert.equal(r.body.cardSetup.ref,p.ref);assert.equal(files.size,2);assert.equal(calls.length,0);});

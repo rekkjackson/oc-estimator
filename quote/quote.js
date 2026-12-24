@@ -162,6 +162,6 @@
   // the yes/no of each required question
   const unanswered = (P, o, ans) => asksOf(P, o).filter(a => a.req && askOn(a, ans) && !(ans || {})[a.id]).map(a => a.id);
 
-  const api = { item, line, totals, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
+  const api = { item, line, totals, gstOf, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);

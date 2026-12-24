@@ -3,6 +3,7 @@
    python3 ops/test/quote_ui.py        (no passcode needed: the page uses the public price list)
    Requests to /api/quote are answered here (nothing leaves the machine); sent requests are captured and checked."""
 import json, os, re, sys
+from urllib.parse import parse_qsl, urlencode, urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import attach, ORIGIN
 from playwright.sync_api import sync_playwright
@@ -727,7 +728,9 @@ with sync_playwright() as p:
     aud = pg.locator('nav.aud')
     check('landing: Homes / Strata & commercial selector above the banner', aud.count() == 1 and aud.is_visible() and pg.inner_text('nav.aud a[aria-current=page]') == 'Homes' and pg.get_attribute('nav.aud a:not([aria-current])', 'href') == 'commercial'
           and pg.evaluate("() => !!(document.querySelector('nav.aud').compareDocumentPosition(document.querySelector('.hero')) & Node.DOCUMENT_POSITION_FOLLOWING)"), aud.inner_text() if aud.count() else '')
-    check('privacy: no automatic follow-up promised', 'may follow up once' not in pg.content() and 'only if you ask' in pg.content())
+    privacy = pg.locator('footer details.priv').first.text_content()
+    check('privacy: opt-in required for a copy or reminder', 'may follow up once' not in pg.content() and
+          'only if you request a copy or reminder' in privacy and 'if you ticked the box' in privacy)
     check('landing: strata card, above the reviews', biz.count() == 1 and 'Strata, commercial or property manager?' in biz.inner_text() and pg.evaluate("() => { const b = document.querySelector('a.biz'), r = document.querySelector('.proof, .rev, .reviews'); return !r || !!(b.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING); }"), biz.inner_text() if biz.count() else '')
     b.close()
 
@@ -922,7 +925,8 @@ with sync_playwright() as p:
     pg.fill('#ph', '')
     pg.click('#go')
     pg.wait_for_timeout(300)
-    check('homes: neither phone nor email asks for one', 'Enter a phone number or email' in pg.inner_text('#err'), pg.inner_text('#err'))
+    check('homes: neither phone nor email asks for one', 'Enter your email or add a phone number' in pg.inner_text('#err')
+          and not any(x.get('kind') == 'quote' for x in sent), pg.inner_text('#err'))
     pg.fill('#em', 'only@example.com')
     pg.click('#go')
     pg.wait_for_selector('#done', timeout=15000)
@@ -943,7 +947,30 @@ with sync_playwright() as p:
     pg = cs.new_page()
     cerrs = []
     pg.on('pageerror', lambda e: cerrs.append(str(e)[:300]))
-    pg.goto(ORIGIN + 'quote/commercial.html')
+    # Navigate both ways through the real links. The local harness serves files,
+    # so map the two public Pages routes to their respective HTML documents.
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / 'quote'
+    pg.route('**/quote/commercial?*', lambda route: route.fulfill(path=root / 'commercial.html', content_type='text/html'))
+    pg.route('**/quote/?*', lambda route: route.fulfill(path=root / 'index.html', content_type='text/html'))
+    tags = dict(utm_source='website', utm_medium='referral', utm_campaign='A & B + #1',
+                utm_content='main button', src='website', gclid='a+b/c=')
+    def campaign_link(selector, path):
+        u = urlsplit(pg.locator(selector).evaluate('(a) => a.href'))
+        return (u.netloc == urlsplit(ORIGIN).netloc and u.path == path and not u.fragment
+                and sorted(parse_qsl(u.query, keep_blank_values=True)) == sorted(tags.items()))
+    pg.goto(ORIGIN + 'quote/index.html?' + urlencode(dict(tags, pc='V9P 2M9', unrelated='ignored')))
+    pg.wait_for_selector('a.biz')
+    check('campaign: only tracking tags on residential links', campaign_link('nav.aud a:not([aria-current])', '/quote/commercial')
+          and campaign_link('a.biz', '/quote/commercial') and campaign_link('nav.aud [aria-current]', '/quote/'))
+    pg.click('a.biz')
+    pg.wait_for_selector('#cf')
+    check('campaign: both commercial return links keep tracking', campaign_link('nav.aud a:not([aria-current])', '/quote/')
+          and campaign_link('p.back a', '/quote/'))
+    pg.click('nav.aud a:not([aria-current])')
+    pg.wait_for_selector('a.biz')
+    check('campaign: tags survive a round trip', campaign_link('a.biz', '/quote/commercial'))
+    pg.click('nav.aud a:not([aria-current])')
     pg.wait_for_selector('#cf')
     pg.fill('#nm', 'Pat Manager')
     pg.fill('#org', 'Strata Plan VIS9')
@@ -960,6 +987,7 @@ with sync_playwright() as p:
     pg.click('#go')
     pg.wait_for_selector('#done:not([hidden])', timeout=15000)
     check('strata: a +1 number sends', len(csent) == 1 and csent[0]['contact']['ph'] == '+1 (250) 555-0123', csent)
+    check('campaign: commercial filing keeps source without residential details', len(csent) == 1 and csent[0]['track'] == tags)
     check('no page errors (strata contact)', not cerrs, '; '.join(cerrs))
     bs.close()
 
