@@ -8,8 +8,9 @@ const identity = `id status fullName email phone cell ${address}`;
 const property = `id customerId deletedStatus ${address}`;
 const customer = `id status isDeleted fullName email phone cell ${address} autoChargePolicy isReceiveEmail isReceiveText isReceivePhone hasPaymentMethod paymentMethodRequired properties(where:{deletedStatus:ACTIVE},take:100){${property}} paymentMethods(where:{isDeleted:false},take:100){type card{brand last4}}`;
 export const HW_CARD_OPERATIONS = Object.freeze({
-  scan: `query OnboardIdentity {company{id currency paymentMethodRequired} active:customers(where:{isDeleted:false},take:1000){${identity}} deleted:customers(where:{isDeleted:true},take:1000){${identity}} p1:properties(where:{deletedStatus:ACTIVE},take:1000){${property}} p2:properties(where:{deletedStatus:DELETED},take:1000){${property}} p3:properties(where:{deletedStatus:CUSTOMER_DEACTIVATED},take:1000){${property}}}`,
-  create: `mutation OnboardCustomer($input:CustomerInput!){createCustomer(input:$input){id status isDeleted}}`,
+  ready: `query OnboardReady {company{id currency paymentMethodRequired} currentUser{id} stripe{stripeAccountId}}`,
+  scan: `query OnboardIdentity {company{id currency paymentMethodRequired} currentUser{id} stripe{stripeAccountId} active:customers(where:{isDeleted:false},take:1000){${identity}} deleted:customers(where:{isDeleted:true},take:1000){${identity}} p1:properties(where:{deletedStatus:ACTIVE},take:1000){${property}} p2:properties(where:{deletedStatus:DELETED},take:1000){${property}} p3:properties(where:{deletedStatus:CUSTOMER_DEACTIVATED},take:1000){${property}}}`,
+  create: `mutation OnboardCustomer($input:CustomerInput!){createCustomer(input:$input){id status isDeleted autoChargePolicy isReceiveEmail isReceiveText isReceivePhone properties(where:{deletedStatus:ACTIVE},take:2){${property}}}}`,
   property: `mutation OnboardProperty($input:PropertyInput!){createProperty(input:$input){${property}}}`,
   customer: `query OnboardReadback($customerId:SafeInt!){company{id currency paymentMethodRequired} customer(customerId:$customerId){${customer}}}`,
   setup: `mutation OnboardSetup($customerId:SafeInt!,$returnUrl:String!,$idempotencyKey:String!){createCustomerPaymentSetup(customerId:$customerId,returnUrl:$returnUrl,idempotencyKey:$idempotencyKey){id customerId status hostedUrl expiresAt}}`,
@@ -55,8 +56,12 @@ export function cardProvider(env, fetchImpl = globalThis.fetch) {
       return j.data;
     } catch { throw Error('provider-unverified'); } finally { clearTimeout(timer); }
   }
+  const connected=d=>d.company?.id===expected && d.company.currency==='CAD' &&
+    d.company.paymentMethodRequired===true && d.currentUser?.id===Number(env.HW_ONBOARDING_USER_ID) &&
+    /^acct_[A-Za-z0-9]+$/.test(d.stripe?.stripeAccountId || '');
   return {
-    async scan() { const d = await call('scan'); if (d.company?.id !== expected || d.company.currency !== 'CAD' || d.company.paymentMethodRequired !== true) throw Error('wrong-company-or-policy'); return d; },
+    async ready() { return connected(await call('ready')); },
+    async scan() { const d = await call('scan'); if (!connected(d)) throw Error('wrong-company-or-policy'); return d; },
     async create(input) { return (await call('create',{input})).createCustomer; },
     async property(input) { return (await call('property',{input})).createProperty; },
     async customer(customerId) { if (!id(customerId)) throw Error('invalid-id'); const d=await call('customer',{customerId}); if(d.company?.id!==expected||d.company.currency!=='CAD'||d.company.paymentMethodRequired!==true)throw Error('wrong-company-or-policy');return d.customer; },

@@ -5,7 +5,7 @@
 import { nativeReviewEligible } from './_native-review.mjs';
 import { oauthConfigured } from './_card-oauth.mjs';
 import { emailReady, mailbox, relayAvailable } from './_card-email.mjs';
-import { tokenReady, PROVIDER_ORIGIN } from './_card-provider.mjs';
+import { cardProvider, tokenReady, PROVIDER_ORIGIN } from './_card-provider.mjs';
 export const VERSION = 'v68';
 export const GATE_VERSION = 'v67.1';
 export const CONSENT = 'card-save-v2';
@@ -68,12 +68,12 @@ export async function cardVisible(env,request) {
   if(!Number.isInteger(db?.n)||db.n>=200)return false;
   const store=githubCardStore(env), g=await store.read(GATE);
   if(g?.rec?.version!==GATE_VERSION||g.rec.state!=='free')return false;
-  const now=Date.now(), id='ready-'+await digest('ocq/preflight/v1/'+env.CARD_MAIL_DEPLOYMENT+'/'+env.CARD_ON_FILE_KEY);
+  const now=Date.now(), id='ready-'+await digest('ocq/preflight/v2/'+env.CARD_MAIL_DEPLOYMENT+'/'+env.CARD_ON_FILE_KEY);
   const ready=await env.HW_AUTH_DB.prepare('SELECT expires,data FROM card_intake_cache WHERE id=?').bind(id).first();
   if(ready?.expires>now)return ready.data==='ok';
   await env.HW_AUTH_DB.prepare('DELETE FROM card_intake_cache WHERE expires<=?').bind(now).run();
   let ok=false;
-  try{await intakeOverlap(env,store,g,null,now);ok=await relayAvailable(env);}catch{}
+  try{await intakeOverlap(env,store,g,null,now);ok=await relayAvailable(env)&&await cardProvider(env).ready();}catch{}
   await env.HW_AUTH_DB.prepare('INSERT OR REPLACE INTO card_intake_cache(id,data,expires) VALUES(?,?,?)')
     .bind(id,ok?'ok':'retry',now+(ok?3600000:30000)).run();
   return ok;
@@ -268,8 +268,12 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
       await update({stage:'creating-customer'});uncertain=true;
       const created=await hw.create({fullName:c.name,email:c.email,...(c.phone?{phone:c.phone}:{}),address,description:`Website quote ${ref} · card setup`,tags:['Website quote'],isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,autoChargePolicy:'DISABLED'});
       if(!goodID(created?.id)||created.status!=='ACTIVE'||created.isDeleted!==false)throw Error('customer-create-unverified');
-      await update({stage:'creating-property',customerId:created.id});
-      const p=await hw.property({customerId:created.id,name:c.address,address,notes:`Website quote ${ref} · address as entered; office to verify`});
+      if(created.autoChargePolicy!=='DISABLED'||created.isReceiveEmail!==false||created.isReceiveText!==false||
+          created.isReceivePhone!==false||!Array.isArray(created.properties)||created.properties.length>1)
+        throw Error('customer-settings-unverified');
+      const existing=created.properties.length===1;
+      await update({stage:existing?'verifying-property':'creating-property',customerId:created.id});
+      const p=existing?created.properties[0]:await hw.property({customerId:created.id,name:c.address,address,notes:`Website quote ${ref} · address as entered; office to verify`});
       if(!goodID(p?.id)||p.customerId!==created.id||p.deletedStatus!=='ACTIVE'||!sameAddress(p.address,c))throw Error('property-create-unverified');
       await update({stage:'crm-readback',propertyId:p.id});
       const fresh=await hw.customer(created.id);if(!customerMatches(fresh,rec,created.id,p.id,false))throw Error('crm-readback-unverified');

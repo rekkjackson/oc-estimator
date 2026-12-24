@@ -71,10 +71,13 @@ globalThis.fetch=async(url,opt={})=>{
     const b=JSON.parse(opt.body),v=b.variables||{},op=b.query.match(/(?:query|mutation)\s+(\w+)/)?.[1];calls.push({op,v:clone(v)});assert.equal(opt.headers.authorization,'Bearer synthetic-provider-token');
     if(delayAt===op)await new Promise(r=>setTimeout(r,60));
     if(failAt===op)throw Error('synthetic timeout');
-    if(op==='OnboardIdentity')return json(200,{data:{company,active:[...people.values()].map(clone),deleted:[],p1:[],p2:[],p3:[],...scanExtra}});
+    const linked={currentUser:{id:350},stripe:{stripeAccountId:'acct_synthetic'}};
+    if(op==='OnboardReady')return json(200,{data:{company,...linked,...scanExtra}});
+    if(op==='OnboardIdentity')return json(200,{data:{company,...linked,active:[...people.values()].map(clone),deleted:[],p1:[],p2:[],p3:[],...scanExtra}});
     if(op==='OnboardCustomer'){
       assert.equal(v.input.autoChargePolicy,'DISABLED');assert.equal(v.input.isReceiveEmail,false);assert.equal(v.input.isReceiveText,false);assert.equal(v.input.isReceivePhone,false);assert(!Object.hasOwn(v.input,'cell'));
-      const id=100+people.size+1;const c={id,status:'ACTIVE',isDeleted:false,fullName:v.input.fullName,email:v.input.email,phone:v.input.phone||'',cell:'',address:v.input.address,autoChargePolicy:'DISABLED',isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,hasPaymentMethod:false,paymentMethodRequired:true,properties:[],paymentMethods:[]};people.set(id,c);active=id;return json(200,{data:{createCustomer:{id,status:'ACTIVE',isDeleted:false}}});
+      const id=100+people.size+1;const c={id,status:'ACTIVE',isDeleted:false,fullName:v.input.fullName,email:v.input.email,phone:v.input.phone||'',cell:'',address:v.input.address,autoChargePolicy:'DISABLED',isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,hasPaymentMethod:false,paymentMethodRequired:true,properties:[],paymentMethods:[]};if(delayAt==='attached'||delayAt==='conflict')c.properties=[{id:301,customerId:id,deletedStatus:'ACTIVE',address:delayAt==='attached'?c.address:{street1:'Unknown'}}];
+      people.set(id,c);active=id;return json(200,{data:{createCustomer:c}});
     }
     if(op==='OnboardProperty'){const c=people.get(v.input.customerId);assert(c);const p={id:300+c.id,customerId:c.id,deletedStatus:'ACTIVE',address:v.input.address};c.properties.push(p);return json(200,{data:{createProperty:p}});}
     if(op==='OnboardReadback'){const c=people.get(v.customerId);assert(c);return json(200,{data:{company,customer:{...c,...readbackPatch}}});}
@@ -106,7 +109,19 @@ await test('feature off: ordinary lead saved, no consent marker or provider acti
 await test('production needs no invitation and preview is always disabled',async()=>{
  for(const [url,expect] of [[SITE+'/api/card-setup',true],['https://test.oc-quote.pages.dev/api/card-setup',false]]){
  const r=await card.onRequestGet({env,request:new Request(url)});assert.deepEqual(await r.json(),{enabled:expect});}
- assert.equal(calls.length,0);
+ assert.deepEqual(calls.map(x=>x.op),['OnboardReady']);
+});
+for(const invalid of [{stripe:null},{currentUser:{id:1234}}])await test('wrong grant or disconnected Stripe keeps setup off',async()=>{
+ scanExtra=invalid;const r=await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')});
+ assert.deepEqual(await r.json(),{enabled:false});assert(!envelope);
+ const p=await ready();assert.equal((await setup(p)).body.state,'office_review');assert(!opCount('OnboardCustomer'));
+});
+await test('pre-attached matching property is reused without a duplicate',async()=>{
+ delayAt='attached';await started();assert.equal(opCount('OnboardProperty'),0);assert.equal(opCount('OnboardSetup'),1);
+});
+await test('unexpected property never creates another or proceeds to setup',async()=>{
+ delayAt='conflict';const p=await ready();assert.equal((await setup(p)).body.state,'office_review');
+ assert(!opCount('OnboardProperty'));assert(!opCount('OnboardSetup'));assert.equal(files.get(GATE).state,'busy');
 });
 await test('private relay or login redirect disables checkout with no message',async()=>{
  failAt='relay';const r=await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')});
@@ -122,7 +137,7 @@ for(const kind of ['quotes','commercial'])await test('older matching '+kind+' in
  const get=await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')});assert.equal((await get.json()).enabled,true);
  const entry=db.prepare("SELECT data FROM card_intake_cache WHERE id LIKE 'lead-%previous-blob'").get();
  assert(entry&&!entry.data.includes('@'));
- assert.equal((await setup(p)).body.state,'office_review');assert(!calls.length);assert.equal(files.get(GATE).state,'free');
+ assert.equal((await setup(p)).body.state,'office_review');assert.equal(calls.length,1);assert.equal(opCount('OnboardReady'),1);assert.equal(files.get(GATE).state,'free');
 });
 await test('unrelated filed enquiry does not block checkout',async()=>{
  const q=payload({contact:{nm:'Other Person',ph:'250 555 0188',em:'other@example.test',ad:'999 Other Street'}});delete q.cardConsent;
