@@ -597,7 +597,7 @@ function photoGuide(L) {
   return `<div class="pg"><span class="l">What to photograph</span><ol>${G.map(g => `<li>${svgI(PGI[g.k] || '', 'pgi', '0 0 48 48')}<b>${esc(g.t)}</b><small>${esc(g.d)}</small></li>`).join('')}</ol>${tips.map(t => `<p class="help tip">${esc(t)}</p>`).join('')}</div>`;
 }
 // after sending: the steps from here, the first ones already done
-function nextSteps(T) {
+function nextSteps(T, L) {
   const visitIn = T.book.some(l => !l.outside), instant = T.once.lines.length || T.visit.lines.length, plan = T.visit.lines.length || T.once.lines.some(l => l.per === 'year');
   const onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
   const st = [{ t: 'Request sent', d: 'Reference ' + S.ref, done: true }];
@@ -608,7 +608,8 @@ function nextSteps(T) {
     return nextStepsList(st);
   }
   if (visitIn) st.push({ t: 'Your site visit', d: S.sent.pendingVisit ? 'We’ll check availability and confirm a time with you.' : S.sent.visit ? S.sent.visit + '. We confirm the arrival time.' : 'At a time that suits you.' }, { t: 'Your written price', d: 'Sent after the visit.' });
-  if (S.sent.nativeReview) st.push({ t: 'Review your official estimate', d: 'After we check your property and availability, we’ll send an estimate for you to review in Homeworks. If a payment method is required, add it securely there.' }, { t: 'Agree on service', d: 'Work starts only after you accept the estimate and we confirm availability.' });
+  if (S.sent.nativeReview) st.push({ t: 'Review your official estimate', d: 'After we check your property and availability, we’ll send an estimate for you to review in Homeworks. A payment method on file is required to accept the estimate. Add one securely there if needed.' }, { t: 'Agree on service', d: 'Work starts only after you accept the estimate and we confirm availability.' });
+  else if (mowingPaymentScope(L, T)) st.push({ t: 'Office review', d: 'We’ll check the quote and property before issuing an official estimate in Homeworks.' }, { t: 'Agree on service', d: 'Work starts only after you accept the estimate and we confirm availability.' });
   else if (!onlyOut) st.push(instant && !T.check.length && !visitIn ? { t: plan ? 'Your first visit' : 'Work day', d: plan ? 'Season visits run ' + SEASON().label + '.' : 'On a date we agree with you.' } : { t: 'Work begins', d: 'Once you’re happy with the price.' });
   return nextStepsList(st);
 }
@@ -830,6 +831,19 @@ function totalsTable(T) {
   }
   return h ? `<table class="sum">${h}</table>` : '';
 }
+// Informational only: the quote never collects cards or confirms acceptance.
+// Match the narrow fully priced mowing pilot; no payment API or eligibility decision here.
+function mowingPaymentScope(L, T) {
+  return mode() === 'local' && pcNorm(S.pc).startsWith('V9P ') && L.length === 1 &&
+    L[0].id === 'mow' && !L[0].book && !L[0].check && !L[0].outside && !L[0].s.unsure &&
+    ['1w', '2w'].includes(L[0].freq) && T.visit.lines.length === 1 && T.visit.total > 0 &&
+    !T.book.length && !T.check.length;
+}
+function mowingPaymentNotice(L, T, timing) {
+  if (!mowingPaymentScope(L, T)) return '';
+  if (timing === PRICING_ONLY) return '<div class="note" id="payment-method-info"><b>Pricing enquiry only.</b> No card is needed to ask for prices.</div>';
+  return '<div class="note" id="payment-method-info"><b>Card on file when you accept.</b> If you choose to go ahead, you’ll add a payment method securely in Homeworks when accepting your official estimate, unless you already have one on file. No card details or payment are needed to request this quote.</div>';
+}
 function screenPrice(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length;
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started. Tap Change on any line to adjust it.</div>`;
@@ -843,7 +857,7 @@ function screenPrice(h, L, T) {
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
   if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
   if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
-  h += `</div>` + propertyCard(L);
+  h += `</div>` + mowingPaymentNotice(L, T, whNow(L)) + propertyCard(L);
   { const rows = tlRows(L.map(l => l.id)); if (rows.length >= 2 || (rows.length && L.some(l => l.o.per === 'visit' || l.o.per === 'year'))) h += timeline(rows, 'When the work happens'); }
   { const seen = new Set(), ba = L.filter(l => !asks(l) && !l.outside).flatMap(l => baFor(l.id)).filter(b => !seen.has(b.id) && seen.add(b.id)); h += baBlock(ba, 2, 'Our work'); }   // projects have no details screen: show our work here
   h += overlapNotes() + recBlock();
@@ -940,7 +954,7 @@ function screenContact(h, L, T) {
   h += `<h2>Your details</h2><div class="card mini" id="sending"><span class="l">You’re sending</span>${L.map(l => { const [big, small] = shown(l);
       return `<div class="mrow"><span><b>${esc(l.o.name)}</b> <small>${esc(big)}${small ? ' · ' + esc(small) : ''}</small></span><button class="lnk sm rm" data-rm="${l.o.id}" aria-label="Remove ${esc(l.o.name)}">Remove</button></div>`; }).join('')}
     ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? 'A visit with ' + esc(floorName(T).toLowerCase()) + ' has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
-    <button class="lnk sm" data-addmore="1">+ Add another service</button></div><form class="card" id="req" novalidate>
+    <button class="lnk sm" data-addmore="1">+ Add another service</button></div>${mowingPaymentNotice(L, T, whNow(L))}<form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" aria-describedby="reachh">
     <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="reachh">
@@ -1244,7 +1258,7 @@ function icsHref(vw) {
 }
 function renderSent(T, L) {
   $('#bar').hidden = true;
-  const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : S.sent.nativeReview ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
+  const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : (S.sent.nativeReview || mowingPaymentScope(L, T)) ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
   let h = S.sent.how === 'form'
     ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
     : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
@@ -1252,7 +1266,7 @@ function renderSent(T, L) {
   if (S.sent.how === 'form' && c.wh !== PRICING_ONLY && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
   if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
   else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
-  if (S.sent.how === 'form') { h += nextSteps(T); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> This is a service request, not an accepted estimate or a confirmed booking. You do not need to enter card details on this form.</div>'; }
+  if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> This is a service request, not an accepted estimate or a confirmed booking. You do not need to enter card details on this form.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
