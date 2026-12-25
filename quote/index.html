@@ -9,31 +9,33 @@
 <link rel="icon" href="../icons/icon-192.png">
 <link rel="preload" as="image" href="img/intro-sm.avif" type="image/avif" media="(max-width:560px)" fetchpriority="high">
 <link rel="preload" as="image" href="img/intro.avif" type="image/avif" media="(min-width:561px)" fetchpriority="high">
-<link rel="stylesheet" href="app.css?v=39">
+<link rel="stylesheet" href="app.css?v=40">
 <link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-semi-condensed-latin-700-normal.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-latin-400-normal.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="../fonts/barlow-latin-600-normal.woff2" crossorigin>
 <link rel="preload" as="fetch" href="prices.json" crossorigin>
 <script defer src="../engine.js?v=6"></script>
 <script defer src="quote.js?v=19"></script>
-<script defer src="app.js?v=72"></script>
+<script defer src="app.js?v=73"></script>
 </head>
 <body data-hero="1">
 <header class="top">
   <a class="brand" href="https://www.outsideconcepts.ca/"><img src="img/brand.webp" width="192" height="90" alt="Outside Concepts Landscaping"></a>
-  <a class="call" href="tel:+17789091136">(778) 909-1136</a>
+  <a class="call" href="tel:+17789091136"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 2H4a2 2 0 0 0-2 2c.5 9 9 17.5 18 18a2 2 0 0 0 2-2v-3l-5-2-2 2a21 21 0 0 1-8-8l2-2-2-5Z"/></svg>(778) 909-1136</a>
 </header>
 <main id="main">
   <nav class="aud" aria-label="Who the quote is for"><a href="./" aria-current="page">Homes</a><a href="commercial">Strata &amp; commercial</a></nav>
-  <section class="hero">
+  <section class="hero panorama">
     <picture aria-hidden="true">
       <source type="image/avif" media="(max-width:560px)" srcset="img/intro-sm.avif">
       <source type="image/avif" srcset="img/intro.avif">
       <img src="img/hero.jpg" fetchpriority="high" width="1400" height="525" alt="">
     </picture>
-    <p class="eyebrow">Free estimate · see prices as you go</p>
-    <h1>What’s your Outside Concept?</h1>
-    <p>Tap what you’d love for your yard and see prices as you go. Bigger work starts with a free site visit.</p>
+    <div class="leadcopy">
+      <p class="eyebrow">Instant quote</p>
+      <h1>What’s your <em>Outside Concept?</em></h1>
+      <p>See lawn care prices as you go. For bigger projects, start with a free site visit.</p>
+    </div>
   </section>
   <div id="app">
     <div class="needs pending" role="status" aria-label="Loading services and prices">
@@ -48,7 +50,7 @@
   Outside Concepts Landscaping Ltd · Nanoose Bay, BC · <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a> · <a href="tel:+17789091136">(778) 909-1136</a>
   <details class="priv"><summary>How we use your information</summary>
     <p>We use Cloudflare Turnstile to check for automated submissions. <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">Turnstile Privacy Addendum</a></p>
-    <p>We use what you enter here (name, phone, email, address, postal code and the services you pick) only to answer this request, book the work and, if you ticked the box, send seasonal reminders. Before you submit, we save your email with the quote on our servers only if you request a copy or reminder. If you choose to save a card, we send a verification code through Google Workspace. You enter your card details on Stripe. Homeworks and Stripe verify the saved payment method. Our quote form never receives your card number. Saving a card does not itself accept an estimate or authorize a service charge. Your details are stored with the service providers we use to run our business and are never sold or shared for anyone else's marketing. Your postal code and a quote in progress are remembered on this device so you can pick up where you left off. We also count which steps of this page are reached (no name, email, address or postal code) to improve it. To see, correct or delete your information, or to unsubscribe, email <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a>.</p>
+    <p>We use what you enter here (name, phone, email, address, postal code and the services you pick) only to answer this request, book the work and, if you ticked the box, send seasonal reminders. If you tap Find my yard, our server looks up your address using Parksville’s public map on ArcGIS. We send the house number and lot bounds to the map service. Before you submit, we save your email with the quote on our servers only if you request a copy or reminder. If you choose to save a card, we send a verification code through Google Workspace. You enter your card details on Stripe. Homeworks and Stripe verify the saved payment method. Our quote form never receives your card number. Saving a card does not itself accept an estimate or authorize a service charge. Your details are stored with the service providers we use to run our business and are never sold or shared for anyone else's marketing. Your postal code and a quote in progress are remembered on this device so you can pick up where you left off. We also count which steps of this page are reached (no name, email, address or postal code) to improve it. To see, correct or delete your information, or to unsubscribe, email <a href="mailto:office@outsideconcepts.ca">office@outsideconcepts.ca</a>.</p>
   </details>
   <details class="priv"><summary>Photo credits</summary>
     <p>Photos marked "Our work" and the top banner are Outside Concepts jobs. Other photos are licensed examples: aeration <a href="https://commons.wikimedia.org/wiki/File:AIREADORA_07.JPG" rel="noopener">"AIREADORA 07.JPG"</a> by Guipozjim, <a href="https://creativecommons.org/licenses/by/3.0/" rel="noopener">CC BY 3.0</a> (cropped and resized); walkway by Ch Photography (Unsplash); raised beds by Caniceus (Pixabay); lawn renovation by Sam Davis and lawn drainage by Samuel James (Unsplash); new sod by Anna Shvets, sprinklers by Daria, spring startup by Q. Hưng Phạm, summer tune-up by Sóc Năng Động and fall winterization by Lesya Kikh (Pexels).</p>

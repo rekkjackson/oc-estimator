@@ -58,6 +58,7 @@ function selOf(x, tierPick) {
   const todo = x.todo && typeof x.todo === 'object' ? { size: x.todo.size === true, first: x.todo.first === true } : {};
   return { id: o.id, tier: o.tiers ? (o.tiers[x.tier] ? x.tier : tierPick(o)) : 'X', q, preset: pre.findIndex(p => p[1] === q), first: x.first !== false && !todo.first, freq: x.freq === '2w' ? '2w' : '1w', times: x.times === 2 ? 2 : 1, unsure: x.unsure === true, todo,
     pref: o.tiers && o.tiers[x.pref] ? x.pref : '', shared: typeof x.shared === 'string' && off(x.shared) ? x.shared : null, noShare: x.noShare === true,
+    fromMap: o.size === 'lawn' && x.fromMap === true && !todo.size && !x.unsure,
     byPkg: x.byPkg === 'added' || x.byPkg === 'times' ? x.byPkg : '' };
 }
 function restore() {
@@ -245,11 +246,11 @@ function tidy() {
   S.sel.forEach(s => {
     const o = off(s.id);
     if (s.shared) { const src = S.sel.find(x => x.id === s.shared);
-      if (src && !(src.todo && src.todo.size) && !src.unsure && P.sizes[off(src.id).size] === P.sizes[o.size]) { s.q = src.q; s.preset = src.preset; s.unsure = false; if (s.todo) s.todo.size = false; } else s.shared = null; }
+      if (src && !(src.todo && src.todo.size) && !src.unsure && P.sizes[off(src.id).size] === P.sizes[o.size]) { s.q = src.q; s.fromMap = !!src.fromMap; s.preset = src.preset; s.unsure = false; if (s.todo) s.todo.size = false; } else s.shared = null; }
     else if (s.todo && s.todo.size && !s.noShare) {
       // filled in only for services that are always the same area (OC-12); any other match is offered, never assumed
       const src = shareSrc(s);
-      if (src && sameArea(s.id, src.id)) { s.shared = src.id; s.q = src.q; s.preset = src.preset; s.unsure = false; s.todo.size = false; }
+      if (src && sameArea(s.id, src.id)) { s.shared = src.id; s.q = src.q; s.fromMap = !!src.fromMap; s.preset = src.preset; s.unsure = false; s.todo.size = false; }
     }
   });
   // a yearly irrigation plan's visits are no longer taken off the list here: lines() marks them included (OC-08)
@@ -358,6 +359,7 @@ function focusSel() {
   return k || (a.id ? '#' + a.id : null);
 }
 function render() {
+  document.getElementById('yard')?.close();
   const fsel = focusSel(); renderInner(); keep();
   if (fsel) { const el = document.querySelector(fsel); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); if (el.id === 'pc') el.setSelectionRange(el.value.length, el.value.length); } }
 }
@@ -444,6 +446,14 @@ function needPicture(n) {
   return `<picture>${thumb}<img src="${esc(sized(n.img, 480))}" alt="" width="512" height="384" decoding="async" fetchpriority="low" style="object-position:${esc(n.imgPos || 'center')}"></picture>`;
 }
 // ---- 1: what do you need? six problem tiles, each opens a short list of services; "browse all" keeps the full menu
+const serviceMenu = {
+  season: ['Season plans', 'Mowing, beds & sprinklers'],
+  lawn: ['Lawn care', 'Mowing, feeding & repair'],
+  gardens: ['Gardens & trees', 'Beds, hedges & pruning'],
+  cleanup: ['Yard cleanup', 'Spring, fall & storm debris'],
+  irrigation: ['Irrigation', 'Start-ups, care & winterizing'],
+  project: ['New projects', 'Patios, walls & planting']
+};
 function screenNeed(h) {
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started.</div>`;
   if (S.linkFail && !S.sel.length) h += `<div class="note back" role="status">That link couldn’t reopen a saved quote, so this is a new quote. Pick what you need below, or call <a href="tel:${TEL}">${PHONE}</a>.</div>`;
@@ -454,7 +464,10 @@ function screenNeed(h) {
   if (S.view === '') {
     // the opening question (the banner shows it on the first visit; the heading stays for screen readers and returning visitors)
     h += `<h2 class="needq">What’s your Outside Concept?</h2><p class="needlead">Tap what you’d love for your yard.</p>`;
-    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${needPicture(n)}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
+    h += '<div class="service-prompt">What can we help with?</div><div class="needs">' + NEEDS.map(n => {
+      const [title, sub] = serviceMenu[n.id] || [n.title,n.sub || ''];
+      return `<button class="need" data-need="${esc(n.id)}"><span class="ph">${needPicture(n)}</span><span class="nt"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="next-arr" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15 15 5M5 5h10v10"/></svg></span></button>`;
+    }).join('') + '</div>';
     if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
     // stratas, commercial properties and property managers: no prices, a site walk and a written proposal (commercial.html)
@@ -502,11 +515,110 @@ function screenWhere(h) {
   h += `<h2>Where is the property?</h2><div class="card">
     <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="10" placeholder="V9P 1A1" value="${esc(S.pc)}" enterkeyhint="next">
     <div id="area" class="help" aria-live="polite">${areaLine(pcN ? areaOf(pcN) : null, S.pc)}</div><div class="err small" id="pcerr" role="alert"></div>
-    <p class="help">We use this to show prices for your area. We send your name, phone and address only when you submit the request.</p></div>`;
+    <p class="help">We use this to show local prices. Your name and phone are sent only when you submit the request.</p></div>`;
   return { h, bar: { main: '', sub: pcN ? esc(areaOf(pcN).name || pcN) : 'Enter your postal code', btn: 'Next', off: !pcN } };
 }
 
 // ---- 3: a couple of details, one service per screen
+// The map estimates open ground. Grass coverage is a separate, explicit customer choice.
+// Keep the street in memory for contact autofill only. Never attach it to a visit or email save.
+let yardContact = null;
+function yardButton(o, s) {
+  if (!API || !pcNorm(S.pc).startsWith('V9P ') || !['mow','fert','aerate','lawnreno'].includes(o.id) ||
+      o.size !== 'lawn' || !window.HTMLDialogElement?.prototype.showModal) return '';
+  return `<button type="button" class="yard-start" data-yard="${o.id}" aria-haspopup="dialog">
+    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 10V5a2 2 0 0 1 2-2h5m12 0h5a2 2 0 0 1 2 2v5M3 22v5a2 2 0 0 0 2 2h5m12 0h5a2 2 0 0 0 2-2v-5M7 16l9-8 9 8M10 14v9h12v-9M14 23v-6h4v6"/></svg>
+    <span><b>${s.fromMap ? 'About ' + num(s.q) + ' sq ft of lawn' : 'Scan my yard'}</b>
+    <small>${s.fromMap ? 'Map estimate · Adjust' : 'Estimate by address · Parksville only'}</small></span>
+    <svg class="forward" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>`;
+}
+function yardMirror() {
+  if (yardContact?.pc === pcNorm(S.pc) && S.sel.some(s=>s.fromMap && !s.shared)) return yardContact.address;
+}
+function openYard(id) {
+  const s = S.sel.find(x=>x.id === id), pc = pcNorm(S.pc);
+  if (!s || !yardButton(off(id),s) || document.getElementById('yard')) return;
+  const d = document.createElement('dialog');
+  d.id = 'yard';
+  d.setAttribute('aria-labelledby','yard-title');
+  d.innerHTML = `<button type="button" class="yard-x" aria-label="Close">×</button>
+    <div class="yard-tag">Parksville · BC</div><h2 id="yard-title">Scan my yard</h2>
+    <form><label for="yard-address" class="l">Street address</label>
+    <input id="yard-address" class="f" required maxlength="90" autocomplete="address-line1" placeholder="123 Example Street" enterkeyhint="go" autofocus>
+    <p class="help">We use your street address to find the lot and buildings on Parksville’s public map (ArcGIS).</p>
+    <div class="err small" role="alert"></div>
+    <button class="btn" type="submit">Find my yard</button></form>
+    <div class="yard-result" hidden></div><button type="button" class="yard-skip lnk">Use the pictures instead</button>`;
+  document.body.append(d);
+  const form = d.querySelector('form'), input = d.querySelector('input'), find = form.querySelector('button');
+  const result = d.querySelector('.yard-result'), error = d.querySelector('[role=alert]');
+  input.value = S.c.ad || yardMirror() || '';
+  let controller;
+  d.onclose = () => { controller?.abort(); d.remove(); };
+  d.querySelectorAll('.yard-x,.yard-skip').forEach(b=>b.onclick=()=>d.close());
+  d.showModal();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (find.disabled) return;
+    const address = input.value.trim();
+    error.textContent = '';
+    input.readOnly = find.disabled = true;
+    find.textContent = 'Checking the map…';
+    controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),10000);
+    try {
+      const res = await fetch('/api/lawn-area',{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({address}),signal:controller.signal});
+      if (!res.ok) {
+        error.textContent = res.status === 400 ? 'Enter a house number and street, without a unit.' :
+          res.status === 422 ? 'No clear match. Check the address or pick a picture.' : 'Map unavailable. Pick a picture or enter a size.';
+        return;
+      }
+      const {open,plan} = await res.json();
+      if (!d.open || !s || S.step !== 'details' || !S.sel.includes(s) || pc !== pcNorm(S.pc)) return;
+      if (!Number.isInteger(open) || open < 1 || open > LIMIT.area || !Array.isArray(plan) || plan.length < 2 || plan.length > 9 ||
+          !plan.every(p=>Array.isArray(p) && p.length >= 3 && p.length < 180 &&
+          p.every(pt=>Array.isArray(pt) && pt.length===2 && pt.every(n=>Number.isInteger(n) && n>=0 && n<=200)))) throw Error();
+      form.hidden = true;
+      result.hidden = false;
+      result.innerHTML = `<button type="button" class="yard-change lnk">${esc(address)} · Edit</button>
+        <div class="yard-map"><svg viewBox="0 0 200 200" role="img" aria-label="Lot outline with buildings in dark green">
+        ${plan.map(p=>`<polygon points="${p.map(pt=>pt.join(',')).join(' ')}"/>`).join('')}</svg>
+        <div><strong>~${num(open)} sq ft</strong>outside buildings<span><i></i> Open space</span><span><i></i> Building</span></div></div>
+        <small class="yard-source">Map data © City of Parksville, BC Land Titles</small>
+        <fieldset><legend>How much of the open space is lawn?</legend>
+        <p class="help">Leave out driveways, patios and garden beds.</p>
+        <div class="yard-options">${[25,50,75,100].map(n=>`<button type="button" aria-pressed="false" data-share-pct="${n}">${n}%</button>`).join('')}</div></fieldset>
+        <button class="btn yard-apply" aria-live="polite" disabled>Choose the grass coverage</button>`;
+      const edit = result.querySelector('.yard-change'), apply = result.querySelector('.yard-apply');
+      edit.onclick = () => { result.hidden = true; result.replaceChildren(); form.hidden = false; input.focus(); };
+      edit.focus({preventScroll:true});
+      d.scrollTop = 0;
+      let q = 0;
+      const options = result.querySelectorAll('[data-share-pct]');
+      options.forEach(btn=>btn.onclick=()=>{
+        options.forEach(other=>other.setAttribute('aria-pressed',String(btn===other)));
+        q = Math.round(open * Number(btn.dataset.sharePct) / 100);
+        apply.disabled = false;
+        apply.textContent = 'Use about ' + num(q) + ' sq ft';
+      });
+      apply.onclick = () => {
+        if (!q || !d.open || S.step !== 'details' || pc !== pcNorm(S.pc) || !S.sel.includes(s)) return;
+        s.q = q; s.fromMap = true; s.unsure = false; s.shared = null; s.preset = -1;
+        if (s.todo) s.todo.size = false;
+        if (S.qErr) delete S.qErr[id];
+        S.exact[id] = false;
+        yardContact = {pc,address};
+        d.close(); render();
+        const b = document.querySelector('[data-yard="'+id+'"]');
+        b?.focus({preventScroll:true}); b?.scrollIntoView({block:'nearest'});
+      };
+    } catch { error.textContent = 'Map unavailable. Pick a picture or enter a size.'; }
+    finally { clearTimeout(timer); input.readOnly = find.disabled = false; find.textContent = 'Find my yard'; }
+  };
+}
+
 function sizeBlock(o, s, a) {
   const Z = P.sizes[o.size], look = Array.isArray(Z.look) && Z.look.length === Z.presets.length ? Z.look : null;
   // the same size as another service they already measured: say so, one tap to give a different one
@@ -532,11 +644,12 @@ function sizeBlock(o, s, a) {
   const notSure = a.unsure ? `<button class="sz2" data-unsure="${o.id}" aria-pressed="${!!s.unsure}">${ICON.tape}<span><b>Not sure?</b><small>${isBook(o) ? 'We’ll measure at your free visit.' : 'We’ll work it out from your photos.'}</small></span>${rd}</button>` : '';
   const enter = `<button class="sz2" data-exact="${o.id}" aria-pressed="${ex}">${ICON.ruler}<span><b>Enter the exact ${Z.unit === 'sq ft' ? 'area' : 'size'}</b><small>Use your measurements.</small></span>${rd}</button>`;
   return offer + `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>
+      ${yardButton(o,s)}
       <div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
         <span class="szimg"><img src="${esc(look[i].img)}" alt="" loading="lazy" decoding="async"></span>
         <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span>${look[i].q === false ? '' : `<small>About ${num(v)} ${esc(unitOf(Z, v))}</small>`}</button>`).join('')}</div>
       <div class="szx${notSure ? '' : ' one'}">${notSure}${enter}</div>
-      ${exact || qe ? `<div class="exact"><label class="small" for="q-${o.id}">${more && !ex ? 'How many exactly?' : ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : ''}`;
+      ${exact || qe ? `<div class="exact"><label class="small" for="q-${o.id}">${more && !ex ? 'How many exactly?' : s.fromMap ? 'Estimated lawn area · edit if needed' : ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : ''}`;
 }
 // a typed size: a whole positive number, with commas as thousands separators allowed (5,000 or 5000). Anything else
 // ("25 x 40", "5k", "-10", text, blank, more than we price online) gets a plain message and changes nothing.
@@ -1060,6 +1173,7 @@ function ansText(l) {
   if (l.byAns === 'visit') a.push('ANSWERS NEED A SITE VISIT');
   if (l.byAns === 'check') a.push('ANSWERS NEED PHOTOS (tight access or a detailed lawn)');
   if (l.s.unsure && l.o.unsureZones && !l.book && !l.check) a.push('ZONE COUNT NOT KNOWN, priced for ' + num(l.q) + ' zones');
+  if (l.s.fromMap) a.push('estimated from map and customer-selected grass coverage');
   if (l.s.shared) a.push('same size as ' + off(l.s.shared).name.toLowerCase());
   return a.length ? ' {' + a.join('; ') + '}' : '';
 }
@@ -1442,7 +1556,7 @@ function renderSent(T, L) {
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
-  $('#again').onclick = () => { resumeCard=false; S.sent = null; S.sel = []; S.view = null; S.saved = null; S.savedKey = ''; S.pair = {}; S.dropped = []; S.emUpd = false; S.emErr = false; S.emOpen = false; S.em = ''; S.mk = false; S.mkTo = ''; S.mkBy = ''; S.remindCopy = false; S.remind = false; S.remindTo = ''; S.filed = false; S.pseq = 0; S.back = false; S.visit = null; S.slots = null; S.exact = {}; S.qErr = {}; S.ans = {}; S.f = { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }; S.linkFail = false; S.undo = null; S.sentChoice = ''; S.started = Date.now(); S.emBusy = false; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
+  $('#again').onclick = () => { yardContact = null; resumeCard=false; S.sent = null; S.sel = []; S.view = null; S.saved = null; S.savedKey = ''; S.pair = {}; S.dropped = []; S.emUpd = false; S.emErr = false; S.emOpen = false; S.em = ''; S.mk = false; S.mkTo = ''; S.mkBy = ''; S.remindCopy = false; S.remind = false; S.remindTo = ''; S.filed = false; S.pseq = 0; S.back = false; S.visit = null; S.slots = null; S.exact = {}; S.qErr = {}; S.ans = {}; S.f = { condition: 'normal', slope: 'flat', access: 'direct', ground: 'normal' }; S.linkFail = false; S.undo = null; S.sentChoice = ''; S.started = Date.now(); S.emBusy = false; stepSent = ''; stepN = 0; stageMax = -1; S.ref = newRef(); S.partials = 0; S.partialKey = ''; S.c = {}; go('need'); };
   $('#prt').onclick = () => print();
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
@@ -1472,9 +1586,10 @@ function bind() {
   document.querySelectorAll('[data-pkundo]').forEach(b => b.onclick = () => { if (S.pkUndo) S.sel = S.pkUndo.sel.map(x => selOf(x, () => 'S')); S.pkUndo = null; render(); });
   document.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.first); s.first = b.dataset.v === '1'; if (s.todo) s.todo.first = false; render(); });
   // a size picture updates the price in place; the customer moves on with Next when they've read it (no automatic advance)
-  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
+  document.querySelectorAll('[data-yard]').forEach(b => b.onclick = () => openYard(b.dataset.yard));
+  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.fromMap = false; s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
   document.querySelectorAll('[data-unsure]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unsure), o = off(s.id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);
-    s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
+    s.fromMap = false; s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
   document.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { const id = b.dataset.ask, v = b.dataset.v, Q = (ON().asks || {})[id]; if (!Q) return;
     if (Q.multi) { const cur = Array.isArray(S.ans[id]) ? S.ans[id] : []; S.ans[id] = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v]; if (!S.ans[id].length) delete S.ans[id]; }
     else S.ans[id] = v;
@@ -1485,9 +1600,9 @@ function bind() {
     keep(); render(); });
   document.querySelectorAll('[data-pref]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pref); s.pref = s.pref === b.dataset.t ? '' : b.dataset.t; render(); });
   document.querySelectorAll('[data-share]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.share), src = S.sel.find(x => x.id === b.dataset.src);
-    if (s && src) { s.shared = src.id; s.noShare = false; s.q = src.q; s.preset = src.preset; s.unsure = false; S.exact[s.id] = false; s.todo = Object.assign(s.todo || {}, { size: false }); delete (S.qErr || {})[s.id]; }
+    if (s && src) { s.shared = src.id; s.noShare = false; s.q = src.q; s.fromMap = !!src.fromMap; s.preset = src.preset; s.unsure = false; S.exact[s.id] = false; s.todo = Object.assign(s.todo || {}, { size: false }); delete (S.qErr || {})[s.id]; }
     render(); });
-  document.querySelectorAll('[data-unshare]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unshare); s.shared = null; s.noShare = true; s.todo = Object.assign(s.todo || {}, { size: true }); render(); });
+  document.querySelectorAll('[data-unshare]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unshare); s.fromMap = false; s.shared = null; s.noShare = true; s.todo = Object.assign(s.todo || {}, { size: true }); render(); });
   document.querySelectorAll('[data-recadd]').forEach(b => b.onclick = () => { const id = b.dataset.recadd;
     add(id); const ns = S.sel.find(x => x.id === id), C = (ON().covers || {})[id];
     // a yearly plan in place of single visits: the lowest level that includes every visit they picked (same price)
@@ -1500,6 +1615,7 @@ function bind() {
     const s = S.sel.find(x => x.id === inp.dataset.q), o = off(s.id), Z = P.sizes[o.size], r = sizeOf(inp.value, LIMIT[o.m] || 100000, Z.unit);
     S.qErr = S.qErr || {};
     // only a confirmed valid size moves the price; anything else is explained at the field and holds Next (OC-11)
+    s.fromMap = false;
     if (r.err) { S.qErr[s.id] = { msg: r.err, raw: String(inp.value).slice(0, 30) }; s.todo = Object.assign(s.todo || {}, { size: true }); }
     else { delete S.qErr[s.id]; const v = r.v; s.q = v; s.unsure = false; s.shared = null; if (s.todo) s.todo.size = false; s.preset = Z.presets.findIndex(p => p[1] === v); }
     render();
@@ -1526,7 +1642,7 @@ function bind() {
   // postal code: updated in place while typing (no re-render), the Next button wakes up once it is complete
   const pc = $('#pc');
   if (pc) {
-    pc.oninput = () => { S.pc = pc.value; const n = pcNorm(S.pc); $('#area').innerHTML = areaLine(n ? areaOf(n) : null, S.pc.trim()); $('#pcerr').textContent = '';
+    pc.oninput = () => { S.pc = pc.value; const n = pcNorm(S.pc); if (yardContact && n !== yardContact.pc) yardContact = null; $('#area').innerHTML = areaLine(n ? areaOf(n) : null, S.pc.trim()); $('#pcerr').textContent = '';
       const nbb = $('#nextb'); if (nbb) { if (n) nbb.removeAttribute('aria-disabled'); else nbb.setAttribute('aria-disabled', 'true'); }
       const sub = $('#bar small'); if (sub) sub.textContent = n ? (areaOf(n).name || n) : 'Enter your postal code'; };
     pc.onchange = () => { const n = pcNorm(pc.value); if (n) { S.pc = n; pc.value = n; keep(); } };
@@ -1562,7 +1678,7 @@ function bind() {
       $('#go').onclick=e=>{if(!sending){if(resumeCard)finishSavedRequest();else submit(e,false);}};
     }else f.onsubmit=e=>{if(resumeCard){e.preventDefault();$('#err').textContent='Choose your original service and timing to continue card setup.';}else submit(e,false);};
     // the contact email follows the "email me this quote" box until the visitor changes it here
-    ['nm', 'ph', 'em', 'ad', 'hr', 'nt'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, hr: heardFrom() }[k];
+    ['nm', 'ph', 'em', 'ad', 'hr', 'nt'].forEach(k => { const el = $('#' + k), mirror = { ad: yardMirror(), em: S.em, hr: heardFrom() }[k];
       if (S.c[k] != null) el.value = S.c[k]; else if (mirror) el.value = mirror;
       el.oninput = el.onchange = () => { S.c[k] = el.value; el.removeAttribute('aria-invalid');
         if (k === 'em') addrChanged(contactEm(), 'contact');
