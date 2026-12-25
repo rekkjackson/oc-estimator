@@ -568,11 +568,15 @@ function openYard(id) {
     controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(),10000);
     try {
-      const res = await fetch('/api/lawn-area',{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
+      const res = await fetch('/api/lawn-area',{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'origin',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({address}),signal:controller.signal});
       if (!res.ok) {
         error.textContent = res.status === 400 ? 'Enter a house number and street, without a unit.' :
           res.status === 422 ? 'No clear match. Check the address or pick a picture.' : 'Map unavailable. Pick a picture or enter a size.';
+        if (location.hostname.endsWith('.oc-quote.pages.dev')) {
+          const why = await res.json().catch(()=>({}));
+          error.textContent += ' (' + [res.status,why.stage,why.reason].filter(Boolean).join(' · ') + ')';
+        }
         return;
       }
       const {open,plan} = await res.json();
