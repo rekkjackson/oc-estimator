@@ -1,8 +1,7 @@
 /* Outside Concepts — strata, commercial and property-manager request (commercial.html).
    No prices: the visitor describes the property and what they need, and the office books a site walk and sends a written
    proposal. Sends kind "commercial" to /api/quote (filed in leads/commercial/ in the private leads repo; the hourly lead
-   intake takes it from there). Same bot check (Turnstile, site key read from prices.json) and the same fallback as the
-   instant quote: if the filer cannot be reached, the request opens in the visitor's own email app.
+   intake takes it from there). Same bot check (Turnstile, site key read from prices.json). A failed request stays on the form for retry.
    OPTS must match COMMERCIAL in functions/api/quote.js (ops/quote/test_filer.mjs checks it). */
 const pageNonce = document.currentScript?.nonce;   // the quote host's security policy only runs scripts carrying it
 'use strict';
@@ -71,24 +70,14 @@ function tsToken() {
 if (API) fetch('prices.json').then(r => r.json()).then(P => tsInit(((P && P.online) || {}).turnstileSiteKey)).catch(() => {});
 
 // ---- send
-function summary(c, p) {
-  return [`STRATA / COMMERCIAL REQUEST ${ref}`, '',
-    `Contact: ${c.nm}${c.role ? ' (' + c.role + ')' : ''}`, c.org && `Organization / strata: ${c.org}`, c.mgmt && `Management company: ${c.mgmt}`, c.ph && `Phone: ${c.ph}`, c.em && `Email: ${c.em}`, '',
-    `Property: ${[p.ad, p.pc].filter(Boolean).join(', ')}`, p.type && `Type: ${p.type}`, p.units && `Units: ${p.units}`, p.grounds && `Grounds: ${p.grounds}`, p.count && `Properties: ${p.count}`, '',
-    `Wants: ${sel.wants.join('; ') || 'not given'}`, sel.timing && `Timing: ${sel.timing}`, p.deadline && `Proposal due: ${p.deadline}`, sel.approval && `Who approves: ${sel.approval}`,
-    $('#ins').checked && 'Needs a certificate of insurance and WorkSafeBC clearance', $('#nt').value.trim() && `Notes: ${$('#nt').value.trim()}`]
-    .filter(x => x !== false && x !== undefined).join('\n');
-}
-const mailto = (subject, text) => 'mailto:' + OFFICE + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text.length > 1800 ? text.slice(0, 1800) + '\n…' : text);
 // inArea: what the server worked out from the postal code. Outside the area, or with no postal code, we don't promise a
 // site walk: we check whether we can help first (OC-17)
-function showDone(c, how, texted, inArea) {
+function showDone(c, texted, inArea) {
   const first = (c.nm.split(/\s+/)[0] || '').slice(0, 30);
   $('#cf').hidden = true;
   const d = $('#done'); d.hidden = false;
   d.innerHTML = `<div class="ok"><h2>Thanks${first ? ', ' + esc(first) : ''}.</h2>` +
-    (how === 'mail' ? `<p>Your email app should have opened with your request. Please press Send there. If it didn’t open, call <a href="tel:${TEL}">${PHONE}</a> or email <a href="mailto:${OFFICE}">${OFFICE}</a>.</p>`
-      : (inArea === false ? `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll check whether we can help with this property and get back to you within one business day.</p>`
+    ((inArea === false ? `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll check whether we can help with this property and get back to you within one business day.</p>`
         : `<p>We have your request (reference <b>${esc(ref)}</b>). We’ll contact you within one business day to set up a site walk, then send you a written proposal.</p>`) + (texted ? `<p>We’ve also sent you a text. Reply to it with photos or questions anytime.</p>` : '')) +
     `<p>Need us sooner? Call <a href="tel:${TEL}">${PHONE}</a>.</p></div>`;
   scrollTo(0, 0);
@@ -110,7 +99,7 @@ $('#cf').addEventListener('submit', async e => {
   if (!p.ad) return bad('#ad', 'Please enter the property address.');
   if (v('#pc') && !PC_RE.test(v('#pc').toUpperCase())) return bad('#pc', 'That postal code doesn’t look right (for example V9P 1A1).');
   if (!sel.wants.length && !v('#nt')) { const w = document.querySelector('[data-many=wants] button'); if (w) w.focus(); err.textContent = 'Choose at least one service (Not sure yet is fine), or describe what you need in the notes.'; return; }
-  const subject = 'Strata / commercial request — ' + (c.org || c.nm), text = summary(c, p);
+  let limited = false;
   sending = true; const btn = $('#go'); btn.disabled = true;
   if (API) {
     err.textContent = 'Sending…';
@@ -118,7 +107,6 @@ $('#cf').addEventListener('submit', async e => {
     // same reference on every attempt, so a request that did arrive is never filed twice
     const payload = { kind: 'commercial', ref, contact: c, property: p, wants: sel.wants, timing: sel.timing, approval: sel.approval, insurance: $('#ins').checked,
       notes: v('#nt').slice(0, 2000), track, page: location.pathname + location.search, elapsedMs: Date.now() - T0, ts, botcheck: v('#hp') };
-    let apiErr = '';
     for (let attempt = 1; attempt <= 2; attempt++) {
       // verification tokens are single-use, including after a failed storage attempt
       if (attempt > 1) payload.ts = await tsToken();
@@ -127,16 +115,20 @@ $('#cf').addEventListener('submit', async e => {
       try {
         const r = await fetch(API, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body });
         clearTimeout(tmo); const j = await r.json().catch(() => ({}));
-        if (r.ok && j.ok) { sending = false; return showDone(c, 'form', j.text === 'sent', j.inArea); }
+        if (r.ok && j.ok === true && j.ref === ref) { sending = false; return showDone(c, j.text === 'sent', j.inArea); }
         if (r.status === 400 && j.error === 'missing scope') { sending = false; btn.disabled = false; return bad('#nt', 'Choose at least one service above (Not sure yet is fine), or describe what you need here.'); }
         if (r.status === 400 && j.error === 'missing contact') { sending = false; btn.disabled = false; return bad('#ph', 'Enter a phone number or email so we can reach you.'); }
-        apiErr = r.status + ' ' + (j.error || ''); again = r.status >= 500;
-      } catch (x) { clearTimeout(tmo); apiErr = x && x.name === 'AbortError' ? 'timed out' : 'network'; again = true; }
+        limited = r.status === 429;
+        again = r.status >= 500;
+      } catch (x) { clearTimeout(tmo); again = true; }
       if (!again || attempt === 2) break;
       err.textContent = 'Weak connection. Trying once more…'; await new Promise(res => setTimeout(res, 1500));
     }
-    location.href = mailto(subject, text + '\n(Website filing failed: ' + apiErr.trim() + ')');
-  } else location.href = mailto(subject, text);
-  sending = false; showDone(c, 'mail');
+  }
+  sending = false; btn.disabled = false;
+  const message = limited ? 'Too many attempts. Please wait a few minutes and try again.'
+    : 'We couldn’t confirm your request. Your details are still here. Try again below.';
+  err.innerHTML = `${message} Or call <a href="tel:${TEL}">${PHONE}</a> with reference ${esc(ref)}.`;
+  err.focus();
 });
 })();

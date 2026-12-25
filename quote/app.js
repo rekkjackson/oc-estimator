@@ -6,8 +6,6 @@
    offerings.json, from past estimates). Each screen is a history entry, so the phone's Back button steps back; choices are
    kept in this tab so a reload or a follow-up link picks up where the visitor left off. */
 'use strict';
-// Optional fallback: a Web3Forms access key sends requests to the office inbox when /api/quote isn't available.
-const WEB3FORMS_KEY = '';
 // On Cloudflare Pages (quote.outsideconcepts.ca / *.pages.dev) requests go to /api/quote, which files them for the office.
 const API = /\.github\.io$/.test(location.hostname) ? '' : '/api/quote';
 const T0 = Date.now();
@@ -642,7 +640,7 @@ function nextSteps(T, L) {
   if (visitIn) st.push({ t: 'Your site visit', d: S.sent.pendingVisit ? 'We’ll check availability and confirm a time with you.' : S.sent.visit ? S.sent.visit + '. We confirm the arrival time.' : 'At a time that suits you.' }, { t: 'Your written price', d: 'Sent after the visit.' });
   if (S.sent.nativeReview) st.push({ t: 'Review your official estimate', d: 'We’ll send your Homeworks estimate. A saved card is required to accept.' }, { t: 'Agree on service', d: 'Work starts after you accept the estimate and we confirm availability.' });
   else if (mowingPaymentScope(L, T)) st.push({ t: 'Office review', d: 'We’ll check your property and send your Homeworks estimate.' }, { t: 'Agree on service', d: 'Work starts after you accept the estimate and we confirm availability.' });
-  else if (!onlyOut) st.push(instant && !T.check.length && !visitIn ? { t: plan ? 'Your first visit' : 'Work day', d: plan ? 'Season visits run ' + SEASON().label + '.' : 'On a date we agree with you.' } : { t: 'Work begins', d: 'Once you’re happy with the price.' });
+  else if (!onlyOut && paidEstimate(L)) st.push({ t: 'Before paid work', d: 'Accept your estimate in Homeworks with a card on file. We’ll confirm a start date with you.' });
   return nextStepsList(st);
 }
 function nextStepsList(st) {
@@ -875,7 +873,17 @@ function mowingPaymentNotice(L, T, timing) {
   if (!mowingPaymentScope(L, T)) return '';
   if (timing === PRICING_ONLY) return '<div class="note" id="payment-method-info"><b>Pricing only.</b> No card is needed to ask for prices.</div>';
   if (cardContactAvailable(L,T)) return ''; // review screen gives the payment terms at the decision
-  return '<div class="note" id="payment-method-info"><b>Card on file when you accept.</b> Save a card securely in Homeworks. No charge to request a quote.</div>';
+  return '<div class="note" id="payment-method-info"><b>Card on file when you accept.</b> Homeworks requires a saved card for paid work. No charge today.</div>';
+}
+function paidEstimate(L) {
+  return projOK() && L.some(l => !l.outside && !l.included && l.id !== 'drainage');
+}
+function contactPaymentNotice(L, T) {
+  const timing = whNow(L);
+  if (mowingPaymentScope(L, T)) return mowingPaymentNotice(L, T, timing);
+  if (timing === PRICING_ONLY || !paidEstimate(L)) return '';
+  const free = freeVisit() && T.book.some(l => !l.outside);
+  return `<p class="nopay" id="acceptance-info">${free ? 'Your site visit is free.' : 'No charge to request a quote.'} A saved card is required when you accept paid work in Homeworks.</p>`;
 }
 function screenPrice(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length;
@@ -984,7 +992,7 @@ function screenBook(h, L, T) {
 function screenContact(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length, onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
   const visitIn = T.book.some(l => !l.outside);
-  const cta = onlyOut ? 'Send my enquiry' : whNow(L) === PRICING_ONLY && !(visitIn && S.visit) ? 'Send my pricing request' : visitIn ? (freeVisit() ? 'Request my free visit' : 'Request my site visit') : instant && !T.check.length ? 'Send my quote request' : 'Send my request';
+  const cta = onlyOut ? 'Send my enquiry' : whNow(L) === PRICING_ONLY && !(visitIn && S.visit) ? 'Send my pricing request' : visitIn ? (freeVisit() ? (instant ? 'Request quote & free visit' : 'Request my free visit') : 'Request my site visit') : instant && !T.check.length ? 'Send my quote request' : 'Send my request';
   const vw = visitIn && S.visit ? (OCQ.visitLabel(P, S.visit.date, S.visit.part) || '') : '';
   const ar = areaOf(pcNorm(S.pc));
   const quick=cardContactAvailable(L,T);
@@ -1017,7 +1025,7 @@ function screenContact(h, L, T) {
       <div id="tsbox" class="verify-inline"></div>
       <div id="err" class="err" role="alert" tabindex="-1"></div>
       <button class="btn" id="card-continue" type="submit" disabled>Email me a code</button>
-      <p class="help center">Verify your email, then add your card on Stripe.</p>
+      <p class="help center">Add your card securely on Stripe now or when you accept in Homeworks.</p>
       <button class="lnk sm" type="button" id="go">${resumeCard?'Finish without a card':'Send request only'}</button>
       <p class="help center">We’ll only contact you about this request unless you opt in.</p>
     </form>`;
@@ -1026,7 +1034,7 @@ function screenContact(h, L, T) {
   h += `<h2>Your details</h2><div class="card mini" id="sending"><span class="l">You’re sending</span>${L.map(l => { const [big, small] = shown(l);
       return `<div class="mrow"><span><b>${esc(l.o.name)}</b> <small>${esc(big)}${small ? ' · ' + esc(small) : ''}</small></span><button class="lnk sm rm" data-rm="${l.o.id}" aria-label="Remove ${esc(l.o.name)}">Remove</button></div>`; }).join('')}
     ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? 'A visit with ' + esc(floorName(T).toLowerCase()) + ' has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
-    <button class="lnk sm" data-addmore="1">+ Add another service</button></div>${mowingPaymentNotice(L, T, whNow(L))}<form class="card" id="req" novalidate>
+    <button class="lnk sm" data-addmore="1">+ Add another service</button></div>${contactPaymentNotice(L, T)}<form class="card" id="req" novalidate>
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
     <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" aria-describedby="reachh">
     <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="reachh">
@@ -1041,7 +1049,7 @@ function screenContact(h, L, T) {
     <label class="chk"><input type="checkbox" id="mk2" ${S.mk && (S.mkBy === 'contact' || mkAddr() === contactEm()) ? 'checked' : ''}> <span>Send me seasonal reminders and offers by email. Unsubscribe any time.</span></label>
     <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="one-time-code" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
     <div id="tsbox" class="verify-inline"></div>
-    <div class="err" id="err" role="alert"></div>
+    <div class="err" id="err" role="alert" tabindex="-1"></div>
     <button class="btn" id="go" style="width:100%;margin-top:6px">${cta}</button>
     ${T.book.some(l => !l.outside) && !freeVisit() ? `<p class="nopay"><b>No payment now.</b> The ${fee()} assessment is paid at the visit and credited in full when you go ahead.</p>` : '<p class="nopay"><b>No payment now.</b> We confirm the details with you before anything is booked.</p>'}
     ${proof('sm')}
@@ -1240,7 +1248,7 @@ async function tsToken(strict=false) {
     if(tsNeedsTap)showCheck();
   });
 }
-let sending = false, apiErr = '';
+let sending = false;
 // ?debug=1 shows each step of a send on screen (for troubleshooting on a phone)
 const DEBUG = params.get('debug') === '1', T1 = Date.now();
 function dbg(m) { if (!DEBUG) return; let el = document.getElementById('dbg'); if (!el) { el = document.createElement('pre'); el.id = 'dbg'; el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;overflow:auto;margin:0;padding:8px;background:#111;color:#9f9;font:12px monospace;z-index:99;white-space:pre-wrap'; document.body.appendChild(el); }
@@ -1327,7 +1335,7 @@ async function submit(e, cardIntent=false) {
   if (!c.ad) return bad('ad', 'Please add the property address.');
   if (!c.pc) { go('where'); return; }
   c.wh = whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
-  apiErr = '';
+  let limited = false;
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   let card=null;
   if(cardIntent===true){
@@ -1370,7 +1378,7 @@ async function submit(e, cardIntent=false) {
         const j = await r.json().catch(() => ({}));
         dbg('filer answered ' + r.status + ' ' + (j.error || (j.ok ? 'ok' : '')));
         // sent: no reminder is needed any more (a copy already asked for still goes)
-        if (r.ok && j.ok) { if (S.filed && S.remind) { S.remind = false; S.remindTo = ''; savePartial({ force: true, done: true }); }
+        if (r.ok && j.ok === true && j.ref === S.ref) { if (S.filed && S.remind) { S.remind = false; S.remindTo = ''; savePartial({ force: true, done: true }); }
           if(card&&j.ref===S.ref&&j.cardSetup?.ref===S.ref&&j.cardSetup.month===card.month){
             // Only the exact server-filed receipt authorizes progression. Keep the capability
             // in this tab, never in the redirect URL. The quote draft is no longer needed.
@@ -1391,30 +1399,21 @@ async function submit(e, cardIntent=false) {
           go('book'); const vb = $('#visit'); if (vb) { vb.insertAdjacentHTML('afterbegin', '<div class="err" role="alert">That site visit time was just taken. Please pick another time, or choose no preference, then send again.</div>'); vb.scrollIntoView({ block: 'center' }); }
           return;
         }
-        apiErr = r.status + ' ' + (j.error || '') + (tsErr ? ' (' + tsErr + ')' : '');
+        limited = r.status === 429;
         again = r.status >= 500;
-      } catch (x) { clearTimeout(tmo); apiErr = (x && x.name === 'AbortError' ? 'timed out after 12 s' : 'network ' + (x && x.message || '')); dbg('send failed: ' + apiErr); again = true; }
+      } catch (x) { clearTimeout(tmo); dbg('send failed'); again = true; }
       if (!again || attempt === 2) break;
       const e3 = $('#err'); if (e3) e3.textContent = 'Weak connection. Trying once more…';
       await new Promise(res => setTimeout(res, 1500));
     }
   }
-  if(card){unlock();err.textContent='We could not confirm that your request was saved. Try sending again with the same reference, or contact our office. No card has been requested by this page.';return;}
-  if (WEB3FORMS_KEY) {
-    err.textContent = 'Sending…';
-    try {
-      const r = await fetch('https://api.web3forms.com/submit', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ access_key: WEB3FORMS_KEY, subject, from_name: 'Outside Concepts instant quote', replyto: c.em || undefined, name: c.nm, email: c.em, phone: c.ph, message: text, botcheck: '' }) });
-      const j = await r.json();
-      if (!j.success) throw new Error(j.message || 'not sent');
-      sending = false; S.sent = { how: 'form', c }; render(); scrollTo(0, 0); return;
-    } catch (x) { unlock(); err.innerHTML = `That didn't send. Please call <a href="tel:${TEL}">${PHONE}</a> or <a href="${mailto(subject, text)}">email it instead</a>.`; return; }
-  }
-  if (apiErr) text += '\n(Website filing failed: ' + apiErr.trim() + ')';
-  location.href = mailto(subject, text);
-  sending = false; S.sent = { how: 'mail', c, subject, text }; render(); scrollTo(0, 0);
+  unlock();
+  // Keep this form and its original reference for a safe retry, including after a lost receipt.
+  const message = limited ? 'Too many attempts. Please wait a few minutes and try again.'
+    : 'We couldn’t confirm your request. Your details are still here. Try again below.';
+  err.innerHTML = `${message} Or call <a href="tel:${TEL}">${PHONE}</a> with reference ${esc(S.ref)}.`;
+  err.focus();
 }
-const mailto = (subject, text) => 'mailto:' + OFFICE + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text.length > 1800 ? text.slice(0, 1800) + '\n…' : text);
 
 // "Add to my calendar" for a requested visit window (a small .ics file; times are local to the property)
 function icsHref(vw) {
@@ -1430,14 +1429,11 @@ function icsHref(vw) {
 function renderSent(T, L) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : (S.sent.nativeReview || mowingPaymentScope(L, T)) ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to confirm and book';
-  let h = S.sent.how === 'form'
-    ? `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`
-    : `<div class="ok" id="done" role="status" tabindex="-1"><b>Almost done: your email app should have opened with your quote.</b><br>Press <b>Send</b> to get it to us. Reference ${S.ref}.</div>
-       <p>Didn't open? <a class="btn ghost" href="${mailto(S.sent.subject, S.sent.text)}">Open email again</a> or call <a href="tel:${TEL}">${PHONE}</a>.</p>`;
+  let h = `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`;
   if (S.sent.how === 'form' && c.wh !== PRICING_ONLY && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
   if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
   else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
-  if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> We’ll confirm your estimate and availability.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
+  if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> We’ll confirm your estimate and availability.</div>'; else if (cardContactAvailable(L,T)) h += '<div class="note">Request only. A saved card is required when you accept in Homeworks.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
   if(S.sent.cardDeferred)h=`<div class="ok" id="done" role="status" tabindex="-1"><b>Request saved. No code sent.</b><p>Card setup couldn’t start. No card was added. We’ll review your request.</p><p>Reference ${esc(S.ref)}</p></div>`;
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;

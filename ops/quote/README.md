@@ -43,7 +43,25 @@ Cloudflare Pages project connected to this repo (no build command, no output dir
 - `_headers` — strict Content-Security-Policy and other headers for /quote/* and /api/*.
 - `functions/_middleware.js` — on `quote.*` the site root redirects to `/quote/`, and only the instant quote's own files are served
   (`/quote/`, `/api/`, `/engine.js`, `/icons/`, `/fonts/`). The estimator, crew apps, price data and ops scripts answer 404 there.
-On GitHub Pages there is no function, so the page falls back to the customer's email app. If the function fails, same fallback.
+
+### Submission and payment checks (Dec 25, 2026)
+
+The Homes and Strata forms keep the customer on the page if the receipt is missing or the reference differs.
+Retry with the same reference. A full visit window prompts another selection. The customer can always call or
+choose the office email link. A failed send never opens a draft or passes contact information to an email app.
+Use the Cloudflare form for intake. Static GitHub Pages cannot file leads.
+
+- A quote, photo review or free assessment needs no card. The drainage assessment by itself is free.
+- For paid residential work, including a service combined with a free visit, the server adds `paymentPolicy`
+  to the office record. This describes a requirement, never a verified card or customer consent.
+- For eligible standalone mowing the customer can choose to save early through Stripe. Check both the Homeworks
+  company and customer payment requirement and the portal flag before proceeding and on return.
+- The customer accepts paid work in Homeworks. Check for the accepted estimate and a current card on the matching
+  customer before sending a crew for paid work, including where an employee recorded approval manually.
+  A quote receipt or a request for a code proves neither. Hold for office review if either is missing.
+- Keep the free commercial site walk separate from the written proposal and approved payment terms.
+- Run `python ops/test/quote_retry_ui.py` with Playwright for the offline failure and retry checks.
+
 The hourly lead intake reads `leads/quotes/` and alerts office@, and lists unfinished quotes (`leads/partial/`) for follow-up.
 
 Photos: tiles with "Our work" use real Outside Concepts job photos (quote/img/, optimized from icons/examples/; decorative

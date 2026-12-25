@@ -69,7 +69,13 @@ with sync_playwright() as p:
   pg.wait_for_selector('#req')
   check(label+' contact disclosure follows timing',pg.locator('#payment-method-info').count()==1 and ('No card is needed to ask for prices' if scenario=='pricing' else 'Card on file when you accept') in pg.locator('#payment-method-info').inner_text())
   for k,v in {'nm':'Synthetic QA','ph':'250 555 0100','em':'qa@example.test','ad':'1 Test Road'}.items():pg.fill('#'+k,v)
-  pg.click('#go');pg.wait_for_selector('#done',timeout=12000)
+  pg.click('#go')
+  if scenario=='mismatch':
+   pg.wait_for_selector('#err:not(:empty)',timeout=12000)
+   check(label+' wrong receipt stays on form without any acceptance claim',not pg.locator('#done').count() and pg.is_enabled('#go') and 'couldn’t confirm' in pg.inner_text('#err') and pg.input_value('#nm')=='Synthetic QA' and not errors)
+   c.close()
+   continue
+  pg.wait_for_selector('#done',timeout=12000)
   text=pg.locator('#app').inner_text(); reqs=pg.evaluate('window.__requests.filter(q=>q.kind===\'quote\')');
   check(label+' exactly one synthetic enquiry',len(reqs)==1)
   check(label+' actual quote payload retained',len(reqs)==1 and reqs[0]['lines'][0]['id']=='mow' and reqs[0]['lines'][0]['price']==(102.7 if scenario=='on-biw' else 79))
@@ -80,7 +86,7 @@ with sync_playwright() as p:
    check(label+' pricing-only payload no visit',reqs[0]['contact']['wh']=='Just getting prices for now' and not reqs[0].get('visit'))
   elif scenario.startswith('on'):
    check(label+' no payment taken and conditional acceptance', 'No payment has been taken' in text and 'accept the estimate' in text and 'confirm availability' in text)
-  if scenario in ('off','mismatch'):
+  if scenario=='off':
    check(label+' default receipt explains office review and card without claiming eligibility', 'Office review' in text and 'Card on file when you accept' in text and 'Your first visit' not in text)
   check(label+' no horizontal overflow',pg.evaluate('document.documentElement.scrollWidth<=innerWidth'))
   check(label+' no page errors',not errors)

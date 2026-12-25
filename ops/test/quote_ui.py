@@ -183,7 +183,7 @@ with sync_playwright() as p:
     pg.locator('.vbtn:not(.none)').first.click()
     pg.wait_for_timeout(200)
     nxt(pg)
-    check('step 6: the requested visit repeated, and the button asks rather than books', 'Requested site visit' in pg.inner_text('#req') and pg.inner_text('#go') == 'Request my free visit', pg.inner_text('#go'))
+    check('step 6: the requested visit repeated, and the button asks rather than books', 'Requested site visit' in pg.inner_text('#req') and pg.inner_text('#go') == 'Request quote & free visit', pg.inner_text('#go'))
     check('step 6: what is being sent is listed, each with Remove', pg.locator('#sending .mrow').count() == 3 and pg.locator('#sending [data-rm]').count() == 3)
     pg.fill('#nm', 'Test Person')
     pg.click('#sending [data-rm=mow]')
