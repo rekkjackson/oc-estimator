@@ -26,7 +26,11 @@ MOCK='''({prices,scenario}) => {
   const q=JSON.parse(opt.body||'{}');window.__requests.push(q);
   const j={ok:true,ref:q.ref,text:'off'};
   if(q.kind==='quote'&&scenario!=='off')j.onboarding='native-estimate-review';
-  if(q.kind==='quote'&&scenario==='mismatch')j.ref='OCQ-000000-WRNG';
+  if(q.kind==='quote'&&scenario==='mismatch'){
+   // Leave the transient progress message visible before the unrelated receipt.
+   await new Promise(resolve=>setTimeout(resolve,250));
+   j.ref='OCQ-000000-WRNG';
+  }
   if(q.kind==='quote'&&scenario==='pricing')j.visitHeld=true; // even contradictory mock receipt cannot suggest a booking
   return new Response(JSON.stringify(j),{headers:{'content-type':'application/json'}});
  };
@@ -71,7 +75,10 @@ with sync_playwright() as p:
   for k,v in {'nm':'Synthetic QA','ph':'250 555 0100','em':'qa@example.test','ad':'1 Test Road'}.items():pg.fill('#'+k,v)
   pg.click('#go')
   if scenario=='mismatch':
-   pg.wait_for_selector('#err:not(:empty)',timeout=12000)
+   # #err also contains the progress message while challenge and storage are pending.
+   pg.wait_for_function("() => !document.querySelector('#go').disabled && document.querySelector('#err').innerText.includes('couldn’t confirm')",timeout=12000)
+   check(label+' one filing attempt with a retained reference',pg.evaluate("() => { const q=window.__requests.filter(x=>x.kind==='quote'); return q.length===1 && document.querySelector('#err').innerText.includes(q[0].ref) }"))
+
    check(label+' wrong receipt stays on form without any acceptance claim',not pg.locator('#done').count() and pg.is_enabled('#go') and 'couldn’t confirm' in pg.inner_text('#err') and pg.input_value('#nm')=='Synthetic QA' and not errors)
    c.close()
    continue
