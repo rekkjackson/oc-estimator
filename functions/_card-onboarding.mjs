@@ -2,7 +2,7 @@
    Every Homeworks write is behind a CAS reservation + shared CRM write gate.
    Unknown outcomes never retry automatically. Existing identities are office-reviewed.
    The private lead repo contains no plaintext Checkout URL or provider session id. */
-import { nativeReviewEligible } from './_native-review.mjs';
+import { instantPricing, exactRequest, paidWorkHold } from './_paid-work.mjs';
 import { oauthConfigured } from './_card-oauth.mjs';
 import { emailReady, mailbox, relayAvailable } from './_card-email.mjs';
 import { cardProvider, tokenReady, PROVIDER_ORIGIN } from './_card-provider.mjs';
@@ -43,16 +43,11 @@ const possibleAddress = (a,c) => !!a && pc(a.zip)===pc(c.postal) && (street([a.s
 function completeContact(c) {
   return !!c && typeof c.name==='string' && norm(c.name).length>=3 && /\S+@[^@\s]+\.[^@\s]{2,}$/.test(mail(c.email)) && /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(mail(c.email)) && typeof c.address==='string' && /\d/.test(c.address) && /[a-zA-Z]{2}/.test(c.address) && !/\b(p\.?\s*o\.?\s*box|post office box|general delivery)\b/i.test(c.address) && /^V9P\d[ABCEGHJ-NPRSTV-Z]\d$/.test(pc(c.postal));
 }
-const cents = v => typeof v==='number' && Number.isSafeInteger(Math.round(v*100)) && Math.abs(v*100-Math.round(v*100))<1e-6 && v>=0 ? Math.round(v*100) : null;
 function validPrice(rec) {
-  const l=rec.lines?.[0], b=rec.billing, e=rec.estimateCheck;
-  if (rec.kind!=='quote'||rec.botCheck!=='passed'||rec.priceCheck!=='ok'||rec.local!==true||!completeContact(rec.contact)||rec.lines?.length!==1||l?.id!=='mow'||l.kind!=='priced'||l.per!=='visit'||!['1w','2w'].includes(l.freq)||l.times!==1||!Number.isSafeInteger(l.q)||l.q<1||rec.visit||!Array.isArray(rec.siteVisit)||rec.siteVisit.length||!Array.isArray(rec.quickCheck)||rec.quickCheck.length||!Array.isArray(rec.outsideArea)||rec.outsideArea.length||!Array.isArray(rec.adjustments)||rec.adjustments.length||!['Start of the season (mid-March)','As soon as possible','Within the next month'].includes(rec.contact.timing)) return false;
-  const p=cents(l.price), f=cents(l.firstCutExtra??0); if(p===null||p<=0||f===null||(l.freq==='2w'&&f!==0))return false;
-  const g=Math.round(p*.05), fg=Math.round(f*.05);
-  return cents(b?.oneTime?.subtotal)===0 && cents(b?.oneTime?.total)===0 && cents(b?.perVisit?.subtotal)===p && cents(b?.perVisit?.gst)===g && cents(b?.perVisit?.total)===p+g && cents(b?.firstVisitExtra?.subtotal)===f && cents(b?.firstVisitExtra?.gst)===fg && cents(b?.firstVisitExtra?.total)===f+fg && e?.adjustmentLines===0 && cents(e.subtotal)===p+f && cents(e.gst)===Math.round((p+f)*.05) && cents(e.total)===p+f+Math.round((p+f)*.05);
+  return completeContact(rec.contact) && instantPricing(rec);
 }
 // Digest covers the server-owned scope and identity, not the browser's displayed text or marketing.
-const snapshot = r => digest(JSON.stringify({ref:r.ref,contact:r.contact,lines:r.lines,billing:r.billing,estimateCheck:r.estimateCheck,adjustments:r.adjustments,priceList:r.priceList,local:r.local,botCheck:r.botCheck,priceCheck:r.priceCheck,visit:r.visit??null,siteVisit:r.siteVisit,quickCheck:r.quickCheck,outsideArea:r.outsideArea}));
+const snapshot = r => digest(JSON.stringify({ref:r.ref,serviceRequested:r.serviceRequested,contact:r.contact,lines:r.lines,billing:r.billing,estimateCheck:r.estimateCheck,adjustments:r.adjustments,priceList:r.priceList,local:r.local,botCheck:r.botCheck,priceCheck:r.priceCheck,visit:r.visit??null,siteVisit:r.siteVisit,quickCheck:r.quickCheck,outsideArea:r.outsideArea}));
 export function cardEnabled(env, url) {
   try {
     return new URL(url).origin === PROVIDER_ORIGIN && env.CARD_ON_FILE_MODE === 'production' &&
@@ -86,7 +81,7 @@ export async function reserveCard(env, request, rec, raw, currentPriceList, now=
   if((rec.contact?.phone && !/^1?[2-9]\d{2}[2-9]\d{6}$/.test(phoneDigits(rec.contact.phone)))||
      raw?.kind!=='quote'||raw.cardConsent?.verifyEmail!==true||!mailbox(rec.contact?.email)||
      raw.contact?.em?.trim()!==rec.contact.email || Object.hasOwn(raw.cardConsent,'pilot'))return null;
-  if (!cardEnabled(env,request.url)||raw?.cardConsent?.version!==CONSENT||raw.cardConsent.accepted!==true||!keyOK(proof)||!validMonth(rec.ref,month)||!nativeReviewEligible({NATIVE_ESTIMATE_HANDOFF:'true'},rec,raw,true,currentPriceList)||!validPrice(rec)) return null;
+  if (!cardEnabled(env,request.url)||raw?.cardConsent?.version!==CONSENT||raw.cardConsent.accepted!==true||!keyOK(proof)||!validMonth(rec.ref,month)||!validPrice(rec)||!exactRequest(rec,raw,currentPriceList)) return null;
   if (!await tokenReady(env,now)) return null;
   return {version:VERSION,consentVersion:CONSENT,consentText:CONSENT_TEXT,consentAt:iso(now),origin:PROVIDER_ORIGIN,state:'reserved',stage:'awaiting-email',emailVerificationRequested:true,crmOwner:'website',proofHash:await proofHash(rec.ref,month,proof),snapshot:await snapshot(rec),updatedAt:iso(now),noCharge:true,officeHold:true};
 }
@@ -98,8 +93,7 @@ export async function cardRetryMarker(env,request,r,q,now=Date.now()){
   if(!cardEnabled(env,request.url)||!['no token','failed verification'].includes(r.botCheck)||
     q.kind!=='quote'||q.cardConsent?.version!==CONSENT||q.cardConsent?.accepted!==true||
     q.cardConsent?.verifyEmail!==true||!keyOK(p)||!validMonth(r.ref,mo)||r.visit||
-    r.contact.timing==='Just getting prices for now'||r.priceCheck!=='ok'||r.lines.length!==1||
-    r.lines[0]?.id!=='mow'||!mailbox(r.contact.email))return null;
+    !validPrice({...r,botCheck:'passed'})||!exactRequest(r,q,r.priceList)||!mailbox(r.contact.email))return null;
   return {proofHash:await proofHash(r.ref,mo,p),expires:now+START_TTL};
 }
 export async function retryCardRecord(prev,candidate,now=Date.now()){
@@ -118,6 +112,7 @@ export async function retryCardRecord(prev,candidate,now=Date.now()){
   const next={...prev,botCheck:candidate.botCheck,cardSetup:m,priorBotCheck:prev.botCheck,
     subject:prev.subject.replace(/^\[REVIEW\] /,'')};
   if(!constantEqual(m.snapshot,await snapshot(next))||!validPrice(next))return null;
+  next.paidWorkHold=paidWorkHold(next);
   delete next.cardRetry;
   return next;
 }
@@ -247,8 +242,11 @@ function customerMatches(c,rec,customerId,propertyId,requireCard){
   return c.hasPaymentMethod===true&&c.paymentMethods.some(x=>x.type==='card'&&cardSummary(x.card));
 }
 function quoteSummary(r){
-  return {ref:r.ref,frequency:r.lines[0].freq,area:r.lines[0].q,perVisit:r.billing.perVisit.total,
-    firstExtra:r.billing.firstVisitExtra.total,firstTotal:r.estimateCheck.total};
+  const mow=r.lines.find(l=>l.id==='mow');
+  const one=r.lines.filter(l=>l.kind==='priced'&&l.id!=='mow');
+  return {ref:r.ref,frequency:mow?.freq,area:mow?.q,perVisit:r.billing.perVisit.total,
+    firstExtra:r.billing.firstVisitExtra.total,firstTotal:r.totals.firstVisit,
+    services:one.map(l=>l.name),oneTime:r.billing.oneTime.total,yearly:r.billing.oneTime.yearly>0};
 }
 const result=(state,rec,extra={})=>({ok:true,state,quote:quoteSummary(rec),...extra});
 const denied=()=>({ok:false,state:'unavailable'});
@@ -259,7 +257,7 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
     const {ref,month,proof,action}=body,path=quotePath(ref,month),now=clock();let cur=await store.read(path);
     if(!cur||cur.rec.ref!==ref||cur.rec.deleted||cur.rec.suppressed||cur.rec.withdrawn)return denied();let rec=cur.rec,m=rec.cardSetup;
     if(m?.version!==VERSION||m.crmOwner!=='website'||m.emailVerificationRequested!==true||m.consentVersion!==CONSENT||m.consentText!==CONSENT_TEXT||m.origin!==PROVIDER_ORIGIN||m.noCharge!==true||!constantEqual(m.proofHash,await proofHash(ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!validPrice(rec)||!Number.isFinite(Date.parse(m.consentAt))||Date.parse(m.consentAt)>now+30000||now-Date.parse(m.consentAt)>STATUS_TTL)return denied();
-    async function update(patch){const next={...rec,cardSetup:{...m,...patch,updatedAt:iso(clock())}};const saved=await store.write(path,next,cur.sha);if(!saved)throw Error('record-conflict');cur=saved;rec=cur.rec;m=rec.cardSetup;return m;}
+    async function update(patch){const next={...rec,cardSetup:{...m,...patch,updatedAt:iso(clock())}};next.paidWorkHold=paidWorkHold(next);const saved=await store.write(path,next,cur.sha);if(!saved)throw Error('record-conflict');cur=saved;rec=cur.rec;m=rec.cardSetup;return m;}
     async function hold(reason,extra={}){try{await update({state:'office_review',stage:'held',reason,officeHold:true,...extra});}catch{/* leave previous durable hold */}return result('office_review',rec);}
     async function gateAcquire(attempt){const g=await store.read(GATE);if(!g||g.rec.version!==GATE_VERSION||g.rec.state!=='free'||!g.sha)return null;return store.write(GATE,{version:GATE_VERSION,state:'busy',owner:ref,attempt,updatedAt:iso(clock())},g?.sha??null);}
     async function gateRelease(g){if(!g||g.rec.owner!==ref||g.rec.state!=='busy')throw Error('gate-unverified');const saved=await store.write(GATE,{version:GATE_VERSION,state:'free',lastOwner:ref,updatedAt:iso(clock())},g.sha);if(!saved)throw Error('gate-release-unverified');}
@@ -267,6 +265,12 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
     if(m.state==='card_saved'){
       if(m.stage!=='verified'||m.providerVerified!==true||m.officeHold!==false||!Number.isFinite(Date.parse(m.verifiedAt))||
          !goodID(m.customerId)||!goodID(m.propertyId)||m.charged!==false||m.accepted!==false)return denied();
+      // A historical receipt cannot stand in for the customer's current card.
+      try{
+        const fresh=await hw.customer(m.customerId);
+        if(!customerMatches(fresh,rec,m.customerId,m.propertyId,true))
+          return hold('current-card-unverified',{providerVerified:false});
+      }catch{return result('office_review',rec);}
       return result('card_saved',rec,{providerVerified:true,verifiedAt:m.verifiedAt});
     }
     async function hostedSetup(approval){

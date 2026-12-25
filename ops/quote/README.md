@@ -54,8 +54,13 @@ Use the Cloudflare form for intake. Static GitHub Pages cannot file leads.
 - A quote, photo review or free assessment needs no card. The drainage assessment by itself is free.
 - For paid residential work, including a service combined with a free visit, the server adds `paymentPolicy`
   to the office record. This describes a requirement, never a verified card or customer consent.
-- For eligible standalone mowing the customer can choose to save early through Stripe. Check both the Homeworks
-  company and customer payment requirement and the portal flag before proceeding and on return.
+- Fully priced V9P mowing, core aeration, fertilization, irrigation plans, startup, tune-up and winterization
+  use secure hosted setup for a service request. Pricing enquiries stay card-free. Offline, unavailable,
+  uncertain or declined setup can never create a paid booking. A visit window covers an assessment only.
+- For instant-priced work, the server writes `paidWorkHold`. A status of `card_required` blocks the paid
+  handoff. A successful provider sync and fresh Homeworks read can move this to `estimate_review_only`.
+  This allows office review only. Both states keep `dispatchAllowed` false. Treat a missing or conflicting
+  value as a hold. The website cannot override a manual calendar action in Homeworks.
 - The customer accepts paid work in Homeworks. Check for the accepted estimate and a current card on the matching
   customer before sending a crew for paid work, including where an employee recorded approval manually.
   A quote receipt or a request for a code proves neither. Hold for office review if either is missing.

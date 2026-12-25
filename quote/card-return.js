@@ -16,9 +16,22 @@
         v.split(/[?#]/,1)[0]===u.origin+u.pathname&&!!match;
     }catch{return false;}
   }
-  function summary(q){if(!q||q.ref!==ctx?.ref||!['1w','2w'].includes(q.frequency)||!Number.isSafeInteger(q.area)||q.area<1||!Number.isFinite(q.perVisit))return '';return `<div class="card-review-service"><div><b>${q.frequency==='2w'?'Biweekly':'Weekly'} mowing</b><span>${esc(q.area.toLocaleString('en-CA'))} sq. ft.</span></div><div class="price">${money(q.perVisit)}<small>per visit incl. GST</small></div></div>${q.firstExtra>0?`<p class="help">First visit: ${money(q.firstTotal)} incl. GST.</p>`:''}<p class="help">Reference ${esc(q.ref)}</p>`;}
+  function summary(q){
+    if(!q||q.ref!==ctx?.ref)return '';
+    let rows='';
+    if(['1w','2w'].includes(q.frequency)&&Number.isSafeInteger(q.area)&&q.area>0&&Number.isFinite(q.perVisit)){
+      rows+=`<div class="card-review-service"><div><b>${q.frequency==='2w'?'Biweekly':'Weekly'} mowing</b><span>${esc(q.area.toLocaleString('en-CA'))} sq. ft.</span></div><div class="price">${money(q.perVisit)}<small>per visit incl. GST</small></div></div>`;
+      if(q.firstExtra>0&&Number.isFinite(q.firstTotal))rows+=`<p class="help">First visit with recovery cut <b>${money(q.firstTotal)}</b> incl. GST.</p>`;
+    }
+    if(Array.isArray(q.services)&&q.services.length&&Number.isFinite(q.oneTime)&&q.oneTime>0){
+      rows+=`<div class="card-review-service"><div><b>${esc(q.services.join(' · '))}</b></div><div class="price">${money(q.oneTime)}<small>${q.yearly?'yearly plan &amp; extras':'one-time'} incl. GST</small></div></div>`;
+    }
+    return rows+`<p class="help">Reference ${esc(q.ref)}</p>`;
+  }
   function draw(state,q,verified){
-    let h='';const end='<p class="help">Your estimate and start date still need confirmation.</p>';
+    let h='';const end=state==='card_saved'&&verified===true
+      ? '<p class="help">Your estimate and start date still need confirmation.</p>'
+      : '<p class="help">No paid work can be booked until your card is verified.</p>';
     if(state==='card_saved'&&verified===true)h=`<div class="status-icon" aria-hidden="true">✓</div><h1>Card saved</h1><p>You haven't been charged for service.</p>${summary(q)}${end}<a class="btn" id="card-done" href="./">Done</a>`;
     else if(state==='pending'||state==='checking'||state==='resume_setup'){
       const ready=state==='resume_setup',pending=state==='pending'&&ctx.stage==='return';

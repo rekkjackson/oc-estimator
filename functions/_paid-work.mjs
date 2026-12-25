@@ -1,0 +1,73 @@
+// Paid work and a free assessment have different gates. No website event accepts an
+// estimate, authorizes dispatch, or grants future permission to charge.
+const instantIds = new Set(['mow','aerate','fert','irrcare','startup','tuneup','winterize']);
+const cents = v => typeof v === 'number' && Number.isSafeInteger(Math.round(v*100)) &&
+  v>=0 && Math.abs(v*100-Math.round(v*100))<1e-6 ? Math.round(v*100) : null;
+function matches(b, amount) {
+  const tax=Math.round(amount*5/100);
+  return cents(b?.subtotal)===amount && cents(b?.gst)===tax && cents(b?.total)===amount+tax;
+}
+
+// Only the server's normalized and independently repriced lines enter this check.
+// Reconcile all amounts to cents, including included visits and the taxable minimum.
+export function instantPricing(r) {
+  if(r?.kind!=='quote'||r.local!==true||r.priceCheck!=='ok'||r.botCheck!=='passed'||r.visit||
+     ![r.siteVisit,r.outsideArea,r.quickCheck].every(a=>Array.isArray(a)&&!a.length)||
+     !Array.isArray(r.lines)||!r.lines.length||r.lines.length>instantIds.size||
+     !Array.isArray(r.adjustments)||r.adjustments.length>1)return false;
+  const recurring=r.lines.some(l=>l?.id==='mow'||l?.id==='irrcare');
+  const timing=r.contact?.timing;
+  if(!(timing===''&&r.serviceRequested===true)&&!['As soon as possible','Within the next month',
+      recurring?'Start of the season (mid-March)':'Next season'].includes(timing))return false;
+  const seen=new Set();let visit=0,extra=0,year=0,once=0;
+  for(const l of r.lines){
+    if(!instantIds.has(l?.id)||seen.has(l.id)||l.answersNeed||l.needsMeasurement||
+       !Number.isSafeInteger(l.q)||l.q<1)return false;
+    seen.add(l.id);
+    if(l.kind==='included'){
+      if(!['startup','tuneup','winterize'].includes(l.id)||l.includedIn!=='irrcare'||
+         !r.lines.some(x=>x.id==='irrcare'&&x.kind==='priced')||l.price!==null)return false;
+      continue;
+    }
+    const amount=cents(l.price),first=cents(l.firstCutExtra??0);
+    if(l.kind!=='priced'||l.times!==1||!amount||first===null)return false;
+    if(l.id==='mow'){
+      if(l.per!=='visit'||!['1w','2w'].includes(l.freq)||(l.freq==='2w'&&first))return false;
+      visit=amount;extra=first;
+    }else{
+      if(first||l.freq||l.per!==(l.id==='irrcare'?'year':'once'))return false;
+      if(l.id==='irrcare')year=amount;else once+=amount;
+    }
+  }
+  const b=r.billing,adj=r.adjustments[0],delta=adj?cents(adj.price):0;
+  if(adj&&(!delta||adj.kind!=='minimum'||adj.quantity!==1||adj.per!=='once'||adj.taxable!==true))return false;
+  return matches(b?.perVisit,visit)&&matches(b?.firstVisitExtra,extra)&&matches(b?.oneTime,once+year+delta)&&
+    cents(b.oneTime.services)===once&&cents(b.oneTime.yearly)===year&&cents(b.oneTime.minimumAdjustment)===delta&&
+    matches(r.estimateCheck,visit+extra+once+year+delta)&&r.estimateCheck.adjustmentLines===r.adjustments.length;
+}
+
+export function exactRequest(r,q,priceList){
+  if(!priceList||r.priceList!==priceList||q.priceList!==priceList||q.visit||
+      !Array.isArray(q.lines)||q.lines.length!==r.lines.length||
+      ![q.book,q.outside,q.check].every(a=>Array.isArray(a)&&!a.length))return false;
+  return r.lines.every((l,i)=>{
+    const x=q.lines[i];
+    if(!x||l.id!==x.id||l.kind!==x.kind||x.q!==l.q||x.needsMeasurement||x.times!==1||
+       (x.freq??null)!==(l.freq??null)||x.per!==l.per)return false;
+    if(l.kind==='included')return x.includedIn===l.includedIn&&x.price==null;
+    return cents(x.price)===cents(l.price)&&cents(x.firstCutExtra??0)===cents(l.firstCutExtra??0);
+  });
+}
+
+// Derive on every save. Never copy a status or an override from the browser.
+// Card verification releases only an office review. Dispatch is a separate decision.
+export function paidWorkHold(r){
+  const ids=r.lines.filter(l=>l.kind==='priced'&&instantIds.has(l.id)).map(l=>l.id);
+  if(!ids.length||r.contact.timing==='Just getting prices for now')return null;
+  const m=r.cardSetup;
+  const verified=m?.state==='card_saved'&&m.stage==='verified'&&m.providerVerified===true&&
+    m.officeHold===false&&m.accepted===false&&m.charged===false&&Number.isFinite(Date.parse(m.verifiedAt))&&
+    Number.isSafeInteger(m.customerId)&&m.customerId>0&&Number.isSafeInteger(m.propertyId)&&m.propertyId>0&&instantPricing(r);
+  return {instantServices:ids,status:verified?'estimate_review_only':'card_required',cardVerified:verified,
+    accepted:false,dispatchAllowed:false,requireCurrentCardBeforeDispatch:true};
+}

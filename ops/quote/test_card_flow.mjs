@@ -106,6 +106,78 @@ async function started(p=payload()){await ready(p);const r=await setup(p);assert
 function unblockCheck(p){stored(p.ref).cardSetup.nextCheckAt=0;}
 let passed=0,failed=0;
 async function test(name,fn){reset();try{await fn();console.log('ok   '+name);passed++;}catch(e){console.error('FAIL '+name+': '+e.message);failed++;}}
+// Priced local orders use identical provider checks whatever the billing period.
+function instant(ids,level='S'){
+  const p=payload(),mow=p.lines[0];
+  p.contact.wh='';
+  p.cardConsent.requestService=true;
+  p.lines=ids.map(id=>{
+    if(id==='mow')return mow;
+    const o=P.offerings.find(o=>o.id===id),t=o.tiers?level:'X';
+    const qty=P.sizes[o.size].presets[0][1],l=OCQ.line(E,o,t,qty,p.f,{});
+    const covered=ids.includes('irrcare')&&P.online.covers.irrcare[level].includes(id);
+    return {id,kind:covered?'included':'priced',name:o.name,per:o.per||'once',t,tier:l.tierName||'',
+      q:qty,unit:P.sizes[o.size].unit,first:false,times:1,freq:null,
+      ...(covered?{includedIn:'irrcare'}:{price:l.sell,parts:l.parts})};
+  });
+  return p;
+}
+const pricedIds=['mow','aerate','fert','irrcare','startup','tuneup','winterize'];
+for(const ids of [...pricedIds.map(x=>[x]), ['mow','aerate'], ['fert','winterize'], pricedIds]){
+  const label=ids.join('+');
+  await test(label+' remains blocked until verified, and never self-accepts or dispatches',async()=>{
+    const p=instant(ids);await ready(p,false);
+    const gate=()=>stored(p.ref).paidWorkHold;
+    assert.equal(gate().status,'card_required');assert.equal(gate().dispatchAllowed,false);
+    assert.equal((await setup(p,'send_code')).body.delivery,'sent');codes.set(p.ref,envelope.code);
+    assert.equal((await setup(p)).body.state,'checkout');assert.equal(gate().cardVerified,false);
+    assert.equal((await setup(p,'check')).body.state,'pending');assert.equal(gate().status,'card_required');
+    cardPresent=true;unblockCheck(p);
+    const result=(await setup(p,'check')).body;
+    assert.equal(result.state,'card_saved');assert.equal(gate().status,'estimate_review_only');
+    assert.equal(gate().dispatchAllowed,false);assert.equal(gate().accepted,false);
+    assert.equal(result.quote.oneTime,stored(p.ref).billing.oneTime.total);
+    assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardSetup'),1);
+  });
+  await test(label+' cannot bypass card with a browser status, copied consent or stale pricing',async()=>{
+    const p=instant(ids);delete p.cardConsent;
+    p.contact.wh='As soon as possible';p.accepted=true;p.paidWorkHold={cardVerified:true,dispatchAllowed:true};
+    p.cardSetup={state:'card_saved',providerVerified:true};
+    const rec=await quote(p);
+    assert(!rec.body.cardSetup);assert(!stored(p.ref).cardSetup);
+    assert.equal(stored(p.ref).paidWorkHold.cardVerified,false);
+    assert.equal(stored(p.ref).paidWorkHold.dispatchAllowed,false);
+    const bad=instant(ids);bad.lines[0].price+=.01;
+    assert(!(await quote(bad)).body.cardSetup);assert.equal(calls.length,0);
+  });
+}
+await test('changing a mixed service quote into an instant checkout cannot include a free assessment',async()=>{
+  const p=instant(['aerate']);p.lines.push({id:'drainage',kind:'siteVisit',q:null});p.book=['drainage'];
+  assert(!(await quote(p)).body.cardSetup);assert.equal(stored(p.ref).paidWorkHold.status,'card_required');
+});
+await test('a removed card changes a saved receipt to a hold on fresh readback',async()=>{
+  const p=await started(instant(['fert']));cardPresent=true;
+  assert.equal((await setup(p,'check')).body.state,'card_saved');
+  readbackPatch={hasPaymentMethod:false,paymentMethods:[]};
+  const result=(await setup(p,'check')).body;
+  assert.equal(result.state,'office_review');assert(!result.providerVerified);
+  assert.equal(stored(p.ref).paidWorkHold.cardVerified,false);
+  assert.equal(stored(p.ref).cardSetup.officeHold,true);
+});
+await test('annual irrigation tiers and standalone minimums reconcile',async()=>{
+  for(const tier of ['F','S','P']){
+    const p=instant(['irrcare','startup','winterize'],tier);await ready(p,false);
+    assert.equal(stored(p.ref).billing.oneTime.yearly,p.lines[0].price);
+  }
+  const a=instant(['aerate']);await ready(a,false);
+  assert.equal(stored(a.ref).billing.oneTime.subtotal,250);
+});
+await test('next season, duplicate services and excluded intents',async()=>{
+  const next=instant(['startup']);next.contact.wh='Next season';await ready(next,false);
+  const repeat=instant(['fert','fert']);assert(!(await quote(repeat)).body.cardSetup);
+  const prices=instant(['fert']);prices.contact.wh='Just getting prices for now';
+  assert(!(await quote(prices)).body.cardSetup);assert(!stored(prices.ref).paidWorkHold);
+});
 for(const ts of ['', 'bad'])await test('incomplete security check holds the same reference until a real retry ('+(ts?'failed':'missing')+')',async()=>{
  const p=payload({over:{ts}});
  const first=await quote(p);assert.equal(first.body.retryCheck,true);assert(!first.body.cardSetup);assert(!envelope);

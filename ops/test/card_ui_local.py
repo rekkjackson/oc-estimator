@@ -113,6 +113,26 @@ with sync_playwright() as p:
   last=pg.evaluate("window.__requests.filter(q=>q.kind==='partial').at(-1)")
   check('legacy restore copy='+str(copied)+' clears retired consent',last['seq']>7 and last['reminder'] is False and not last.get('reminderEmail') and last['wantsCopy']==copied and (not copied or last['copyEmail']=='copy@example.test'))
   check('legacy restore has no errors and no removed checkbox',not errors and pg.locator('#rm2').count()==0);c.close()
+ # Every supported service uses the same consent and never turns the alternate CTA into an order.
+ for group in [['mow'],['aerate'],['fert'],['irrcare'],['startup'],['winterize'],['tuneup'],['mow','aerate','irrcare','tuneup','fert']]:
+  c,pg,errors=page(320)
+  pg.evaluate("""ids=>{cardAvailable=true;S.pc='V9P 2M9';for(const id of ids)add(id);
+    S.sel.forEach(l=>l.todo={});S.ans={lawnlook:'open',reach:'yes'};S.c.wh='';go('contact')}""",group)
+  label=' + '.join(group)
+  check(label+' offers setup without a start date and disables it before consent',
+        pg.locator('#card-consent').count()==1 and not pg.is_checked('#card-consent') and pg.is_disabled('#card-continue'))
+  check(label+' alternate is explicitly pricing only', pg.inner_text('#go')=='Just send a pricing enquiry')
+  check(label+' fits mobile review and keeps GST',pg.evaluate("document.documentElement.scrollWidth<=innerWidth") and 'GST' in pg.inner_text('#sending'))
+  fill(pg);pg.check('#card-consent');pg.click('#card-continue')
+  pg.wait_for_function('window.__nav.length===1')
+  q=quotes(pg)
+  check(label+' submits service intent with no acceptance or visit',len(q)==1 and q[0]['cardConsent'].get('requestService') is True and
+        q[0]['contact']['wh']=='' and not q[0].get('accepted') and not q[0].get('visit') and [row['id'] for row in q[0]['lines']]==group and not errors)
+  c.close()
+ c,pg,errors=page(390);seed(pg);fill(pg);pg.check('#card-consent');pg.click('#go');pg.wait_for_selector('#done')
+ q=quotes(pg)
+ check('choosing pricing even after checking consent suppresses all setup and service timing',len(q)==1 and not q[0].get('cardConsent') and q[0]['contact']['wh']=='Just getting prices for now' and 'Pricing enquiry only' in pg.inner_text('#app') and not errors)
+ c.close()
  for sc in ['pricing','mixed','outside','busy']:
   c,pg,errors=page(390);seed(pg,sc);check(sc+' scope cannot enter direct setup',pg.locator('#card-consent,#card-continue').count()==0);c.close()
  for variant in ['later','mismatch']:
