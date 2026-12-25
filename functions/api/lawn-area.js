@@ -32,9 +32,17 @@ async function boundedJSON(source, cap, code) {
 }
 async function query(layer, params, fetcher, signal) {
   const args = new URLSearchParams({ f:'json', returnGeometry:'true', outSR:EPSG, resultRecordCount:80, ...params });
-  const response = await fetcher(ROOT + layer + '/query?' + args, {redirect:'error', signal});
+  // Workers with older compatibility dates support manual redirects. Reject any non-2xx response.
+  const url = new URL(ROOT + layer + '/query');
+  url.search = args.toString();
+  let response;
+  try {
+    response = await fetcher(url.toString(), {headers:{Accept:'application/json'},redirect:'manual',signal});
+  } catch {
+    fail(503,signal.aborted ? 'timeout' : 'fetch');
+  }
   if (!response.ok) fail(503,'upstream-'+response.status);
-  const data = await boundedJSON(response, 1048576, 503);
+  const data = await boundedJSON(response, 1048576, 503).catch(()=>fail(503,'payload'));
   if (data?.error) fail(503,'provider-'+Number(data.error.code || 0));
   if (!Array.isArray(data?.features)) fail(503,'data');
   if (data.exceededTransferLimit || data.features.length >= 80) fail(503,'capacity');
@@ -152,7 +160,7 @@ export async function onRequest({request}) {
     if (typeof data?.address !== 'string' || Object.keys(data).length !== 1) return reply(400);
     stage = 'limit';
     if (await limited(request)) return reply(429);
-    return reply(200,await scanArea(data.address,fetch,step=>{stage=step;}));
+    return reply(200,await scanArea(data.address,(url,opts)=>fetch(url,opts),step=>{stage=step;}));
   } catch (e) {
     const status = [400,422].includes(e?.status) ? e.status : 503;
     const reason = e?.reason || (e instanceof TypeError ? 'network' : 'unavailable');

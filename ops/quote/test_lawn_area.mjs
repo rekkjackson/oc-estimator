@@ -8,7 +8,8 @@ const lot = {...rect(0,0,20,35),attributes:{HOUSE:123, STREET:'EXAMPLE STREET',U
 const home = rect(2,10,10,12), shed = rect(14,20,2,3);
 let calls = 0;
 function service(lots,buildings,meta={}) {
-  return async path => {
+  return async (path, options) => {
+    assert.equal(options.redirect, "manual");
     calls++;
     const url=new URL(path), query=url.searchParams;
     assert.equal(url.hostname,'services7.arcgis.com');
