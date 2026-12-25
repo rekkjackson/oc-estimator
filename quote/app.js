@@ -327,12 +327,26 @@ function asks(l) {
 }
 // the details screens in order: one per service with questions, then the yard questions if a priced service uses them
 // what is still unanswered on a service's details screen ('' when nothing)
-function pending(l) { const a = asks(l), t = l.s.todo || {}; return !a ? '' : a.size && t.size ? 'size' : a.first && t.first ? 'first' : OCQ.unanswered(P, l.o, S.ans).length ? 'ask' : ''; }
-function detailSteps() { const out = lines().filter(asks).map(l => l.id); if (factorsNeeded().length) out.push('yard'); return out; }
+function pending(l) {
+  const a = asks(l), t = l.s.todo || {};
+  if (!a) return '';
+  if (a.size && t.size) return 'size';
+  if (OCQ.unanswered(P, l.o, S.ans).length) return 'ask';
+  return a.first && t.first ? 'first' : '';
+}
+// For mowing alone, show slope beside the mowing questions. Keep one shared yard step for mixed requests.
+function inlineSlope(factors) {
+  return S.sel.length === 1 && S.sel[0].id === 'mow' && factors.length === 1 && factors[0] === 'slope';
+}
+function detailSteps() {
+  const out = lines().filter(asks).map(l => l.id), factors = factorsNeeded();
+  if (factors.length && !inlineSlope(factors)) out.push('yard');
+  return out;
+}
 
 // ---- navigation: each screen (and each details screen) is a history entry
 function go(st, di, replace) {
-  S.undo = null; S.pkUndo = null; S.pkAsk = false; S.covNote = null; S.step = st; S.di = di || 0; S.emOpen = false;
+  S.sizeEdit = null; S.undo = null; S.pkUndo = null; S.pkAsk = false; S.covNote = null; S.step = st; S.di = di || 0; S.emOpen = false;
   if (S.step === 'details' && !detailSteps().length) { S.step = STEPS[STEPS.indexOf('details') + (STEPS.indexOf(st) >= STEPS.indexOf(currentFrom) ? 1 : -1)] || 'price'; S.di = 0; }
   try { history[replace ? 'replaceState' : 'pushState']({ st: S.step, di: S.di }, ''); } catch (x) { /* history not available */ }
   render(); scrollTo(0, 0); step();
@@ -380,11 +394,13 @@ function tile(o) {
 // progress and the step's own Back link (the browser's Back does the same)
 function head() {
   const ds = detailSteps();
-  const i = STEPS.indexOf(S.step), frac = ((i + (S.step === 'details' && ds.length ? (S.di + 1) / ds.length : 1)) / STEPS.length) * 100;
-  // the six stages by name, always the same six (a stage skipped for this quote, like Details for a project, shows as done)
-  const flow=S.sel.length===1&&S.sel[0].id==='mow'&&['price','contact'].includes(S.step)&&mowingPaymentScope(lines(),OCQ.totals(P,lines()))?STEPS.filter(x=>x!=='book'):STEPS;
-  const at = flow.indexOf(S.step), stages = `<ol class="stages" aria-label="Stages">${flow.map((k, j) => `<li class="${j < at ? 'done' : j === at ? 'on' : ''}"${j === at ? ' aria-current="step"' : ''}>${esc(STAGE_SHORT[k])}</li>`).join('')}</ol>`;
-  return `<div class="stephd">${S.step !== 'need' ? '<button class="lnk backl" data-back="1">‹ Back</button>' : '<span></span>'}<span class="stepn">${esc(STEP_NAME[S.step])}</span></div>
+
+  // Timing is part of the estimate on the short mowing path.
+  const flow=S.sel.length===1&&S.sel[0].id==='mow'&&['details','price','contact'].includes(S.step)&&mowingPaymentScope(lines(),OCQ.totals(P,lines()))?STEPS.filter(x=>x!=='book'):STEPS;
+  const at = flow.indexOf(S.step);
+  const frac = 100 * (at + (S.step === 'details' && ds.length ? (S.di + 1)/ds.length : 1)) / flow.length;
+  const stages = `<ol class="stages" aria-label="Stages">${flow.map((k, j) => `<li class="${j < at ? 'done' : j === at ? 'on' : ''}"${j === at ? ' aria-current="step"' : ''}>${esc(STAGE_SHORT[k])}</li>`).join('')}</ol>`;
+  return `<div class="stephd">${S.step !== 'need' ? '<button class="lnk backl" data-back="1">‹ Back</button>' : S.view && S.view !== 'all' ? '<button class="lnk backl" data-need="">‹ All categories</button>' : '<span></span>'}<span class="stepn">${esc(STEP_NAME[S.step])}</span></div>
     <div class="prog" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(frac)}"><i style="width:${frac.toFixed(1)}%"></i></div>${stages}`;
 }
 function renderInner() {
@@ -414,7 +430,7 @@ function renderInner() {
   if ($('#req')) tsInit();
   const b = $('#bar');
   if (!bar) b.hidden = true;
-  else { b.hidden = false; b.innerHTML = `<div class="in"><div class="t" aria-live="polite">${bar.main ? `<b>${bar.main}</b>` : ''}<small>${bar.sub || ''}</small></div><button class="btn" id="nextb" type="button"${bar.off ? ' aria-disabled="true"' : ''}>${esc(bar.btn || 'Next')}</button></div>`; }
+  else { b.hidden = false; b.innerHTML = `<div class="in"><div class="t" aria-live="polite">${bar.main ? `<b>${bar.main}</b>` : ''}<small>${bar.sub || ''}</small></div><button class="btn" id="nextb" type="button"${bar.guide ? ' data-guide="1"' : ''}${bar.off ? ' aria-disabled="true"' : ''}>${esc(bar.btn || 'Next')}</button></div>`; }
   bind();
 }
 // what the bottom bar shows from screen 3 on: the instant total, or the range, or the visit
@@ -451,17 +467,28 @@ function needPicture(n) {
   return `<picture>${thumb}<img src="${esc(sized(n.img, 480))}" alt="" width="512" height="384" decoding="async" fetchpriority="low" style="object-position:${esc(n.imgPos || 'center')}"></picture>`;
 }
 // ---- 1: what do you need? six problem tiles, each opens a short list of services; "browse all" keeps the full menu
+const serviceMenu = {
+  season: ['Season plans', 'Mowing, beds & sprinklers'],
+  lawn: ['Lawn care', 'Mowing, feeding & repair'],
+  gardens: ['Gardens & trees', 'Beds, hedges & pruning'],
+  cleanup: ['Yard cleanup', 'Spring, fall & storm debris'],
+  irrigation: ['Irrigation', 'Start-ups, care & winterizing'],
+  project: ['New projects', 'Patios, walls & planting']
+};
 function screenNeed(h) {
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started.</div>`;
   if (S.linkFail && !S.sel.length) h += `<div class="note back" role="status">That link couldn’t reopen a saved quote, so this is a new quote. Pick what you need below, or call <a href="tel:${TEL}">${PHONE}</a>.</div>`;
-  const NEEDS = ON().needs || [];
+  const NEEDS = (ON().needs || []).slice().sort((a,b) => Number(b.id === 'lawn') - Number(a.id === 'lawn'));
   if (S.view === 'linked') S.view = 'all';
   if (S.view == null || (S.view && S.view !== 'all' && !NEEDS.some(n => n.id === S.view))) S.view = S.sel.length || !NEEDS.length ? 'all' : '';
   const need = S.view && S.view !== 'all' && NEEDS.find(n => n.id === S.view);
   if (S.view === '') {
     // the opening question (the banner shows it on the first visit; the heading stays for screen readers and returning visitors)
     h += `<h2 class="needq">What’s your Outside Concept?</h2><p class="needlead">Tap what you’d love for your yard.</p>`;
-    h += `<div class="needs">` + NEEDS.map(n => `<button class="need" data-need="${esc(n.id)}"><span class="ph">${needPicture(n)}</span><span class="nt"><b>${esc(n.title)}</b><small>${esc(n.sub || '')}</small></span></button>`).join('') + `</div>`;
+    h += '<div class="service-prompt">What can we help with?</div><div class="needs">' + NEEDS.map(n => {
+      const [title, sub] = serviceMenu[n.id] || [n.title,n.sub || ''];
+      return `<button class="need" data-need="${esc(n.id)}"><span class="ph">${needPicture(n)}</span><span class="nt"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="next-arr" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15 15 5M5 5h10v10"/></svg></span></button>`;
+    }).join('') + '</div>';
     if (springOn()) h += `<div class="spring">🌱 ${esc(ON().spring.text)}</div>`;
     h += `<p class="browse"><button class="lnk" data-need="all">Know what you want? Browse all services ›</button></p>`;
     // stratas, commercial properties and property managers: no prices, a site walk and a written proposal (commercial.html)
@@ -469,8 +496,9 @@ function screenNeed(h) {
   }
   if (need) {
     const ids = need.ids.filter(off), pk = ON().package;
-    h += `<div class="needhd"><button class="lnk" data-need="">‹ Something else</button><h2>${esc(need.title)}</h2>${need.note ? `<div class="note">${esc(need.note).replace(PHONE, `<a href="tel:${TEL}">${PHONE}</a>`)}</div>` : ''}<p>Tap everything you’d like priced. You can pick more than one.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
-    h += `<div class="tiles">` + ids.map(id => tile(off(id))).join('') + `</div>`;
+    if (need.id === 'lawn') ids.sort((a,b) => Number(b === 'mow') - Number(a === 'mow'));
+    h += `<div class="needhd"><h2>${esc(need.id === 'lawn' ? 'Lawn care' : need.title)}</h2>${need.note ? `<div class="note">${esc(need.note).replace(PHONE, `<a href="tel:${TEL}">${PHONE}</a>`)}</div>` : ''}<p>Pick one or more services.</p>${need.pkg ? `<p>${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>` : ''}</div>`;
+    h += `<div class="tiles group-${esc(need.id)}">` + ids.map(id => tile(off(id))).join('') + `</div>`;
     if (need.pkg && pk) h += pkButton();
     if (need.pkg) h += timeline(tlRows([...ids, ...(pk ? pk.ids : [])]), 'Your season at a glance');
     h += baBlock(baFor(null, need.id), 2, 'Recent work');
@@ -494,22 +522,26 @@ function screenNeed(h) {
     h += `</details>`;
   }
   const n = S.sel.length;
-  return { h, bar: S.view === '' && !n ? null : { main: n ? n + (n === 1 ? ' service' : ' services') : '', sub: n ? esc(listOf(S.sel.map(x => off(x.id).name))) : 'Tap a service to start', btn: 'Next', off: !n } };
+  return { h, bar: S.view === '' && !n ? null : { main: n ? n + (n === 1 ? ' service' : ' services') : '', sub: n ? esc(listOf(S.sel.map(x => off(x.id).name))) : 'Tap a service to start', btn: n ? (pcNorm(S.pc) ? 'Continue' : 'Next') : 'Next', off: !n } };
 }
 
 // ---- 2: where is the property? decides instant price, range or outside the area
 function areaLine(ar, raw) {
-  if (!raw) return `Instant prices in ${esc(LOCAL_NAME())}. Nanaimo to Qualicum Beach: prices from photos or a free visit.`;
+  if (!raw) return 'We’ll check service availability and pricing for your area.';
   if (!ar) return raw.replace(/\s/g, '').length >= 6 ? 'That postal code doesn’t look right (example: V9P 1A1).' : '';
-  if (LOCAL().includes(raw.toUpperCase().replace(/\s/g, '').slice(0, 3))) return `✓ ${esc(ar.name)}: our crews are in your area every week. Instant prices, and site visits are free.`;
+  if (LOCAL().includes(raw.toUpperCase().replace(/\s/g, '').slice(0, 3))) return `✓ We serve ${esc(ar.name)}. Instant prices and free site visits.`;
   return ar.served ? `✓ ${esc(ar.name)}: we work in your area. We price maintenance from a few photos of your yard${ON().assessFree ? ', and site visits are free' : ''}.` : `${ar.name ? esc(ar.name) + ': w' : 'W'}e'll confirm we can get to you and take a quick look before pricing.`;
 }
 function screenWhere(h) {
   const pcN = pcNorm(S.pc);
-  h += `<h2>Where is the property?</h2><div class="card">
+  const first = off(S.sel[0].id);
+  const summary = S.sel.length > 1 ? first.name + ' + ' + (S.sel.length-1) + ' more' : first.name;
+  h += `<h2>Where is the property?</h2><div class="card location-card">
+    <div class="job-preview">${first.img ? `<img src="${esc(sized(first.img,480))}" alt="" width="96" height="72">` : ''}
+    <span><small>Your selection</small><b>${esc(summary)}</b></span><button class="lnk sm" type="button" data-back="1">Edit</button></div>
     <label class="l" for="pc">Postal code</label><input class="f pcin" id="pc" autocomplete="postal-code" autocapitalize="characters" maxlength="10" placeholder="V9P 1A1" value="${esc(S.pc)}" enterkeyhint="next">
     <div id="area" class="help" aria-live="polite">${areaLine(pcN ? areaOf(pcN) : null, S.pc)}</div><div class="err small" id="pcerr" role="alert"></div>
-    <p class="help">We use this to show prices for your area. We send your name, phone and address only when you submit the request.</p></div>`;
+    <p class="help">Your name, phone and address are sent only when you submit the request.</p></div>`;
   return { h, bar: { main: '', sub: pcN ? esc(areaOf(pcN).name || pcN) : 'Enter your postal code', btn: 'Next', off: !pcN } };
 }
 
@@ -538,7 +570,7 @@ function sizeBlock(o, s, a) {
   const q = o.sizeQ || Z.q || Z.label, lg = o.sizeLegend || Z.legend, legend = lg ? `<span class="legend"><i aria-hidden="true"></i>${esc(lg)}</span>` : '';
   const notSure = a.unsure ? `<button class="sz2" data-unsure="${o.id}" aria-pressed="${!!s.unsure}">${ICON.tape}<span><b>Not sure?</b><small>${isBook(o) ? 'We’ll measure at your free visit.' : 'We’ll work it out from your photos.'}</small></span>${rd}</button>` : '';
   const enter = `<button class="sz2" data-exact="${o.id}" aria-pressed="${ex}">${ICON.ruler}<span><b>Enter the exact ${Z.unit === 'sq ft' ? 'area' : 'size'}</b><small>Use your measurements.</small></span>${rd}</button>`;
-  return offer + `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>
+  return offer + `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">${o.id === 'mow' ? 'Only the grass, not beds or driveway. Pick the closest size.' : 'Pick the closest match. A rough guess is fine.' + (Z.help ? ' ' + esc(Z.help) : '')}</p></div>${legend}</div>
       <div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
         <span class="szimg"><img src="${esc(look[i].img)}" alt="" loading="lazy" decoding="async"></span>
         <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span>${look[i].q === false ? '' : `<small>About ${num(v)} ${esc(unitOf(Z, v))}</small>`}</button>`).join('')}</div>
@@ -723,13 +755,16 @@ function confirmHow(l) {
   if (l.check) return l.o.photo || l.byAns ? 'We confirm the price from a few photos you text us after sending (no charge).' : `Outside ${esc(LOCAL_NAME())} we confirm the price from a few photos (no charge).`;
   return '';
 }
+function factorQuestions(fq) {
+  return fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><span class="l">${esc(F.label)}</span><div class="opts fps" role="group" aria-label="${esc(F.label)}">${F.opts.map(([v, t]) => { const [a, b] = String(t).split(' — ');
+      return `<button class="fp" data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${FPIC[k + ':' + v] ? svgI(FPIC[k + ':' + v], 'fpi', '0 0 64 40') : ''}<b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ''}</button>`; }).join('')}</div></div>`; }).join('');
+}
 function screenDetails(h, L) {
   const ds = detailSteps(), id = ds[S.di];
   if (id === 'yard') {
     const fq = factorsNeeded();
     const who = L.filter(l => !l.book && !l.check && (l.o.factors || []).some(k => fq.includes(k))).map(l => l.name);
-    h += `<h2>${fq.includes('slope') && fq.includes('access') ? 'Slope and access' : 'About the yard'}</h2><p class="help">These apply to ${esc(listOf(who))}.</p><div class="card">${fq.map(k => { const F = P.factorLabels[k]; return `<div class="q"><span class="l">${esc(F.label)}</span><div class="opts fps" role="group" aria-label="${esc(F.label)}">${F.opts.map(([v, t]) => { const [a, b] = String(t).split(' — ');
-      return `<button class="fp" data-f="${k}" data-v="${v}" aria-pressed="${S.f[k] === v}">${FPIC[k + ':' + v] ? svgI(FPIC[k + ':' + v], 'fpi', '0 0 64 40') : ''}<b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ''}</button>`; }).join('')}</div></div>`; }).join('')}
+    h += `<h2>${fq.includes('slope') && fq.includes('access') ? 'Slope and access' : 'About the yard'}</h2><p class="help">These apply to ${esc(listOf(who))}.</p><div class="card">${factorQuestions(fq)}
       <p class="help">These change the time on site, so they change the price.</p></div>`;
     return { h, bar: Object.assign(barSum(L, OCQ.totals(P, L)), { btn: outcomeBtn(L) }) };
   }
@@ -742,8 +777,17 @@ function screenDetails(h, L) {
   if (l.book || l.check) h += `<p class="help">${confirmHow(l)}</p>`;
   if (o.includes && !o.incl) h += `<p class="inc"><span aria-hidden="true">✓</span> ${esc(o.includes)}</p>`;
   if (a.twice) h += `<div class="q"><span class="l">How many cleanups?</span><div class="opts" role="group" aria-label="How many cleanups"><button data-times="${o.id}" data-v="1" aria-pressed="${(s.times || 1) === 1}">Once</button><button data-times="${o.id}" data-v="2" aria-pressed="${s.times === 2}">Spring and fall (2 visits)</button></div></div>`;
-  if (a.size) h += sizeBlock(o, s, a);
-  if (a.qs && a.qs.length) h += askBlock(l, a);
+  const oneLawn = o.id === 'mow' && S.sel.length === 1;
+  const folded = oneLawn && todo !== 'size' && !s.unsure && !s.shared && S.sizeEdit !== s && !S.exact[id] && s.preset >= 0;
+  if (folded) {
+    const Z = P.sizes[o.size];
+    h += `<button type="button" class="size-choice" data-resize="${o.id}"><span><small>Lawn size</small><b>${esc(Z.presets[s.preset][0])} · ${num(s.q)} sq ft</b></span><span>Change</span></button>`;
+  } else if (a.size) h += sizeBlock(o, s, a);
+  if (a.qs && a.qs.length && !(oneLawn && todo === 'size')) h += askBlock(l, a);
+  if (oneLawn && todo !== 'size') {
+    const factors = factorsNeeded();
+    if (inlineSlope(factors)) h += factorQuestions(factors);
+  }
   if (a.pref) h += prefBlock(o, s);
   if (l.fx.depth && o.m === 'area' && !s.unsure && todo !== 'size') { const [d0, d1] = l.fx.depth, yd = d => (s.q * d / 324).toFixed(1);
     h += `<p class="help mat">About <b>${yd(d0)} to ${yd(d1)} yd³</b> of mulch for ${num(s.q)} sq ft (${d0} to ${d1} in of new mulch). Mulch works best about 2 to 3 in deep in all, kept clear of stems and trunks, so we check what’s there before adding more.${d1 < 3 && l.range ? ' The typical range assumes about 3 in, so a top-up often comes in lower.' : ''}</p>`; }
@@ -756,15 +800,16 @@ function screenDetails(h, L) {
   if (a.freq) h += `<div class="q"><span class="l">How often?</span><div class="opts" role="group" aria-label="How often"><button data-freq="${o.id}" data-v="1w" aria-pressed="${l.freq !== '2w'}">Weekly · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '1w' }).sell)}</button><button data-freq="${o.id}" data-v="2w" aria-pressed="${l.freq === '2w'}">Every 2 weeks · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '2w' }).sell)}</button></div>
     ${l.freq === '2w' ? `<p class="help">Every two weeks the grass is longer at each visit, so each visit is 1.3× the weekly price. No extra first-cut charge.</p>` : ''}</div>`;
   if (a.first) h += `<div class="q first"><span class="l">Is this the first cut of the season, or has it been more than two weeks?</span>
-    <div class="opts" role="group" aria-label="First cut of the season"><button data-first="${o.id}" data-v="1" aria-pressed="${todo !== 'first' && !!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${todo !== 'first' && !l.first}">No, it's been cut recently</button></div>
-    <p class="help"><b>Regular visits ${money(l.sell)}.</b> If the grass is long, the first visit is ${money(l.firstSell || l.sell * 1.5)} (1.5×, once), because long grass takes extra passes, more trimming and more cleanup.</p></div>`;
+    <div class="opts" role="group" aria-label="First cut of the season"><button data-first="${o.id}" data-v="1" aria-pressed="${!(s.todo && s.todo.first) && !!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${!(s.todo && s.todo.first) && !l.first}">No, it's been cut recently</button></div>
+    <p class="help"><b>Regular visits ${money(l.sell)}.</b> For long grass, the first visit is ${money(l.firstSell || l.sell * 1.5)} (1.5×, once).</p></div>`;
   if (!l.book && !l.check && o.per === 'visit') h += seasonLine(l);
   }
   h += `<div class="err small" id="dterr" role="alert"></div>` + included(o, s) + baBlock(baFor(o.id), 1, 'Our work');
   h += `<p class="rmrow"><button class="lnk sm rm" data-rm="${o.id}">Don’t want ${esc(o.name.toLowerCase())}? Remove it</button></p>`;
   h += (l.flags && l.flags.length ? `<div class="note">${l.flags.map(esc).join('<br>')}</div>` : '') + `</div>`;
   const last = S.di + 1 >= ds.length, sum = !l.book && !l.check && (T.once.total || T.visit.total) ? barSum(L, T) : { main: esc(big), sub: esc(small) };
-  return { h, bar: todo ? { main: '', sub: todo === 'size' ? 'Pick the closest size' + (a.unsure ? ' or Not sure' : '') : todo === 'ask' ? 'Answer the questions above' : 'Is the grass long?', btn: last ? outcomeBtn(L) : 'Next', off: true }
+  const hint = oneLawn && todo && todo !== 'size' && !l.book && !l.check ? esc(big) : '';
+  return { h, bar: todo ? { main: hint, sub: hint ? 'per visit, plus GST' : todo === 'size' ? 'Pick the closest size' + (a.unsure ? ' or Not sure' : '') : todo === 'ask' ? 'Answer the questions above' : 'Is the grass long?', btn: hint ? 'Next question' : last ? outcomeBtn(L) : 'Next', guide: !!hint, off: !hint }
     : Object.assign(sum, { btn: last ? outcomeBtn(L) : nextName(ds[S.di + 1]) }) };
 }
 // a yearly plan against booking the same visits one at a time (offering "compare": { level: { visit id: count } }), at
@@ -792,7 +837,7 @@ function nextName(id) { return id === 'yard' ? 'Next: about the yard' : id && of
 function askBlock(l, a) {
   return a.qs.filter(q => OCQ.askOn(q, S.ans)).map(q => { const v = S.ans[q.id], on = x => q.multi ? Array.isArray(v) && v.includes(x) : v === x;
     const notes = q.opts.filter(x => on(x[0]) && x[2] && x[2].note).map(x => x[2].note);
-    return `<div class="q ask${q.if ? ' fu' : ''}" id="ask-${q.id}"><span class="l">${esc(q.q)}${q.req ? '' : ' <span class="muted small">(optional)</span>'}</span>${q.help ? `<p class="help">${esc(q.help)}</p>` : ''}
+    return `<div class="q ask${q.multi ? ' multi' : ''}${q.if ? ' fu' : ''}" id="ask-${q.id}"><span class="l">${esc(q.q)}${q.req ? '' : ' <span class="muted small">(optional)</span>'}</span>${q.help ? `<p class="help">${esc(q.help)}</p>` : ''}
       <div class="opts" role="group" aria-label="${esc(q.q)}">${q.opts.map(([x, t]) => `<button data-ask="${q.id}" data-v="${esc(x)}" aria-pressed="${on(x)}">${esc(t)}</button>`).join('')}</div>
       ${notes.map(n => `<p class="help tip">${esc(n)}</p>`).join('')}</div>`; }).join('');
 }
@@ -1460,10 +1505,15 @@ function renderSent(T, L) {
 }
 
 function bind() {
-  const nb = $('#nextb'); if (nb) nb.onclick = () => { if (nb.getAttribute('aria-disabled') === 'true') { if (S.step === 'where') next();
+  const nb = $('#nextb'); if (nb) nb.onclick = () => { if (nb.dataset.guide || nb.getAttribute('aria-disabled') === 'true') { if (S.step === 'where') next();
     const e = $('#dterr'); if (S.step === 'details' && e) { const l = lines().find(x => x.id === detailSteps()[S.di]), t = l && pending(l); const qa = t === 'ask' ? (ON().asks || {})[OCQ.unanswered(P, l.o, S.ans)[0]] : null;
-    e.textContent = t === 'size' ? 'Tap the picture closest to your property' + (asks(l).unsure ? ', or Not sure,' : '') + ' to continue.' : qa ? 'Please answer: ' + qa.q.replace(/\?$/, '').toLowerCase() + '?' : 'Please answer: is the grass long?';
-    if (qa) { const el = document.getElementById('ask-' + OCQ.unanswered(P, l.o, S.ans)[0]); if (el) el.scrollIntoView({ block: 'center' }); } } return; } next(); };
+    e.textContent = nb.dataset.guide ? '' : t === 'size' ? 'Tap the picture closest to your property' + (asks(l).unsure ? ', or Not sure,' : '') + ' to continue.' : qa ? 'Please answer: ' + qa.q.replace(/\?$/, '').toLowerCase() + '?' : 'Please answer: is the grass long?';
+    const el = qa ? document.getElementById('ask-' + OCQ.unanswered(P, l.o, S.ans)[0]) : t === 'first' ? $('.q.first') : $('.exact input[aria-invalid=true]') || $('.szq') || $('.presets');
+    if (el) {
+      el.scrollIntoView({block:'center'});
+      const target = el.matches('input') ? el : el.querySelector('button') || $('.szs button');
+      if (target) target.focus({preventScroll:true});
+    } } return; } next(); };
   document.querySelectorAll('[data-back]').forEach(b => b.onclick = back);
   document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const id = b.dataset.tog; S.pkUndo = null; S.pkAsk = false; if (S.sel.some(s => s.id === id)) S.sel = S.sel.filter(s => s.id !== id); else add(id); render(); });
   document.querySelectorAll('[data-need]').forEach(b => b.onclick = () => { S.view = b.dataset.need; render(); scrollTo(0, 0); });
@@ -1484,7 +1534,21 @@ function bind() {
   document.querySelectorAll('[data-pkundo]').forEach(b => b.onclick = () => { if (S.pkUndo) S.sel = S.pkUndo.sel.map(x => selOf(x, () => 'S')); S.pkUndo = null; render(); });
   document.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.first); s.first = b.dataset.v === '1'; if (s.todo) s.todo.first = false; render(); });
   // a size picture updates the price in place; the customer moves on with Next when they've read it (no automatic advance)
-  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
+  document.querySelectorAll('[data-resize]').forEach(b => b.onclick = () => {
+    const s = S.sel.find(x => x.id === b.dataset.resize);
+    if (!s) return;
+    S.sizeEdit = s;
+    render();
+    const selected = $('.sz[aria-pressed=true]');
+    if (selected) { selected.focus({preventScroll:true}); selected.scrollIntoView({block:'nearest'}); }
+  });
+  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); S.sizeEdit = null; if (S.qErr) delete S.qErr[s.id]; s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render();
+    const choice = $('.size-choice');
+    if (choice) {
+      choice.focus({preventScroll:true});
+      const hd = $('#c-mow .hd'); if (hd) hd.scrollIntoView({block:'start'});
+    }
+  });
   document.querySelectorAll('[data-unsure]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unsure), o = off(s.id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);
     s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
   document.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { const id = b.dataset.ask, v = b.dataset.v, Q = (ON().asks || {})[id]; if (!Q) return;
