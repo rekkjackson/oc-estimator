@@ -1,5 +1,5 @@
 """Browser checks for the optional yard map. All requests are intercepted by harness.attach."""
-import json, os
+import os
 from harness import attach, ORIGIN
 from playwright.sync_api import sync_playwright
 
@@ -61,7 +61,11 @@ def check_yard(b, width):
     assert '4,898' in pg.inner_text('[data-yard=mow]')
     assert pg.evaluate('yardMirror()')=='123 Example Street'
     assert 'Example Street' not in pg.evaluate('JSON.stringify(sessionStorage)')
+    assert not pg.is_visible('[data-pre=mow][data-i="1"]')
     snap('used')
+    pg.click('.yard-other summary')
+    assert pg.is_visible('[data-pre=mow][data-i="1"]')
+    pg.click('.yard-other summary')
     pg.fill('#q-mow','1800')
     pg.locator('#q-mow').blur()
     pg.wait_for_selector('[data-yard=mow]:has-text("Scan my yard")')
@@ -72,7 +76,35 @@ def check_yard(b, width):
     pg.goto(ORIGIN+'quote/index.html?s=mow&pc=V9K1A1')
     pg.wait_for_selector('[data-pre=mow]')
     assert pg.locator('[data-yard]').count()==0
+    for service in ('aerate','fert','lawnreno','drainage'):
+        pg.goto(ORIGIN+'quote/index.html?s='+service+'&pc=V9P2M9')
+        pg.wait_for_selector('#nextb')
+        if service in ('aerate','fert'):
+            pg.wait_for_selector('[data-yard='+service+']')
+        else:
+            assert not pg.locator('[data-yard]').count(), service
     assert scans==[{'address':'123 Example Street'}]*3
+    pg.goto(ORIGIN+'quote/index.html?s=mow&pc=V9P2M9')
+    pg.click('[data-yard=mow]')
+    pg.fill('#yard-address','123 Example Street')
+    pg.press('#yard-address','Enter')
+    pg.click('[data-share-pct="75"]')
+    pg.click('.yard-apply')
+    pg.click('[data-first=mow][data-v="0"]')
+    for field, value in [('lawnlook','open'),('reach','yes')]:
+        pg.click(f'[data-ask={field}][data-v="{value}"]')
+    for _ in range(5):
+        if pg.locator('#ad').count(): break
+        if pg.locator('#wh').count():
+            pg.select_option('#wh',label="Just getting prices for now")
+        pg.click('#nextb')
+        pg.wait_for_timeout(180)
+    assert pg.input_value('#ad')=='123 Example Street'
+    assert not pg.locator('#card-consent').count()
+    assert pg.evaluate("lines()[0].q") == 4898
+    assert '4,898' in pg.evaluate("chosen(lines())[0]")
+    assert 'customer-selected grass coverage' in pg.evaluate("chosen(lines())[0]")
+    assert scans==[{'address':'123 Example Street'}]*4
     assert all('Example Street' not in (r or '') for r in sent)
     assert not errors, errors
     c.close()

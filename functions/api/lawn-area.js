@@ -3,7 +3,7 @@
 const ROOT = 'https://services7.arcgis.com/6Ys1qjTn2qXd9VRQ/ArcGIS/rest/services/';
 const PARCEL = 'Parksville_Parcels/FeatureServer/60', BUILDING = 'Parksville_BLD_Footprint/FeatureServer/0';
 const EPSG = 26910, SQFT = 1 / (0.3048 ** 2);
-const fail = (status, reason='geometry') => { throw Object.assign(new Error('Area unavailable'), { status, reason }); };
+const fail = status => { throw Object.assign(new Error('Area unavailable'), { status }); };
 const aliases = { ST:'STREET', RD:'ROAD', AVE:'AVENUE', AV:'AVENUE', DR:'DRIVE', CT:'COURT', PL:'PLACE', BLVD:'BOULEVARD',
   LN:'LANE', CRES:'CRESCENT', CR:'CRESCENT', HWY:'HIGHWAY', TER:'TERRACE', CRT:'COURT', CIR:'CIRCLE', PKWY:'PARKWAY' };
 const directions = { W:'WEST', E:'EAST', N:'NORTH', S:'SOUTH' };
@@ -35,18 +35,11 @@ async function query(layer, params, fetcher, signal) {
   // Workers with older compatibility dates support manual redirects. Reject any non-2xx response.
   const url = new URL(ROOT + layer + '/query');
   url.search = args.toString();
-  let response;
-  try {
-    response = await fetcher(url.toString(), {headers:{Accept:'application/json'},redirect:'manual',signal});
-  } catch {
-    fail(503,signal.aborted ? 'timeout' : 'fetch');
-  }
-  if (!response.ok) fail(503,'upstream-'+response.status);
-  const data = await boundedJSON(response, 1048576, 503).catch(()=>fail(503,'payload'));
-  if (data?.error) fail(503,'provider-'+Number(data.error.code || 0));
-  if (!Array.isArray(data?.features)) fail(503,'data');
-  if (data.exceededTransferLimit || data.features.length >= 80) fail(503,'capacity');
-  if (data.features.length && (data.spatialReference?.latestWkid ?? data.spatialReference?.wkid) !== EPSG) fail(503,'projection');
+  const response = await fetcher(url.toString(), {headers:{Accept:'application/json'},redirect:'manual',signal});
+  if (!response.ok) fail(503);
+  const data = await boundedJSON(response, 1048576, 503);
+  if (data?.error || !Array.isArray(data?.features) || data.exceededTransferLimit || data.features.length >= 80) fail(503);
+  if (data.features.length && (data.spatialReference?.latestWkid ?? data.spatialReference?.wkid) !== EPSG) fail(503);
   return data.features;
 }
 function cross(a, b, c) {
@@ -89,30 +82,23 @@ function checkSeparate(a,b) {
   for (let i=1; i<a.length; i++) for (let j=1; j<b.length; j++)
     if (intersects(a[i-1],a[i],b[j-1],b[j])) fail(422);
 }
-export async function scanArea(address, fetcher=fetch, progress=()=>{}) {
+export async function scanArea(address, fetcher=fetch) {
   if (typeof address !== 'string' || address.length > 100) fail(400);
   const raw = address.trim().replace(/,\s*Parksville(?:,?\s+BC)?$/i,'');
   const match = /^([1-9]\d{0,5})\s+([a-z][a-z0-9 .'-]{1,55})$/i.exec(raw);
   if (!match) fail(400);
   // Send only a numeric house number. Compare street names locally, no fuzzy address matches.
-  progress('timer');
   const signal = AbortSignal.timeout(8000);
-  progress('parcels');
   const parcels = await query(PARCEL, {where:'HOUSE = '+match[1], outFields:'HOUSE,STREET,UNIT'}, fetcher, signal);
-  progress('match');
   const exact = parcels.filter(f => +f.attributes?.HOUSE === Number(match[1]) && street(f.attributes.STREET) === street(match[2]));
   if (exact.length !== 1 || String(exact[0].attributes.UNIT ?? '').trim()) fail(422);
-  progress('parcel-outline');
   const lot = polygon(exact[0]), total = area(lot);
   const xs=lot.map(p=>p[0]), ys=lot.map(p=>p[1]);
   const xmin=Math.min(...xs), xmax=Math.max(...xs), ymin=Math.min(...ys), ymax=Math.max(...ys);
   if (total < 80 || total * SQFT > 100000 || xmax-xmin>250 || ymax-ymin>250) fail(422);
-  progress('buildings');
   const features = await query(BUILDING, { where:'1=1', geometry:[xmin,ymin,xmax,ymax].join(','),
     geometryType:'esriGeometryEnvelope', inSR:EPSG, spatialRel:'esriSpatialRelIntersects', outFields:'OBJECTID' }, fetcher, signal);
-  progress('footprints');
   if (!features.length || features.length > 20) fail(422);
-  progress('outline');
   const buildings = [];
   let covered = 0;
   for (const f of features) {
@@ -129,7 +115,6 @@ export async function scanArea(address, fetcher=fetch, progress=()=>{}) {
     covered += m2;
     buildings.push(p);
   }
-  progress('coverage');
   if (!buildings.some(p=>area(p)>=25) || buildings.length > 8 || total-covered < 20) fail(422);
   // Only relative drawing coordinates leave this endpoint. Keep the plan to scale, north up.
   const scale = 180 / Math.max(xmax-xmin, ymax-ymin);
@@ -154,16 +139,13 @@ export async function onRequest({request}) {
   if (request.method !== 'POST') return reply(405);
   if (new URL(request.url).origin !== request.headers.get('origin')) return reply(403);
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return reply(415);
-  let stage = 'input';
   try {
     const data = await boundedJSON(request,512,400);
     if (typeof data?.address !== 'string' || Object.keys(data).length !== 1) return reply(400);
-    stage = 'limit';
     if (await limited(request)) return reply(429);
-    return reply(200,await scanArea(data.address,(url,opts)=>fetch(url,opts),step=>{stage=step;}));
+    return reply(200,await scanArea(data.address,(url,opts)=>fetch(url,opts)));
   } catch (e) {
     const status = [400,422].includes(e?.status) ? e.status : 503;
-    const reason = e?.reason || (e instanceof TypeError ? 'network' : 'unavailable');
-    return reply(status, new URL(request.url).hostname.endsWith('.oc-quote.pages.dev') ? {stage,reason} : {});
+    return reply(status);
   }
 }

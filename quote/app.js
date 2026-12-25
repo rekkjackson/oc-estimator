@@ -210,7 +210,7 @@ fetch('prices.json').then(r => r.json()).then(d => {
     // applied once: a reload then picks up the choices made since (the source tag stays on the address)
     try { const u = new URL(location.href); u.searchParams.delete('s'); history.replaceState(null, '', u.pathname + u.search); } catch (x) { /* address left as is */ } }
   else restore();
-  const pc = pcNorm(params.get('pc')); if (pc) S.pc = pc;
+  const pc = pcNorm(params.get('pc')); if (pc) { clearMovedYard(pc); S.pc = pc; }
   if (!S.pc) { try { const kpc = pcNorm(localStorage.getItem(KEEP_PC)); if (kpc) { S.pc = kpc; S.returning = true; } } catch (x) { /* nothing kept */ } }
   // The fragment routes back to an existing request. It contains no contact
   // details or credentials. A reference alone cannot authorize any action.
@@ -524,7 +524,7 @@ function screenWhere(h) {
 // Keep the street in memory for contact autofill only. Never attach it to a visit or email save.
 let yardContact = null;
 function yardButton(o, s) {
-  if (!API || !pcNorm(S.pc).startsWith('V9P ') || !['mow','fert','aerate','lawnreno'].includes(o.id) ||
+  if (!API || !pcNorm(S.pc).startsWith('V9P ') || !['mow','fert','aerate'].includes(o.id) ||
       o.size !== 'lawn' || !window.HTMLDialogElement?.prototype.showModal) return '';
   return `<button type="button" class="yard-start" data-yard="${o.id}" aria-haspopup="dialog">
     <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -532,6 +532,15 @@ function yardButton(o, s) {
     <span><b>${s.fromMap ? 'About ' + num(s.q) + ' sq ft of lawn' : 'Scan my yard'}</b>
     <small>${s.fromMap ? 'Map estimate · Adjust' : 'Estimate by address · Parksville only'}</small></span>
     <svg class="forward" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>`;
+}
+function clearMovedYard(pc) {
+  if (pc === pcNorm(S.pc)) return;
+  yardContact = null;
+  for (const s of S.sel) if (s.fromMap) {
+    s.fromMap = false; s.shared = null; s.preset = -1;
+    s.todo = Object.assign(s.todo || {}, {size:true});
+    S.exact[s.id] = false;
+  }
 }
 function yardMirror() {
   if (yardContact?.pc === pcNorm(S.pc) && S.sel.some(s=>s.fromMap && !s.shared)) return yardContact.address;
@@ -573,14 +582,10 @@ function openYard(id) {
       if (!res.ok) {
         error.textContent = res.status === 400 ? 'Enter a house number and street, without a unit.' :
           res.status === 422 ? 'No clear match. Check the address or pick a picture.' : 'Map unavailable. Pick a picture or enter a size.';
-        if (location.hostname.endsWith('.oc-quote.pages.dev')) {
-          const why = await res.json().catch(()=>({}));
-          error.textContent += ' (' + [res.status,why.stage,why.reason].filter(Boolean).join(' · ') + ')';
-        }
         return;
       }
       const {open,plan} = await res.json();
-      if (!d.open || !s || S.step !== 'details' || !S.sel.includes(s) || pc !== pcNorm(S.pc)) return;
+      if (!d.open || S.step !== 'details' || !S.sel.includes(s) || pc !== pcNorm(S.pc)) return;
       if (!Number.isInteger(open) || open < 1 || open > LIMIT.area || !Array.isArray(plan) || plan.length < 2 || plan.length > 9 ||
           !plan.every(p=>Array.isArray(p) && p.length >= 3 && p.length < 180 &&
           p.every(pt=>Array.isArray(pt) && pt.length===2 && pt.every(n=>Number.isInteger(n) && n>=0 && n<=200)))) throw Error();
@@ -647,13 +652,17 @@ function sizeBlock(o, s, a) {
   const q = o.sizeQ || Z.q || Z.label, lg = o.sizeLegend || Z.legend, legend = lg ? `<span class="legend"><i aria-hidden="true"></i>${esc(lg)}</span>` : '';
   const notSure = a.unsure ? `<button class="sz2" data-unsure="${o.id}" aria-pressed="${!!s.unsure}">${ICON.tape}<span><b>Not sure?</b><small>${isBook(o) ? 'We’ll measure at your free visit.' : 'We’ll work it out from your photos.'}</small></span>${rd}</button>` : '';
   const enter = `<button class="sz2" data-exact="${o.id}" aria-pressed="${ex}">${ICON.ruler}<span><b>Enter the exact ${Z.unit === 'sq ft' ? 'area' : 'size'}</b><small>Use your measurements.</small></span>${rd}</button>`;
-  return offer + `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>
-      ${yardButton(o,s)}
-      <div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
+  const intro = `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">Pick the closest match. A rough guess is fine.${Z.help ? ' ' + esc(Z.help) : ''}</p></div>${legend}</div>`;
+  const pictures = `<div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
         <span class="szimg"><img src="${esc(look[i].img)}" alt="" loading="lazy" decoding="async"></span>
         <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span>${look[i].q === false ? '' : `<small>About ${num(v)} ${esc(unitOf(Z, v))}</small>`}</button>`).join('')}</div>
-      <div class="szx${notSure ? '' : ' one'}">${notSure}${enter}</div>
-      ${exact || qe ? `<div class="exact"><label class="small" for="q-${o.id}">${more && !ex ? 'How many exactly?' : s.fromMap ? 'Estimated lawn area · edit if needed' : ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : ''}`;
+      <div class="szx${notSure ? '' : ' one'}">${notSure}${enter}</div>`;
+  const input = exact || qe || s.fromMap ? `<div class="exact"><label class="small" for="q-${o.id}">${more && !ex ? 'How many exactly?' : s.fromMap ? 'Estimated lawn area · edit if needed' : ex ? 'Your measurement' : 'Your size'}</label>${numIn}</div>` : '';
+  const scan = yardButton(o,s);
+  if (s.fromMap && scan) {
+    return scan + input + `<details class="yard-other"><summary>Choose a picture instead</summary>${intro}${pictures}</details>`;
+  }
+  return offer + intro + scan + pictures + input;
 }
 // a typed size: a whole positive number, with commas as thousands separators allowed (5,000 or 5000). Anything else
 // ("25 x 40", "5k", "-10", text, blank, more than we price online) gets a plain message and changes nothing.
@@ -1591,9 +1600,9 @@ function bind() {
   document.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.first); s.first = b.dataset.v === '1'; if (s.todo) s.todo.first = false; render(); });
   // a size picture updates the price in place; the customer moves on with Next when they've read it (no automatic advance)
   document.querySelectorAll('[data-yard]').forEach(b => b.onclick = () => openYard(b.dataset.yard));
-  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.fromMap = false; s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
+  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.pre), o = off(s.id); s.fromMap = false; if (S.qErr) delete S.qErr[s.id]; s.preset = +b.dataset.i; s.q = P.sizes[o.size].presets[s.preset][1]; s.unsure = false; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
   document.querySelectorAll('[data-unsure]').forEach(b => b.onclick = () => { const s = S.sel.find(x => x.id === b.dataset.unsure), o = off(s.id), pre = P.sizes[o.size].presets, di = Math.min(o.firstPreset ? 0 : 1, pre.length - 1);
-    s.fromMap = false; s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
+    s.fromMap = false; if (S.qErr) delete S.qErr[s.id]; s.unsure = true; s.preset = di; s.q = pre[di][1]; S.exact[s.id] = false; if (s.todo) s.todo.size = false; render(); });
   document.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { const id = b.dataset.ask, v = b.dataset.v, Q = (ON().asks || {})[id]; if (!Q) return;
     if (Q.multi) { const cur = Array.isArray(S.ans[id]) ? S.ans[id] : []; S.ans[id] = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v]; if (!S.ans[id].length) delete S.ans[id]; }
     else S.ans[id] = v;
@@ -1646,7 +1655,7 @@ function bind() {
   // postal code: updated in place while typing (no re-render), the Next button wakes up once it is complete
   const pc = $('#pc');
   if (pc) {
-    pc.oninput = () => { S.pc = pc.value; const n = pcNorm(S.pc); if (yardContact && n !== yardContact.pc) yardContact = null; $('#area').innerHTML = areaLine(n ? areaOf(n) : null, S.pc.trim()); $('#pcerr').textContent = '';
+    pc.oninput = () => { const n = pcNorm(pc.value); clearMovedYard(n); S.pc = pc.value; $('#area').innerHTML = areaLine(n ? areaOf(n) : null, S.pc.trim()); $('#pcerr').textContent = '';
       const nbb = $('#nextb'); if (nbb) { if (n) nbb.removeAttribute('aria-disabled'); else nbb.setAttribute('aria-disabled', 'true'); }
       const sub = $('#bar small'); if (sub) sub.textContent = n ? (areaOf(n).name || n) : 'Enter your postal code'; };
     pc.onchange = () => { const n = pcNorm(pc.value); if (n) { S.pc = n; pc.value = n; keep(); } };
