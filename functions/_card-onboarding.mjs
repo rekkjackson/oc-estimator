@@ -136,7 +136,7 @@ export function githubCardStore(env, fetchImpl=globalThis.fetch){
         return j.tree;
       }finally{clearTimeout(timer);}
     },
-    async overlap(g,r,now){return intakeOverlap(env,this,g,r,now);},
+    async overlap(g,r,now,requireDeferred){return intakeOverlap(env,this,g,r,now,requireDeferred);},
     async read(path){const r=await request(path,{method:'GET'});if(r.status===404)return null;if(!r.ok)throw Error('store-unavailable');const j=await r.json();if(typeof j.sha!=='string'||!j.content||j.encoding&&j.encoding!=='base64')throw Error('store-unverified');const rec=JSON.parse(dec.decode(unb64(j.content)));if(!rec||typeof rec!=='object'||Array.isArray(rec))throw Error('store-unverified');return {sha:j.sha,rec};},
     async write(path,rec,sha){if(path.startsWith('leads/commercial/'))throw Error('read-only');const body={message:'Card onboarding state update',content:b64(enc.encode(JSON.stringify(rec,null,1))),...(sha?{sha}:{})};const r=await request(path,{method:'PUT',body:JSON.stringify(body)});if(r.status===409||r.status===422)return null;if(!r.ok)throw Error('store-unavailable');const j=await r.json();if(typeof j.content?.sha!=='string')throw Error('store-unverified');return {sha:j.content.sha,rec};}
   };
@@ -156,7 +156,30 @@ async function identityKeys(env,r) {
   const key=await crypto.subtle.importKey('raw',unb64u(env.CARD_ON_FILE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   return Promise.all(ids.map(async x=>b64u(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('ocq/intake/v1/'+JSON.stringify(x)))))));
 }
-async function intakeOverlap(env,store,gate,current,now) {
+// Only the "finish without a card" branch before verification is inert.
+// Other office holds, partial writes, and general enquiries remain blockers.
+function untouchedHold(m) {
+  return m?.version===VERSION && m.crmOwner==='website' && m.officeHold===true &&
+    m.state==='office_review' && m.stage==='held' && m.safeNoCRMWrite===true &&
+    m.emailVerificationRequested===true && m.noCharge===true && m.origin===PROVIDER_ORIGIN &&
+    m.consentVersion===CONSENT && m.consentText===CONSENT_TEXT && keyOK(m.proofHash) &&
+    !['customerId','propertyId','sealed','expiresAt','recovery','providerVerified','verifiedAt',
+      'gateNeedsReview','customerDeferredAt','accepted','charged'].some(k=>Object.hasOwn(m,k));
+}
+async function sameDeferredOrder(prior,current) {
+  const m=prior.cardSetup, c=current?.cardSetup;
+  if(!untouchedHold(m)||m.reason!=='customer-deferred-before-setup'||
+     Object.hasOwn(m,'attempt')||Object.hasOwn(m,'emailVerifiedAt')||
+     !c?.emailVerifiedAt||!(Date.parse(m.updatedAt)<=Date.parse(c.emailVerifiedAt))||
+     prior.deleted||prior.suppressed||prior.withdrawn||prior.cardRetry||prior.property||
+     prior.paidWorkHold?.status!=='card_required'||prior.paidWorkHold.dispatchAllowed!==false||
+     !validPrice(prior)||!constantEqual(m.snapshot,await snapshot(prior)))return false;
+  // The customer can choose a start date on retry. Require every other
+  // contact, service, pricing and eligibility field to match exactly.
+  return constantEqual(c.snapshot,await snapshot({...prior,ref:current.ref,
+    contact:{...prior.contact,timing:current.contact.timing}}));
+}
+async function intakeOverlap(env,store,gate,current,now,requireDeferred=false) {
   const tree=await store.tree();
   if(!tree.some(b=>b.path===GATE&&b.sha===gate.sha))throw Error('gate-snapshot');
   if(current&&!tree.some(b=>b.path===quotePath(current.ref,current.receivedAt.slice(0,7))&&b.sha===current.sha))throw Error('lead-snapshot');
@@ -167,11 +190,13 @@ async function intakeOverlap(env,store,gate,current,now) {
   const mine=current?new Set(await identityKeys(env,current)):new Set();
   const cache=await db.prepare("SELECT json_group_object(id,data) AS entries FROM card_intake_cache WHERE expires>? AND id LIKE 'lead-%'").bind(now).first();
   const known=JSON.parse(cache.entries), unknown=[];
+  let deferred=false;
   const matches=r=>r.until>now && r.keys.some(k=>mine.has(k));
   for(const b of rows) {
     const id=prefix+b.sha;
-    if(!Object.hasOwn(known,id))unknown.push(b);
-    else if(matches(JSON.parse(known[id])))return true;
+    // Cached hashes establish a potential collision, never permission to
+    // skip one. Re-read positive hits and verify the exact private revision.
+    if(!Object.hasOwn(known,id)||matches(JSON.parse(known[id])))unknown.push(b);
   }
   // Bound cold reads. A partial sweep can only defer checkout. Later checks
   // resume from the verified blobs. No partial sweep authorizes a CRM write.
@@ -194,12 +219,17 @@ async function intakeOverlap(env,store,gate,current,now) {
       const entry={until:received+8*day,keys:protectedUntil>now||received+8*day<=now?[]:await identityKeys(env,r)};
       await db.prepare('INSERT OR REPLACE INTO card_intake_cache(id,data,expires) VALUES(?,?,?)')
         .bind(prefix+b.sha,JSON.stringify(entry),protectedUntil>now?protectedUntil:now+40*day).run();
-      return matches(entry);
+      if(!matches(entry))return false;
+      if(b.path===quotePath(r.ref,r.receivedAt.slice(0,7)) && await sameDeferredOrder(r,current)){
+        deferred=true;
+        return false;
+      }
+      return true;
     }));
     if(group.includes(true))return true;
   }
   if(unknown.length>12)throw Error('intake-syncing');
-  return false;
+  return requireDeferred&&!deferred;
 }
 const associated = (ref,month) => enc.encode(`${VERSION}|${PROVIDER_ORIGIN}|${ref}|${month}`);
 async function secretKey(key){return crypto.subtle.importKey('raw',unb64u(key),{name:'AES-GCM'},false,['encrypt','decrypt']);}
@@ -285,7 +315,26 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
       await update({state:'checkout',stage:'stripe-ready',sealed:box,expiresAt:session.expiresAt,reason:null});
       return result('checkout',rec,{url:session.hostedUrl});
     }
-    if(m.state==='office_review'){
+    // A verified quote blocked by a pre-verification deferral can continue in
+    // its original tab during the original consent window. Checking never
+    // claims the quote. Start must repeat the full scan under the write gate.
+    let retryDeferred=false;
+    if(m.state==='office_review'&&m.reason==='prior-intake-match'&&untouchedHold(m)&&
+       rec.priceList===priceList&&/^[A-F0-9]{32}$/.test(m.attempt)&&
+       Date.parse(m.emailVerifiedAt)>=Date.parse(m.consentAt)&&Date.parse(m.emailVerifiedAt)<=now&&
+       now-Date.parse(m.consentAt)<=START_TTL){
+      if(action==='cancel')return hold('customer-deferred',{customerDeferredAt:iso(now)});
+      if(action!=='check'&&(action!=='start'||body.code!==undefined))return result('office_review',rec);
+      try{
+        const g=await store.read(GATE);
+        if(g?.rec?.version!==GATE_VERSION||g.rec.state!=='free'||
+           await store.overlap(g,{...rec,sha:cur.sha},clock(),true)||
+           clock()-Date.parse(m.consentAt)>START_TTL)return result('office_review',rec);
+      }catch{return result('office_review',rec);}
+      if(action==='check')return result('resume_setup',rec);
+      retryDeferred=true;
+    }
+    if(m.state==='office_review'&&!retryDeferred){
       if(!approvedResume(rec,m,priceList,now))return result('office_review',rec);
       if(action==='cancel')return hold('customer-deferred',{recovery:null,customerDeferredAt:iso(now)});
       if(action==='check')return result('resume_setup',rec);
@@ -331,22 +380,25 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
         try{await update({state:'checkout',stage:'sync-retry'});return result('pending',rec);}catch{return result('office_review',rec);}
       }
     }
-    if(m.state!=='reserved'||m.officeHold!==true||m.stage!=='awaiting-email'||m.customerId||m.propertyId)return denied();
-    if(rec.priceList!==priceList||now-Date.parse(m.consentAt)>START_TTL)return hold('quote-or-consent-stale',{safeNoCRMWrite:true});
-    if(action==='send_code'){
-      const gate=await store.read(GATE);
-      if(gate?.rec?.version!==GATE_VERSION||gate.rec.state!=='free')return hold('crm-write-gate-busy',{safeNoCRMWrite:true});
-      const sent=await email.send(rec,now);
-      return result('verify_email',rec,{delivery:sent});
+    if(!retryDeferred){
+      if(m.state!=='reserved'||m.officeHold!==true||m.stage!=='awaiting-email'||m.customerId||m.propertyId)return denied();
+      if(rec.priceList!==priceList||now-Date.parse(m.consentAt)>START_TTL)return hold('quote-or-consent-stale',{safeNoCRMWrite:true});
+      if(action==='send_code'){
+        const gate=await store.read(GATE);
+        if(gate?.rec?.version!==GATE_VERSION||gate.rec.state!=='free')return hold('crm-write-gate-busy',{safeNoCRMWrite:true});
+        const sent=await email.send(rec,now);
+        return result('verify_email',rec,{delivery:sent});
+      }
+      if(action!=='start'||!body.code)return result('verify_email',rec);
+      if(!await email.verify(rec,body.code,now))return result('verify_email',rec,{delivery:'invalid'});
     }
-    if(action!=='start'||!body.code)return result('verify_email',rec);
-    if(!await email.verify(rec,body.code,now))return result('verify_email',rec,{delivery:'invalid'});
     const attempt=crypto.randomUUID().replace(/-/g,'').toUpperCase();
-    try{await update({state:'processing',stage:'claim',emailVerifiedAt:iso(now),attempt});}catch{return result('checking',rec);}
+    try{await update({state:'processing',stage:'claim',attempt,
+      ...(retryDeferred?{safeNoCRMWrite:false,reason:null}:{emailVerifiedAt:iso(now)})});}catch{return result('checking',rec);}
     let g=null, uncertain=false;
     try{
       g=await gateAcquire(attempt);if(!g)return hold('crm-write-gate-busy',{safeNoCRMWrite:true});
-      if(await store.overlap(g,{...rec,sha:cur.sha},clock())){
+      if(await store.overlap(g,{...rec,sha:cur.sha},clock(),retryDeferred)){
         await gateRelease(g);g=null;return hold('prior-intake-match',{safeNoCRMWrite:true});
       }
       const scan=await hw.scan();if(scanCollision(scan,rec.contact)){await gateRelease(g);g=null;return hold('existing-or-ambiguous-identity',{safeNoCRMWrite:true});}

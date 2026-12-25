@@ -42,7 +42,7 @@
         <button type="button" class="btn ghost" id="card-defer">Finish for now</button>
         ${pending?'<button type="button" class="lnk" id="card-check">Check card status</button>':''}`;
     }
-    else h=`<h1>${ctx?'Your request is in':'Check your request'}</h1><p>${ctx?'Request saved. We’ll review it. Please don’t resubmit.':'Unable to verify. If you sent a request, contact us with its reference.'}</p>${summary(q)}${end}${ctx?'<button type="button" class="btn" id="card-check">Check again</button>':''}<a class="btn ghost" href="./" id="card-done">Done</a>`;
+    else h=`<h1>${ctx?'Your request is in':'Check your request'}</h1><p>${ctx?'Card setup isn’t confirmed. We’ll review your request. Please don’t resubmit.':'Unable to verify. If you sent a request, contact us with its reference.'}</p>${summary(q)}${end}${ctx?'<button type="button" class="btn" id="card-check">Check again</button>':''}<a class="btn ghost" href="./" id="card-done">Done</a>`;
     box.innerHTML=h;const done=document.getElementById('card-done');if(done)done.onclick=()=>{try{sessionStorage.removeItem(key);}catch{}};
     // A tap during a background check waits for its result. Never continue
     // to Stripe if that check has already replaced the pending screen.

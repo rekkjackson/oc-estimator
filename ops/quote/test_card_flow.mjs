@@ -348,6 +348,102 @@ async function heldSetup(){
   return p;
 }
 const resume=p=>setup(p,'start',{code:undefined});
+async function deferredPair(patch={}){
+  const order=wh=>{
+    const p=payload({contact:{ph:'',wh}});
+    p.cardConsent.requestService=true;
+    return p;
+  };
+  const first=await ready(order(''),false);
+  assert.equal((await setup(first,'cancel')).body.state,'office_review');
+  const old=stored(first.ref);
+  const p=order('Start of the season (mid-March)');
+  Object.assign(p.contact,patch);
+  await ready(p);
+  return {old,p};
+}
+async function priorHold(){
+  const {old,p}=await deferredPair();
+  // Recreate the old deployment's hold, then restore the inert revision.
+  old.cardSetup.safeNoCRMWrite=false;
+  assert.equal((await setup(p)).body.state,'office_review');
+  assert.equal(stored(p.ref).cardSetup.reason,'prior-intake-match');
+  old.cardSetup.safeNoCRMWrite=true;
+  versions.set(recordPath(old.ref),'deferred-revision');
+  return {p,old,m:stored(p.ref).cardSetup};
+}
+for(const cached of [false,true])await test('same order after stopping before verification, cached='+cached,async()=>{
+  const {p,old}=await deferredPair(),before=clone(old);
+  if(cached)assert((await (await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')})).json()).enabled);
+  assert.equal((await resume(p)).body.state,'verify_email');
+  assert.equal((await setup(p)).body.state,'checkout');
+  assert.deepEqual(old,before);assert.equal(opCount('OnboardIdentity'),1);
+  assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardProperty'),1);
+  assert.equal(opCount('OnboardSetup'),1);assert.equal(stored(p.ref).paidWorkHold.dispatchAllowed,false);
+});
+await test('verified duplicate hold resumes once in original tab with full CRM checks',async()=>{
+  const {p,m}=await priorHold(),verified=m.emailVerifiedAt;
+  assert.equal((await setup(p,'check',{proof:key()})).status,403);
+  assert.equal((await setup(p,'start',{code:undefined,proof:key()})).status,403);
+  assert.equal((await setup(p,'check')).body.state,'resume_setup');
+  assert.equal((await setup(p,'send_code')).body.state,'office_review');
+  assert.equal((await setup(p)).body.state,'office_review');
+  assert.equal(calls.length,0);
+  delayAt='OnboardIdentity';
+  const results=await Promise.all([resume(p),resume(p)]);
+  assert.equal(results.filter(r=>r.body.url===hosted).length,1);
+  assert.equal(opCount('OnboardIdentity'),1);
+  assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardProperty'),1);
+  assert.equal(opCount('OnboardSetup'),1);assert.equal(files.get(GATE).state,'free');
+  assert.equal(stored(p.ref).cardSetup.emailVerifiedAt,verified);
+  assert.equal(stored(p.ref).cardSetup.safeNoCRMWrite,false);
+  assert.equal((await setup(p,'check')).body.state,'pending');
+  cardPresent=true;unblockCheck(p);assert.equal((await setup(p,'check')).body.state,'card_saved');
+  assert.equal(stored(p.ref).paidWorkHold.status,'estimate_review_only');
+  assert.equal(stored(p.ref).paidWorkHold.dispatchAllowed,false);
+});
+for(const [name,patch] of [
+  ['withdrawn',({old})=>old.withdrawn=true],['deleted',({old})=>old.deleted=true],
+  ['suppressed',({old})=>old.suppressed=true],['modified',({old})=>old.contact.name+=' Jr'],
+  ['unknown outcome',({old})=>old.cardSetup.safeNoCRMWrite=false],
+  ['prior customer',({old})=>old.cardSetup.customerId=18],
+  ['prior property',({old})=>old.cardSetup.propertyId=18],
+  ['prior session',({old})=>old.cardSetup.sealed={}],
+  ['prior attempt',({old})=>old.cardSetup.attempt='A'.repeat(32)],
+  ['unrelated review',({old})=>old.cardSetup.reason='existing-or-ambiguous-identity'],
+  ['removed deferral',({old})=>files.delete(recordPath(old.ref))],
+  ['unverified email',({m})=>delete m.emailVerifiedAt],
+  ['expired consent',({m})=>m.consentAt=new Date(Date.now()-31*60000).toISOString()],
+  ['uncertain gate',({m})=>m.gateNeedsReview=true],
+  ['known customer',({m})=>m.customerId=1],
+  ['partial tree',()=>failAt='tree']
+])await test('duplicate hold stays blocked on '+name,async()=>{
+  const pair=await priorHold();patch(pair);
+  assert.equal((await setup(pair.p,'check')).body.state,'office_review');
+  assert.equal((await resume(pair.p)).body.state,'office_review');
+  assert(!calls.length);
+});
+for(const field of ['nm','ph','ad','em'])await test('partial overlap on changed '+field+' stays blocked',async()=>{
+  const {p}=await deferredPair({[field]:{nm:'Other Customer',ph:'2505550187',ad:'456 Fictional Street',em:'new2@example.test'}[field]});
+  assert.equal((await setup(p)).body.state,'office_review');
+  assert.equal(stored(p.ref).cardSetup.reason,'prior-intake-match');assert(!calls.length);
+});
+await test('an additional matching enquiry still blocks an otherwise safe retry',async()=>{
+  const {p}=await priorHold();assert.equal((await setup(p,'check')).body.state,'resume_setup');
+  const other=payload();delete other.cardConsent;assert.equal((await quote(other)).status,200);
+  assert.equal((await resume(p)).body.state,'office_review');assert(!calls.length);
+});
+await test('deleted Homeworks customer still blocks a verified retry',async()=>{
+  const {p}=await priorHold();scanExtra={deleted:[{id:123,email:'new@example.test'}]};
+  assert.equal((await resume(p)).body.state,'office_review');
+  assert.equal(opCount('OnboardIdentity'),1);assert(!opCount('OnboardCustomer'));
+  assert.equal(stored(p.ref).cardSetup.reason,'existing-or-ambiguous-identity');
+});
+await test('a cancellation revokes the verified retry',async()=>{
+  const {p}=await priorHold();assert.equal((await setup(p,'check')).body.state,'resume_setup');
+  assert.equal((await setup(p,'cancel')).body.state,'office_review');
+  assert.equal((await resume(p)).body.state,'office_review');assert(!calls.length);
+});
 await test('private confirmation + original browser can resume only the pinned native session',async()=>{
   const p=await heldSetup();
   assert.equal((await setup(p,'check',{proof:key()})).status,403);
