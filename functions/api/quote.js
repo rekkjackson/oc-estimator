@@ -256,9 +256,19 @@ export async function onRequestPost({ request, env }) {
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
   try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
+  // An enquiry never accepts paid work. Derive the office requirement here, even on
+  // mixed requests, independently of the customer's optional early setup or a client flag.
+  if (!pricingOnly(rec.contact.timing) && rec.lines.some(l =>
+      l.id && l.id !== 'drainage' && ['priced','quickCheck','siteVisit'].includes(l.kind))) {
+    rec.paymentPolicy = {
+      requiredAt: 'homeworks-paid-estimate-acceptance', method: 'card',
+      requiredForFreeVisit: false, verifyBeforePaidWork: true
+    };
+  }
   rec.pairs = normalizePairs(q.pairs, rec.lines);
   rec.resume = resumeLink(q, rec);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
+  if (rec.paymentPolicy) rec.text += '\nPaid work only — require a saved card at Homeworks acceptance. Verify before dispatch. Free assessments need no card.';
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer
   const file = `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`;
   const want = !pricingOnly(rec.contact?.timing) && q.visit && typeof q.visit === 'object' ? { date: clean(q.visit.date, 10), part: clean(q.visit.part, 4) } : null;
@@ -626,7 +636,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-18b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-25a', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';

@@ -76,7 +76,7 @@ globalThis.fetch=async(url,opt={})=>{
     if(op==='OnboardIdentity')return json(200,{data:{company,...linked,active:[...people.values()].map(clone),deleted:[],p1:[],p2:[],p3:[],...scanExtra}});
     if(op==='OnboardCustomer'){
       assert.equal(v.input.autoChargePolicy,'DISABLED');assert.equal(v.input.isReceiveEmail,false);assert.equal(v.input.isReceiveText,false);assert.equal(v.input.isReceivePhone,false);assert(!Object.hasOwn(v.input,'cell'));
-      const id=100+people.size+1;const c={id,status:'ACTIVE',isDeleted:false,fullName:v.input.fullName,email:v.input.email,phone:v.input.phone||'',cell:'',address:v.input.address,autoChargePolicy:'DISABLED',isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,hasPaymentMethod:false,paymentMethodRequired:true,properties:[],paymentMethods:[]};if(delayAt==='attached'||delayAt==='conflict')c.properties=[{id:301,customerId:id,deletedStatus:'ACTIVE',address:delayAt==='attached'?c.address:{street1:'Unknown'}}];
+      const id=100+people.size+1;const c={id,status:'ACTIVE',isDeleted:false,fullName:v.input.fullName,email:v.input.email,phone:v.input.phone||'',cell:'',address:v.input.address,autoChargePolicy:'DISABLED',isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,hasPaymentMethod:false,paymentMethodRequired:true,portalNeedsPaymentMethod:true,properties:[],paymentMethods:[]};if(delayAt==='attached'||delayAt==='conflict')c.properties=[{id:301,customerId:id,deletedStatus:'ACTIVE',address:delayAt==='attached'?c.address:{street1:'Unknown'}}];
       people.set(id,c);active=id;return json(200,{data:{createCustomer:c}});
     }
     if(op==='OnboardProperty'){const c=people.get(v.input.customerId);assert(c);const p={id:300+c.id,customerId:c.id,deletedStatus:'ACTIVE',address:v.input.address};c.properties.push(p);return json(200,{data:{createProperty:p}});}
@@ -313,16 +313,17 @@ for(const flag of ['deleted','suppressed','withdrawn'])await test(flag+' blocks 
 await test('defer revokes approval before recovery',async()=>{
   const p=await heldSetup();await setup(p,'cancel');assert.equal((await resume(p)).body.state,'office_review');assert.equal(opCount('OnboardSetup'),1);
 });
-for(const how of ['deleted','policy','new-id','expiry','timeout'])await test('recovery is single use and fails closed on '+how,async()=>{
+for(const how of ['deleted','policy','portal','new-id','expiry','timeout'])await test('recovery is single use and fails closed on '+how,async()=>{
   const p=await heldSetup();
   if(how==='deleted')readbackPatch.isDeleted=true;
+  if(how==='portal')readbackPatch.portalNeedsPaymentMethod=false;
   if(how==='policy')readbackPatch.autoChargePolicy='ENABLED';
   if(how==='new-id')Object.assign(setupPatch,{id:sessionId+'x',hostedUrl:hosted.replace(sessionId,sessionId+'x')});
   if(how==='expiry')setupPatch.expiresAt=new Date(Date.now()+7200e3).toISOString();
   if(how==='timeout')failAt='OnboardSetup';
   const r=await resume(p);assert(!r.body.url);assert.equal(r.body.state,'office_review');
   assert.equal(stored(p.ref).cardSetup.recovery,null);assert.equal((await resume(p)).body.state,'office_review');
-  assert.equal(opCount('OnboardSetup'),['deleted','policy'].includes(how)?1:2);
+  assert.equal(opCount('OnboardSetup'),['deleted','policy','portal'].includes(how)?1:2);
   assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardProperty'),1);
 });
 await test('Stripe live path variants require the exact provider session',async()=>{
@@ -332,6 +333,16 @@ await test('Stripe live path variants require the exact provider session',async(
 });
 for(const [name,patch] of [['session mismatch',{id:sessionId+'x'}],['attacker redirect',{hostedUrl:'https://checkout.stripe.com.attacker.invalid/pay/x'}],['wrong customer',{customerId:999}],['wrong initial state',{status:'SUCCEEDED'}],['already expired',{expiresAt:new Date(Date.now()-1000).toISOString()}]])await test(name+' holds and never redirects',async()=>{const p=await ready();setupPatch=patch;const r=await setup(p);assert.equal(r.body.state,'office_review');assert(!r.body.url);});
 for(const [name,patch] of [['wrong sync session',{id:'other_session'}],['wrong sync customer',{customerId:999}],['provider says failed',{status:'FAILED'}],['provider says canceled',{status:'CANCELED'}],['provider says expired',{status:'EXPIRED'}],['success without card',{status:'SUCCEEDED',hasPaymentMethod:false,card:null}]])await test(name+' never reports card saved',async()=>{const p=await started();syncPatch=patch;const r=await setup(p,'check');assert.equal(r.body.state,'office_review');assert(!r.body.card);});
+for (const field of ['portalNeedsPaymentMethod','paymentMethodRequired']) {
+  await test('a disabled '+field+' prevents a hosted handoff',async()=>{
+    const p=await ready();readbackPatch={[field]:false};const result=await setup(p);
+    assert.equal(result.body.state,'office_review');assert(!result.body.url);assert.equal(opCount('OnboardSetup'),0);
+  });
+  await test('a disabled '+field+' on return cannot release the office hold',async()=>{
+    const p=await started();cardPresent=true;readbackPatch={[field]:false};const result=await setup(p,'check');
+    assert.equal(result.body.state,'office_review');assert.equal(stored(p.ref).cardSetup.officeHold,true);
+  });
+}
 await test('success with missing fresh card or changed property cannot release office hold',async()=>{const p=await started();cardPresent=true;readbackPatch={paymentMethods:[]};const r=await setup(p,'check');assert.equal(r.body.state,'office_review');assert.equal(stored(p.ref).cardSetup.officeHold,true);});
 await test('sync transport failure permits same-session recheck, not a second setup',async()=>{const p=await started();failAt='OnboardSync';assert.equal((await setup(p,'check')).body.state,'pending');failAt='';cardPresent=true;unblockCheck(p);assert.equal((await setup(p,'check')).body.state,'card_saved');assert.equal(opCount('OnboardSetup'),1);});
 await test('finish later does not claim provider cancellation; same setup can still verify',async()=>{const p=await started();assert.equal((await setup(p,'cancel')).body.state,'office_review');assert(stored(p.ref).cardSetup.customerDeferredAt);cardPresent=true;assert.equal((await setup(p,'check')).body.state,'card_saved');assert.equal(opCount('OnboardSetup'),1);});

@@ -6,11 +6,11 @@ const ENDPOINT = 'https://api.home.works/graphql';
 const address = 'address{street1 street2 zip}';
 const identity = `id status fullName email phone cell ${address}`;
 const property = `id customerId deletedStatus ${address}`;
-const customer = `id status isDeleted fullName email phone cell ${address} autoChargePolicy isReceiveEmail isReceiveText isReceivePhone hasPaymentMethod paymentMethodRequired properties(where:{deletedStatus:ACTIVE},take:100){${property}} paymentMethods(where:{isDeleted:false},take:100){type card{brand last4}}`;
+const customer = `id status isDeleted fullName email phone cell ${address} autoChargePolicy isReceiveEmail isReceiveText isReceivePhone hasPaymentMethod paymentMethodRequired portalNeedsPaymentMethod properties(where:{deletedStatus:ACTIVE},take:100){${property}} paymentMethods(where:{isDeleted:false},take:100){type card{brand last4}}`;
 export const HW_CARD_OPERATIONS = Object.freeze({
   ready: `query OnboardReady {company{id currency paymentMethodRequired} currentUser{id} stripe{stripeAccountId}}`,
   scan: `query OnboardIdentity {company{id currency paymentMethodRequired} currentUser{id} stripe{stripeAccountId} active:customers(where:{isDeleted:false},take:1000){${identity}} deleted:customers(where:{isDeleted:true},take:1000){${identity}} p1:properties(where:{deletedStatus:ACTIVE},take:1000){${property}} p2:properties(where:{deletedStatus:DELETED},take:1000){${property}} p3:properties(where:{deletedStatus:CUSTOMER_DEACTIVATED},take:1000){${property}}}`,
-  create: `mutation OnboardCustomer($input:CustomerInput!){createCustomer(input:$input){id status isDeleted autoChargePolicy isReceiveEmail isReceiveText isReceivePhone properties(where:{deletedStatus:ACTIVE},take:2){${property}}}}`,
+  create: `mutation OnboardCustomer($input:CustomerInput!){createCustomer(input:$input){id status isDeleted paymentMethodRequired portalNeedsPaymentMethod autoChargePolicy isReceiveEmail isReceiveText isReceivePhone properties(where:{deletedStatus:ACTIVE},take:2){${property}}}}`,
   property: `mutation OnboardProperty($input:PropertyInput!){createProperty(input:$input){${property}}}`,
   customer: `query OnboardReadback($customerId:SafeInt!){company{id currency paymentMethodRequired} customer(customerId:$customerId){${customer}}}`,
   setup: `mutation OnboardSetup($customerId:SafeInt!,$returnUrl:String!,$idempotencyKey:String!){createCustomerPaymentSetup(customerId:$customerId,returnUrl:$returnUrl,idempotencyKey:$idempotencyKey){id customerId status hostedUrl expiresAt}}`,

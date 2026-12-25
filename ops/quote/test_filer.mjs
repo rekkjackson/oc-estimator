@@ -607,9 +607,30 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   p=payload([{id:'patio',kind:'siteVisit',name:'Patio',tier:'Signature',q:300,unit:'sq ft',per:'once',t:'S'}],{book:['patio'],visit:{date:w.date,part:w.part}});
   p.contact.wh='Just getting prices for now';r=await send(p);
   ok('PAY-V65 pricing-only direct POST with a conflicting site visit is saved without holding a slot',r.status===200&&!r.rec.visit&&!hint(r)&&JSON.stringify(store.get('leads/slots.json'))===before,r.body);
+  ok('A price enquiry cannot start setup or impose a payment policy',!r.rec.paymentPolicy&&!r.rec.cardSetup);
   ok('PAY-V65 requested project scope preserved',r.rec.lines[0].id==='patio'&&r.rec.lines[0].kind==='siteVisit');
   delete env.NATIVE_ESTIMATE_HANDOFF;
 }
 
+{
+  const visit = {id:'drainage',kind:'siteVisit',q:null};
+  const mow = pageLine('mow','X',5000,F0,{first:false,freq:'1w'});
+  // Isolate this case from earlier tests which intentionally filled the calendar.
+  store.delete('leads/slots.json');
+  const w = OCQ.visitWindows(P).at(-1);
+  const p = payload([mow,visit],{book:['drainage'],visit:{date:w.date,part:w.part},paymentPolicy:{requiredAt:'never'}});
+  const r = await send(p);
+  ok('Mowing + free assessment filed together with the original reference, without early setup',
+    r.status===200 && r.body.ref===p.ref && !!r.rec.visit && r.rec.lines.length===2 && r.rec.priceCheck==='ok' && !r.rec.cardSetup && !r.body.cardSetup,r.body);
+  ok('Server requires card at acceptance for paid work only, regardless of browser input',
+    r.rec.paymentPolicy?.method==='card' && r.rec.paymentPolicy.requiredAt==='homeworks-paid-estimate-acceptance' &&
+    r.rec.paymentPolicy.requiredForFreeVisit===false && r.rec.paymentPolicy.verifyBeforePaidWork===true);
+  const second=await send(p);
+  ok('Retry uses the same reference and does not text again',second.body.ref===p.ref && second.body.text==='skipped');
+  const assessment = await send(payload([visit],{book:['drainage'],paymentPolicy:{requiredAt:'siteVisit'}}));
+  ok('Free assessment alone never requires a card',!assessment.rec.paymentPolicy && !assessment.rec.cardSetup);
+  const photos=await send(payload([{id:'hedge',kind:'quickCheck',q:60}],{check:['hedge']}));
+  ok('Photo review waits until acceptance for a card',photos.rec.paymentPolicy?.verifyBeforePaidWork===true&&!photos.rec.cardSetup);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

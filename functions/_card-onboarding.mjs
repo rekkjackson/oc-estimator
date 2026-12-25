@@ -241,7 +241,7 @@ function scanCollision(d,c){
   return [...d.active,...d.deleted].some(x=>norm(x.fullName)===n||aliasMail(x.email)===aliasMail(e)||(ph.length===10&&[phone(x.phone),phone(x.cell)].includes(ph))||possibleAddress(x.address,c))||[...d.p1,...d.p2,...d.p3].some(x=>possibleAddress(x.address,c));
 }
 function customerMatches(c,rec,customerId,propertyId,requireCard){
-  if(!c||c.id!==customerId||c.isDeleted!==false||c.status!=='ACTIVE'||c.autoChargePolicy!=='DISABLED'||c.isReceiveEmail!==false||c.isReceiveText!==false||c.isReceivePhone!==false||c.paymentMethodRequired!==true||mail(c.email)!==mail(rec.contact.email)||norm(c.fullName)!==norm(rec.contact.name)||(phone(rec.contact.phone).length===10&&![phone(c.phone),phone(c.cell)].includes(phone(rec.contact.phone)))||!Array.isArray(c.properties)||c.properties.length!==1||!Array.isArray(c.paymentMethods)||c.paymentMethods.length>=100)return false;
+  if(!c||c.id!==customerId||c.isDeleted!==false||c.status!=='ACTIVE'||c.autoChargePolicy!=='DISABLED'||c.isReceiveEmail!==false||c.isReceiveText!==false||c.isReceivePhone!==false||c.paymentMethodRequired!==true||c.portalNeedsPaymentMethod!==true||mail(c.email)!==mail(rec.contact.email)||norm(c.fullName)!==norm(rec.contact.name)||(phone(rec.contact.phone).length===10&&![phone(c.phone),phone(c.cell)].includes(phone(rec.contact.phone)))||!Array.isArray(c.properties)||c.properties.length!==1||!Array.isArray(c.paymentMethods)||c.paymentMethods.length>=100)return false;
   const p=c.properties[0];if(p.id!==propertyId||p.customerId!==customerId||p.deletedStatus!=='ACTIVE'||!sameAddress(p.address,rec.contact))return false;
   if(!requireCard)return c.hasPaymentMethod===false&&c.paymentMethods.length===0;
   return c.hasPaymentMethod===true&&c.paymentMethods.some(x=>x.type==='card'&&cardSummary(x.card));
@@ -350,7 +350,7 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
       await update({stage:'creating-customer'});uncertain=true;
       const created=await hw.create({fullName:c.name,email:c.email,...(c.phone?{phone:phone(c.phone)}:{}),address,description:`Website quote ${ref} · card setup`,tags:['Website quote'],isReceiveEmail:false,isReceiveText:false,isReceivePhone:false,autoChargePolicy:'DISABLED'});
       if(!goodID(created?.id)||created.status!=='ACTIVE'||created.isDeleted!==false)throw Error('customer-create-unverified');
-      if(created.autoChargePolicy!=='DISABLED'||created.isReceiveEmail!==false||created.isReceiveText!==false||
+      if(created.paymentMethodRequired!==true||created.portalNeedsPaymentMethod!==true||created.autoChargePolicy!=='DISABLED'||created.isReceiveEmail!==false||created.isReceiveText!==false||
           created.isReceivePhone!==false||!Array.isArray(created.properties)||created.properties.length>1)
         throw Error('customer-settings-unverified');
       const existing=created.properties.length===1;
