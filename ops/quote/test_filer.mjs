@@ -242,7 +242,7 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const rv = await (await post(v)).json(), tv = texts[texts.length - 1].body.content;
   ok('site visit with a time: names the window and asks for photos of the area', rv.text === 'sent' && tv.includes('Thanks for booking a site visit for ' + OCQ.visitLabel(P, w.date, w.part) + ". We'll text to confirm your arrival time.") && tv.endsWith('Photos of the area help us prepare: just reply here.'), tv);
   const m = payload([pageLine('mow', 'X', 2500, F0, { first: false, freq: '1w' })]); await post(m); const tm = texts[texts.length - 1].body.content;
-  ok('instant quote: confirm and book within one business day', tm === "Hi Test, it's Outside Concepts Landscaping. Thanks for your quote request (" + m.ref + "). We'll be in touch within one business day to confirm and book. Questions? Reply here anytime.", tm);
+  ok('instant enquiry receipt never promises a booking', tm === "Hi Test, it's Outside Concepts Landscaping. Thanks for your quote request (" + m.ref + "). We'll review your enquiry within one business day. No work is booked. Questions? Reply here anytime.", tm);
   const n0 = texts.length;
   const spam = hedge(); spam.botcheck = 'filled'; const rs = await (await post(spam)).json();
   const nophone = hedge(); nophone.contact = Object.assign({}, nophone.contact, { ph: '12345' }); const rn = await (await post(nophone)).json();
@@ -583,7 +583,7 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   env.NATIVE_ESTIMATE_HANDOFF = 'true';
   for (const freq of ['1w','2w']) for (const first of [false,true]) {
     p = request(freq,first); r = await send(p);
-    ok(`PAY-V65 real filed ${freq} first=${first} is eligible`, r.status===200 && hint(r) && r.rec.lines[0].freq===freq && r.rec.priceCheck==='ok',r.body);
+    ok(`PAY-V65 real filed ${freq} first=${first} without a verified card cannot signal a handoff`, r.status===200 && !hint(r) && r.rec.paidWorkHold?.status==='card_required' && !r.rec.paidWorkHold.dispatchAllowed && r.rec.lines[0].freq===freq && r.rec.priceCheck==='ok',r.body);
     ok(`PAY-V65 ${freq} first=${first}: no new visit or payment or altered pricing`, !r.rec.visit && !r.rec.payment && r.rec.billing.perVisit.subtotal===r.rec.lines[0].price && r.rec.billing.firstVisitExtra.subtotal===(r.rec.lines[0].firstCutExtra||0));
     const before = puts, dup=await send(p);
     ok(`PAY-V65 ${freq} first=${first}: retry keeps original lead, no new onboarding hint`, dup.status===200 && !hint(dup) && puts===before);
@@ -621,10 +621,13 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const p = payload([mow,visit],{book:['drainage'],visit:{date:w.date,part:w.part},paymentPolicy:{requiredAt:'never'}});
   const r = await send(p);
   ok('Mowing + free assessment filed together with the original reference, without early setup',
-    r.status===200 && r.body.ref===p.ref && !!r.rec.visit && r.rec.lines.length===2 && r.rec.priceCheck==='ok' && !r.rec.cardSetup && !r.body.cardSetup,r.body);
+    r.status===200 && r.body.ref===p.ref && !!r.rec.visit && r.rec.paidWorkHold?.status==='card_required' && !r.rec.paidWorkHold.dispatchAllowed && r.rec.lines.length===2 && r.rec.priceCheck==='ok' && !r.rec.cardSetup && !r.body.cardSetup,r.body);
   ok('Server requires card at acceptance for paid work only, regardless of browser input',
     r.rec.paymentPolicy?.method==='card' && r.rec.paymentPolicy.requiredAt==='homeworks-paid-estimate-acceptance' &&
     r.rec.paymentPolicy.requiredForFreeVisit===false && r.rec.paymentPolicy.verifyBeforePaidWork===true);
+  const fabricated=payload([{id:'mow',kind:'siteVisit',q:5000}],{book:['mow'],visit:{date:w.date,part:w.part}});
+  const fakeResult=await send(fabricated);
+  ok('An instant service cannot claim an assessment window by changing the browser line type',!fakeResult.rec.visit&&!fakeResult.body.visitHeld);
   const second=await send(p);
   ok('Retry uses the same reference and does not text again',second.body.ref===p.ref && second.body.text==='skipped');
   const assessment = await send(payload([visit],{book:['drainage'],paymentPolicy:{requiredAt:'siteVisit'}}));

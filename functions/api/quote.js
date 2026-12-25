@@ -21,6 +21,7 @@ import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
 import { nativeReviewEligible, pricingOnly } from '../_native-review.mjs';
 import { reserveCard, receiptCard, retryCardRecord, cardRetryMarker } from '../_card-onboarding.mjs';
+import { paidWorkHold } from '../_paid-work.mjs';
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 // the only answers kept for "How did you hear about us?" (same list as quote/app.js)
@@ -256,6 +257,14 @@ export async function onRequestPost({ request, env }) {
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
   try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
+  // Requesting setup without picking a start date requires explicit service intent.
+  if (q.cardConsent?.requestService === true && q.cardConsent.accepted === true &&
+      !pricingOnly(rec.contact.timing)) rec.serviceRequested = true;
+  const hold = paidWorkHold(rec);
+  if (hold) {
+    rec.paidWorkHold = hold;
+    rec.subject = (rec.subject.slice(0,170) + ' [PAID WORK ON HOLD]');
+  }
   // An enquiry never accepts paid work. Derive the office requirement here, even on
   // mixed requests, independently of the customer's optional early setup or a client flag.
   if (!pricingOnly(rec.contact.timing) && rec.lines.some(l =>
@@ -268,11 +277,18 @@ export async function onRequestPost({ request, env }) {
   rec.pairs = normalizePairs(q.pairs, rec.lines);
   rec.resume = resumeLink(q, rec);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
-  if (rec.paymentPolicy) rec.text += '\nPaid work only — require a saved card at Homeworks acceptance. Verify before dispatch. Free assessments need no card.';
+  if (hold) rec.text += '\nPAID WORK ON HOLD. Free assessment only if requested. Verify a current card and accepted estimate in Homeworks before dispatch.';
+  else if (rec.paymentPolicy) rec.text += '\nPaid work only — require a saved card at Homeworks acceptance. Verify before dispatch. Free assessments need no card.';
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer
   const file = `leads/quotes/${rec.receivedAt.slice(0, 7)}/${rec.ref}.json`;
   const want = !pricingOnly(rec.contact?.timing) && q.visit && typeof q.visit === 'object' ? { date: clean(q.visit.date, 10), part: clean(q.visit.part, 4) } : null;
-  if (want && rec.lines.some(l => l.kind === 'siteVisit')) {
+  // The website calendar is exclusively for assessments. A paid line or a
+  // browser-supplied label alone can never reserve time for paid work.
+  const assessment = rec.lines.some(l => {
+    const o=PRICES.offerings.find(item=>item.id===l.id);
+    return l.kind==='siteVisit' && o && ((o.book && !o.photo) || l.answersNeed==='site visit');
+  });
+  if (want && assessment) {
     if (OCQ.visitWindows(PRICES).some(w => w.date === want.date && w.part === want.part)) {
       // On retry, respect the original result even if a new token now passes.
       // A lead already filed for review must not acquire an unrecorded hold.
@@ -306,7 +322,7 @@ export async function onRequestPost({ request, env }) {
     ? (await findVisit(env, repo, file, rec, want).catch(() => false)) === true : rec.visit?.held;
   // Preserve lead filing even if the optional receipt hint cannot be evaluated.
   let nativeReview = false;
-  try { nativeReview = nativeReviewEligible(env, rec, q, ok, PRICES.built); } catch { /* do not fail a saved lead */ }
+  try { nativeReview = !rec.paidWorkHold && nativeReviewEligible(env, rec, q, ok, PRICES.built); } catch { /* do not fail a saved lead */ }
   let cardSetup = null, retryCheck=false;
   try {
     if(rec.cardSetup||rec.cardRetry){
@@ -419,7 +435,7 @@ export function textBackMessage(rec, P = PRICES) {
   else out.push(`Thanks for your ${outside ? 'enquiry' : priced && !photos.length ? 'quote request' : 'request'} (${rec.ref}).`);
   if (photos.length) out.push(`To price your ${list(photos)}, reply here with 3–4 photos of the work area. We'll text your price within one business day.`);
   else if (visit) out.push('Photos of the area help us prepare: just reply here.');
-  else if (priced) out.push("We'll be in touch within one business day to confirm and book. Questions? Reply here anytime.");
+  else if (priced) out.push("We'll review your enquiry within one business day. No work is booked. Questions? Reply here anytime.");
   else out.push("We'll get back to you within one business day. Questions? Reply here anytime.");
   return out.join(' ');
 }
@@ -636,7 +652,7 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
-  const out = { ok: true, filer: '2026-12-25a', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
+  const out = { ok: true, filer: '2026-12-25b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);
     const repo = env.QUOTE_REPO || 'rekkjackson/oc-leads';
