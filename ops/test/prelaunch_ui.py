@@ -149,6 +149,7 @@ with sync_playwright() as p:
         check('OC-03: weekly again with no first cut is saved too', len(pp) == n0 + 1 and pp[-1]['lines'][0]['first'] is False and pp[-1]['lines'][0]['freq'] == '1w', pp[-1]['lines'][0] if pp else pp)
         pg.click('.pline [data-edit="0"]')
         pg.wait_for_timeout(300)
+        pg.click('.size-choice')  # Reopen the chosen lawn size to change it.
         pg.click('.sz[data-pre=mow][data-i="1"]')
         pg.wait_for_timeout(300)
         nxt(pg)
@@ -475,9 +476,9 @@ with sync_playwright() as p:
         b, pg, errs, sent = open_quote(p, '?s=mow', keep_pc='V9P 2M9')
         pg.click('.sz[data-pre=mow][data-i="2"]'); pg.wait_for_timeout(300)
         pg.click('[data-first=mow][data-v="1"]'); pg.wait_for_timeout(200)
-        ans(pg, ('lawnlook', 'some'), ('reach', 'yes')); nxt(pg)
-        if 'About the yard' in h2(pg):
-            pg.locator('[data-f]').last.click() if pg.locator('[data-f]').count() else None; nxt(pg)
+        ans(pg, ('lawnlook', 'some'), ('reach', 'yes'))
+        pg.click('[data-f=slope][data-v=steep]')
+        nxt(pg)
         pg.click('[data-emopen]'); pg.wait_for_timeout(150); pg.fill('#em0', 'first@example.com'); pg.click('[data-save]'); pg.wait_for_selector('#emq .ok')
         to_contact(pg); q1 = send_form(pg, sent, 'first@example.com')
         pg.click('#again'); pg.wait_for_timeout(400)
