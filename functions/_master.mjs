@@ -69,6 +69,7 @@ export async function serve({request,env}){
   if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,decode(signature),new TextEncoder().encode(raw)))return json({},403);
   const b=JSON.parse(raw);
   if(b.foundation!==foundation||!Number.isSafeInteger(b.issued)||Math.abs(Date.now()-b.issued)>120000||b.aud!==new URL(request.url).origin||b.aud!=='https://oc-quote.pages.dev')return json({},403);
+  if(b.action==='rehearse')return rehearsal(db,b);
   await db.prepare(SCHEMA).run();
   const current=(await last(db,false))?.serial||0;
   if(b.action==='check')return json({serial:current,foundation,verified:true});
@@ -84,10 +85,51 @@ export async function serve({request,env}){
     return json({serial:0,foundation,verified:true,connected:true,built:base.built,issued:installed.issued});
   }
   if(b.action!=='release'||b.serial!==current+1)return json({serial:current},409);
-  const {ct,it,iv,salt,v}=b.file;
-  if(![ct,iv,salt].every(s=>typeof s==='string'&&/^[A-Za-z0-9+/]+=*$/.test(s))||decode(iv).length!==12||ct.length<40000||ct.length>210000||salt.length>128||!Number.isInteger(it)||it<10000||it>5000000||!Number.isInteger(v))return json({},400);
-  const out=applyPrices(b.patch,b.serial);
-  const result=await db.prepare('INSERT OR IGNORE INTO oc_pricing_releases_v1 (serial,prices,sealed,issued) VALUES (?,?,?,?)').bind(b.serial,JSON.stringify(b.patch),JSON.stringify({v,it,iv,salt,ct}),b.issued).run();
+  const payload=candidate(b);
+  if(!payload)return json({},400);
+  const {out}=payload;
+  const result=await db.prepare('INSERT OR IGNORE INTO oc_pricing_releases_v1 (serial,prices,sealed,issued) VALUES (?,?,?,?)').bind(b.serial,payload.prices,payload.sealed,b.issued).run();
   if(result.meta.changes!==1)return json({},409);
   return json({serial:b.serial,built:out.built});
+}
+
+// This code has no write path to the live table. Even concurrent readers can
+// only see the active serial. Stage, read and clear the copy in one D1 batch.
+const TEST_SCHEMA='CREATE TABLE IF NOT EXISTS oc_pricing_rehearsal_v1 (run_id TEXT PRIMARY KEY,serial INTEGER NOT NULL,prices TEXT NOT NULL,sealed TEXT NOT NULL,issued INTEGER NOT NULL)';
+const hashJSON=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),n=>n.toString(16).padStart(2,'0')).join('');
+async function rehearsal(db,b){
+  const row=await last(db,true);
+  if(!row||b.serial!==row.serial+1||b.activeIssued!==row.issued||b.patch==null||JSON.stringify(b.patch)!==row.prices)return json({error:'Check current version'},409);
+  if(!b.file||JSON.stringify(b.file)!==row.sealed)return json({error:'Active field file required'},422);
+  const original=active(row);
+  const expected=await hashJSON(original),fileHash=await hashJSON(b.file);
+  if(b.priceHash!==expected||b.fileHash!==fileHash)return json({error:'Reference changed'},409);
+  const payload=candidate(b);
+  if(!payload||payload.sealed!==row.sealed||payload.prices!==row.prices)return json({error:'Check release format'},422);
+  // Only the trial version string may differ. Compare every other value,
+  // including all wording, size ranges and ordering of services.
+  const sameBook=async p=>await hashJSON({...p,built:original.built})===expected;
+  if(!await sameBook(payload.out))return json({error:'Trial differs'},422);
+  const id=crypto.randomUUID();
+  await db.prepare(TEST_SCHEMA).run();
+  const [write,read,clear,empty,stillActive]=await db.batch([
+    db.prepare('INSERT INTO oc_pricing_rehearsal_v1 (run_id,serial,prices,sealed,issued) VALUES (?,?,?,?,?)').bind(id,b.serial,payload.prices,payload.sealed,b.issued),
+    db.prepare('SELECT serial,prices,sealed,issued FROM oc_pricing_rehearsal_v1 WHERE run_id=?').bind(id),
+    db.prepare('DELETE FROM oc_pricing_rehearsal_v1 WHERE run_id=?').bind(id),
+    db.prepare('SELECT COUNT(*) AS n FROM oc_pricing_rehearsal_v1 WHERE run_id=?').bind(id),
+    db.prepare(SELECT.replace('serial,prices','serial,prices,sealed'))
+  ]);
+  const test=read.results?.[0],live=stillActive.results?.[0];
+  if(write.meta?.changes!==1||clear.meta?.changes!==1||empty.results?.[0]?.n!==0||
+     test?.serial!==b.serial||test.issued!==b.issued||test.prices!==row.prices||test.sealed!==row.sealed||
+     !await sameBook(active(test)))return json({error:'Test copy not verified'},503);
+  if(live?.serial!==row.serial||live.issued!==row.issued||live.prices!==row.prices||live.sealed!==row.sealed)return json({error:'Concurrent release'},409);
+  return json({action:'rehearse',verified:true,active:row.serial,activeIssued:row.issued,built:original.built,trial:test.serial,
+    issued:b.issued,priceHash:expected,fileHash,readBack:true,cleared:true,publicChanges:0});
+}
+function candidate(b){
+  const {ct,it,iv,salt,v}=b.file||{};
+  if(![ct,iv,salt].every(s=>typeof s==='string'&&/^[A-Za-z0-9+/]+=*$/.test(s))||decode(iv).length!==12||ct.length<40000||ct.length>210000||salt.length>128||!Number.isInteger(it)||it<10000||it>5000000||!Number.isInteger(v))return null;
+  const out=applyPrices(b.patch,b.serial);
+  return {out,prices:JSON.stringify(b.patch),sealed:JSON.stringify({v,it,salt,iv,ct})};
 }
