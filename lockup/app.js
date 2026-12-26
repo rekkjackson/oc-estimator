@@ -10,28 +10,61 @@ const dayOf = iso => new Date(iso).toLocaleDateString('en-CA'); // the laptop's 
 const dayDiff = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
 const fmtDate = iso => iso ? new Date(iso.length === 10 ? iso + 'T12:00' : iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '—';
 const fmtWhen = iso => { if (!iso) return '—'; const d = (Date.now() - new Date(iso)) / 6e4; if (d < 2) return 'just now'; if (d < 60) return Math.round(d) + ' min ago'; if (d < 1440) return Math.round(d / 60) + ' h ago'; const days = Math.round(d / 1440); return days === 1 ? 'yesterday' : days + ' days ago'; };
-const num = v => { const n = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : null; };
-const fmtN = n => n == null ? '—' : Math.round(n).toLocaleString('en-CA');
+const num = v => {
+  const raw = String(v ?? '').trim();
+  if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+)$/.test(raw)) return null;
+  const n = Number(raw.replaceAll(',', ''));
+  return Number.isFinite(n) && n <= Number.MAX_SAFE_INTEGER ? n : null;
+};
+const fmtN = n => n == null ? '—' : n.toLocaleString('en-CA',{maximumFractionDigits:3});
+const invalid = v => !!String(v ?? '').trim() && num(v) === null;
+function meterOK(a, v) {
+  if (num(v) == null) { toast('Enter a non-negative meter reading'); return false; }
+  if (a.meter != null && num(v) < a.meter) { toast('Below the last reading. Check the meter or correct it in Edit / audit.'); return false; }
+  return true;
+}
 
 /* ---------- storage ---------- */
 const DB = {
   db: null,
   open() { return new Promise((res, rej) => { const r = indexedDB.open('oc-lockup', 1); r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('photos'); }; r.onsuccess = () => { this.db = r.result; res(); }; r.onerror = () => rej(r.error); }); },
   get(store, k) { return new Promise((res, rej) => { const t = this.db.transaction(store).objectStore(store).get(k); t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error); }); },
-  put(store, k, v) { return new Promise((res, rej) => { const t = this.db.transaction(store, 'readwrite').objectStore(store).put(v, k); t.onsuccess = () => res(); t.onerror = () => rej(t.error); }); },
+  put(store, k, v) { return new Promise((res, rej) => { const t = this.db.transaction(store, 'readwrite'); t.oncomplete = () => res(); t.onabort = () => rej(t.error); t.objectStore(store).put(v,k); }); },
   keys(store) { return new Promise((res, rej) => { const t = this.db.transaction(store).objectStore(store).getAllKeys(); t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error); }); }
 };
 let S = null;      // synced state
 let L = null;      // local-only settings (token etc.)
 const PHOTO = {};  // id -> thumb dataURL cache
-let saveTimer = null;
+let revision = 0, saving = false, saveFailed = false;
 function save(why) {
-  S.updatedAt = now();
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => { await DB.put('kv', 'state', S); scheduleSync(); }, 150);
-  if (why) toast(why);
+  S.starter=false; S.updatedAt = now();
+  const rev = ++revision;
+  saving = true;
+  DB.put('kv','state',S).then(() => {
+    if (rev !== revision) return;
+    saving = saveFailed = false;
+    scheduleSync(); renderSync();
+    if (why) toast(why);
+    channel?.postMessage('saved');
+  }).catch(() => {
+    saving = false; saveFailed = true; renderSync();
+    toast('Save failed. Keep this tab open and download a backup.');
+  });
   render();
 }
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('oc-lockup-v1') : null;
+let changedElsewhere = false;
+if (channel) channel.onmessage = async () => {
+  if (!S || saving || saveFailed) return;
+  if (!$('#sheet').hidden || $('#pinAsk') || document.activeElement?.matches('input,textarea,select')) {
+    changedElsewhere = true; renderSync(); return;
+  }
+  const rev = revision, data = await DB.get('kv','state');
+  if (data && revision === rev && $('#sheet').hidden && !saving && !saveFailed) { S = data; L = await DB.get('kv','local') || L; render(true); }
+  else { changedElsewhere = true; renderSync(); }
+};
+window.addEventListener('beforeunload', e => { if(saveFailed || saving) {e.preventDefault(); e.returnValue=true;} });
+
 function touch(rec) { rec.updatedAt = now(); rec.dirty = true; return rec; }
 
 /* ---------- categories & defaults ---------- */
@@ -77,7 +110,7 @@ const matIcon = m => (MAT_CATS.find(c => c[0] === m.cat) || MAT_CATS[MAT_CATS.le
 const STOCK_CATS = ['Trimmer line', 'Lubricants & fluids', 'Fuel & mix', 'Filters', 'Spark plugs', 'Blades & chains', 'Spare parts', 'Irrigation fittings', 'Fasteners', 'PPE', 'Other'];
 
 function blankState() {
-  const S0 = { v: 1, updatedAt: now(), crew: ['Shaun', 'Derek'], assets: [], orders: [], stock: [], materials: [], checks: [], logs: [] };
+  const S0 = { v: 1, starter:true, updatedAt: now(), crew: ['Shawn', 'Derek'], assets: [], orders: [], stock: [], materials: [], checks: [], logs: [] };
   const seed = [
     ['Ford Ranger', 'vehicle', 'pickup', 'Ford', '', 'From Notion: "Service Due"; legacy note "Needs Repair" (Nov 15). Inspect and confirm.'],
     ['Chevy 1500', 'vehicle', 'pickup', 'Chevrolet', '1500', 'From Notion. VIN, km and service history to verify.'],
@@ -108,7 +141,8 @@ function taskState(a, t) {
   if (t.every.days && t.lastDate) { const left = t.every.days - dayDiff(t.lastDate, today()); const f = left / t.every.days; if (!best || f < best.frac) best = { frac: f, text: left < 0 ? Math.abs(left) + ' days overdue' : 'in ' + left + ' days' }; }
   const m = u === 'km' ? t.every.km : u === 'h' ? t.every.hours : null;
   if (m && t.lastMeter != null && a.meter != null) { const left = m - (a.meter - t.lastMeter); const f = left / m; if (!best || f < best.frac) best = { frac: f, text: left < 0 ? fmtN(-left) + ' ' + u + ' overdue' : 'in ' + fmtN(left) + ' ' + u }; }
-  if (!best) return { frac: 1, level: 'ok', label: 'OK', dueText: 'Interval not set' };
+  const incomplete = (t.every.days && !t.lastDate) || (m && (a.meter == null || t.lastMeter == null || t.lastMeter > a.meter));
+  if (!best || (incomplete && best.frac > 0.1)) return { frac: 0, level: 'unknown', label: 'Check schedule', dueText: !best && !m && !t.every.days ? 'Set an interval' : 'Check service baseline' };
   const level = best.frac <= 0 ? 'over' : best.frac <= 0.1 ? 'soon' : 'ok';
   return { frac: Math.max(0, Math.min(1, best.frac)), level, label: level === 'over' ? 'Overdue' : level === 'soon' ? 'Due soon' : 'OK', dueText: best.text };
 }
@@ -116,8 +150,8 @@ function openOrders(a) { return live(S.orders).filter(o => o.assetId === a.id &&
 function status(a) {
   if (a.retired) return 'retired';
   const oo = openOrders(a);
-  if (oo.some(o => o.stage === 'approval')) return 'release';
   if (oo.some(o => ['tagged', 'repair', 'testing'].includes(o.stage) || (o.stage === 'reported' && o.safety))) return 'down';
+  if (oo.some(o => o.stage === 'approval')) return 'release';
   if (!a.audited) return 'unverified';
   if (oo.length || a.tasks.some(t => ['over', 'soon', 'unknown'].includes(taskState(a, t).level))) return 'due';
   return 'ready';
@@ -125,7 +159,7 @@ function status(a) {
 const STATUSNAME = { ready: 'Ready', due: 'Service due', down: 'Down', release: 'Awaiting release', unverified: 'Needs audit', retired: 'Retired' };
 function nextTask(a) {
   let n = null;
-  a.tasks.forEach(t => { const s = taskState(a, t); if (!n || s.frac < n.s.frac || (s.level === 'unknown' && n.s.level !== 'unknown')) n = { t, s }; });
+  a.tasks.forEach(t => { const s = taskState(a, t); const rank = {over:0,soon:1,unknown:2,ok:3}; if (!n || rank[s.level]<rank[n.s.level] || (s.level===n.s.level && s.frac<n.s.frac)) n = { t, s }; });
   return n;
 }
 
@@ -137,10 +171,11 @@ function go(v) { VIEW = v; FILTER = null; location.hash = v === 'fleet' ? '' : v
 function render(auto) {
   if (!S) return;
   const ae = document.activeElement;
+  if (auto === true && (!$('#sheet').hidden || (VIEW==='setup' && ['#newCrew','#pin1','#sTok','#sRepo'].some(id=>$(id) && $(id).value!==$(id).defaultValue)))) return renderSync();
   if (auto === true && ae && $('#main').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return renderSync(); // someone is typing: leave the page alone
   const tv = location.hash === '#tv';
   document.body.classList.toggle('tv', tv);
-  const openCount = live(S.orders).filter(o => ['reported', 'tagged'].includes(o.stage)).length;
+  const openCount = live(S.orders).filter(o => o.stage !== 'done').length;
   $('#nav').innerHTML = NAV.map(([k, n]) => '<button data-go="' + k + '"' + (VIEW === k ? ' aria-current="page"' : '') + '>' + n + (k === 'board' && openCount ? '<span class="n">' + openCount + '</span>' : '') + '</button>').join('');
   renderSync();
   if (tv) return renderTV();
@@ -158,23 +193,53 @@ function tileHTML(a) {
   const st = status(a), nt = nextTask(a), oo = openOrders(a).length, u = meterUnit(a);
   const pic = a.photo && PHOTO[a.photo] ? '<img src="' + PHOTO[a.photo] + '" alt="">' : icon(a.icon);
   const meta = [a.make, a.model].filter(Boolean).join(' ') || CATNAME[a.cat];
-  const meter = u && a.meter != null ? fmtN(a.meter) + ' ' + u : '';
+  const meter = u && a.meter != null && (a.audited || a.meter > 0) ? fmtN(a.meter) + ' ' + u : '';
   return '<button class="tile s-' + st + (a.retired ? ' dim' : '') + '" data-asset="' + a.id + '"><div class="band"></div><div class="pic">' + pic + (a.qty > 1 ? '<span class="qty">×' + a.qty + '</span>' : '') + (oo ? '<span class="wo">' + oo + ' open</span>' : '') + '</div><div class="body"><div class="nm">' + esc(a.name) + '</div><div class="meta">' + esc(meta) + (meter ? ' · ' + meter : '') + '</div><span class="chip s-' + st + '"><i></i>' + STATUSNAME[st] + '</span>' +
-    (!a.audited && !a.retired ? '<div class="nx"><span>Confirm details & last service</span></div>' : nt ? '<div class="nx"><span>' + esc(nt.t.name) + '</span><span>' + esc(nt.s.dueText) + '</span></div><div class="bar"><i style="width:' + Math.round((nt.s.level === 'unknown' ? 0 : nt.s.frac) * 100) + '%"></i></div>' : '') + '</div></button>';
+    (oo ? '<div class="nx"><span>' + esc((openOrders(a).find(o=>o.safety)||openOrders(a)[0]).title) + '</span></div>' : !a.audited && !a.retired ? '<div class="nx"><span>Confirm details & last service</span></div>' : nt ? '<div class="nx"><span>' + esc(nt.t.name) + '</span><span>' + esc(nt.s.dueText) + '</span></div><div class="bar"><i style="width:' + Math.round((nt.s.level === 'unknown' ? 0 : nt.s.frac) * 100) + '%"></i></div>' : '') + '</div></button>';
 }
+let search = '', category = '';
 function viewFleet() {
-  const all = live(S.assets).filter(a => !FILTER || status(a) === FILTER).sort((x, y) => x.name.localeCompare(y.name));
-  let h = '<div class="row"><div><h1>Fleet & equipment</h1><p class="lede">Every vehicle, trailer and machine. Small tools are grouped. Tap anything for details, service and history.</p></div><div class="sp"></div><button class="btn" data-act="addAsset">+ Add equipment</button><button class="btn ghost" data-act="tv">TV view</button></div>';
-  h += summaryHTML();
-  if (FILTER) h += '<p class="note">Showing ' + STATUSNAME[FILTER] + ' only · <button class="btn sm ghost" data-filter="' + FILTER + '">Show all</button></p>';
+  const active = live(S.assets).filter(a=>!a.retired);
+  const flagged = active.filter(a=>['down','release'].includes(status(a))).length;
+  const opened = live(S.orders).filter(o=>o.stage!=='done').length;
+  const low = live(S.stock).filter(i=>i.min!=null && i.onHand<=i.min).length;
+  const checks = checkedToday();
+  return '<div class="fleetHead"><div><p class="kicker">OUTSIDE CONCEPTS</p><h1>Fleet & equipment</h1></div><button class="btn ghost tvb" data-act="tv">TV view</button><button class="btn pri" data-act="addAsset">+ Add equipment</button></div>'+
+    '<div class="brief"><button data-go="checkin">'+uicon('check')+'<span><b>'+checks.length+' / '+active.filter(a=>['vehicle','trailer'].includes(a.cat)).length+'</b> vehicles checked today</span></button>'+
+    '<button data-go="board">'+uicon('alert')+'<span><b>'+opened+'</b> open work order'+(opened===1?'':'s')+(flagged?' · '+flagged+' held':'')+'</span></button>'+
+    '<button data-go="stock">'+uicon('box')+'<span><b>'+low+'</b> to restock</span></button></div>'+summaryHTML()+
+    '<div class="tools"><input type="search" id="findAsset" aria-label="Search equipment" placeholder="Search by name, VIN or location" value="'+esc(search)+'"><select aria-label="Equipment type" id="category"><option value="">All types</option>'+CATS.map(([v,n])=>'<option value="'+v+'" '+(v===category?'selected':'')+'>'+n+'</option>').join('')+'</select>'+
+    '<button class="btn" data-act="report">Report issue</button></div><div id="results">'+fleetResults()+'</div>';
+}
+function fleetResults(){
+  const rank = ['down','release','due','unverified','ready','retired'];
+  const all = live(S.assets).filter(a => (!a.retired || FILTER==='retired') && (!FILTER || status(a) === FILTER) &&
+    (!category || category===a.cat) && [a.name,a.serial,a.location,a.make,a.model].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((x,y)=>rank.indexOf(status(x))-rank.indexOf(status(y)) || x.name.localeCompare(y.name));
+  let h = FILTER || category || search ? '<div class="row filtered" role="status">'+(FILTER ? STATUSNAME[FILTER]+' · ' : '')+all.length+' matching <button class="btn sm ghost" data-act="clear">Clear filters</button></div>':'';
+
   CATS.forEach(([k, n]) => {
     const list = all.filter(a => a.cat === k && (!a.retired || FILTER === 'retired'));
     if (!list.length) return;
     const units = list.reduce((s, a) => s + (a.qty || 1), 0);
     h += '<h2>' + n + ' <small>' + list.length + ' item' + (list.length === 1 ? '' : 's') + (units !== list.length ? ' · ' + units + ' units' : '') + '</small></h2><div class="tiles">' + list.map(tileHTML).join('') + '</div>';
   });
-  if (!all.length) h += '<div class="empty">Nothing here yet. Use <b>Audit & setup</b> to add your equipment.</div>';
+  if (!all.length) h += '<div class="empty">No equipment matches this view.</div>';
+  if (live(S.assets).some(a=>a.retired) && FILTER!=='retired') h+='<button class="btn ghost" data-filter="retired">View retired equipment</button>';
   return h;
+}
+document.addEventListener('input',e=>{
+  if(e.target.id!=='findAsset' && e.target.id!=='category') return;
+  search = $('#findAsset').value; category = $('#category').value;
+  $('#results').innerHTML=fleetResults();
+});
+function checkedToday(){
+  const map=new Map();
+  live(S.checks).forEach(c=>{
+    const a=assetById(c.assetId);
+    if (a && !a.del && !a.retired && ['vehicle','trailer'].includes(a.cat) && dayOf(c.at)===today() && (!map.has(c.assetId)||map.get(c.assetId).at<=c.at)) map.set(c.assetId,c);
+  });
+  return [...map.values()];
 }
 
 /* ---------- Board ---------- */
@@ -190,7 +255,7 @@ function orderCard(o) {
   return '<button class="card ' + cls + (age >= 7 && o.stage !== 'done' ? ' old' : '') + '" draggable="true" data-order="' + o.id + '"><span class="ic">' + icon(a.icon) + '</span><span><b>' + esc(a.name) + '</b><span class="t">' + (o.safety ? '<span class="sf">UNSAFE</span>' : '') + esc(o.title) + '</span><span class="m">' + (o.stage === 'done' ? 'Released ' + fmtDate(o.doneAt) : esc(o.by || '') + ' · ' + (age ? age + ' day' + (age === 1 ? '' : 's') + ' open' : 'today')) + '</span></span></button>';
 }
 function viewBoard() {
-  let h = '<div class="row"><div><h1>Operations board</h1><p class="lede">What’s happening with every asset. Drag a card to move it, or tap it to update. Only Derek can release to service.</p></div><div class="sp"></div><button class="btn warn" data-act="report">Report a problem</button><button class="btn ghost" data-act="tv">TV view</button></div>';
+  let h = '<div class="row"><div><h1>Operations board</h1><p class="lede">What’s happening with every asset. Drag a card to move it, or tap it to update. Release requires Derek’s PIN on this device.</p></div><div class="sp"></div><button class="btn warn" data-act="report">Report a problem</button><button class="btn ghost" data-act="tv">TV view</button></div>';
   h += boardHTML();
   return h;
 }
@@ -213,14 +278,14 @@ function viewCheckin() {
   if (WHO && Date.now() - WHO_AT > 15 * 6e4) WHO = null;
   let h = '<h1>Crew check-in</h1><p class="lede">Tap your name, then what you’re doing. Takes 20 seconds.</p>' + whoHTML();
   h += '<div class="big"><button class="red" data-act="report">' + uicon('alert') + 'Report a problem<span>Broken, leaking, unsafe or missing</span></button><button data-act="truckcheck">' + uicon('check') + 'Truck & trailer check<span>Before you roll out</span></button><button data-act="meter">' + uicon('gauge') + 'Log hours / km<span>Keep service schedules right</span></button><button data-act="took">' + uicon('box') + 'Took from stock<span>Line, oil, filters, parts</span></button></div>';
-  const todays = live(S.checks).filter(c => dayOf(c.at) === today());
+  const todays = checkedToday();
   const vehicles = live(S.assets).filter(a => ['vehicle', 'trailer'].includes(a.cat) && !a.retired);
   if (vehicles.length) {
-    h += '<h2>Today’s truck checks <small>' + todays.length + ' of ' + vehicles.length + '</small></h2><div class="tiles">' + vehicles.map(a => { const c = todays.find(x => x.assetId === a.id); return '<button class="tile ' + (c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '" data-act="truckcheck" data-id="' + a.id + '" style="min-height:0"><div class="band"></div><div class="body"><div class="nm">' + esc(a.name) + '</div><span class="chip ' + (c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '"><i></i>' + (c ? (c.ok ? 'Checked by ' + esc(c.by) : 'Issue found · ' + esc(c.by)) : 'Not checked yet') + '</span></div></button>'; }).join('') + '</div>';
+    h += '<h2>Today’s truck checks <small>' + todays.length + ' of ' + vehicles.length + '</small></h2><div class="tiles">' + vehicles.map(a => { const c = todays.find(x => x.assetId === a.id); const held = ['down','release'].includes(status(a)); return '<button class="tile ' + (held ? 's-down' : c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '" data-act="truckcheck" data-id="' + a.id + '" style="min-height:0"><div class="band"></div><div class="body"><div class="nm">' + esc(a.name) + '</div><span class="chip ' + (held ? 's-down' : c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '"><i></i>' + (held ? 'Hold · do not use' : c ? (c.ok ? 'Checked by ' + esc(c.by) : 'Issue found · ' + esc(c.by)) : 'Not checked yet') + '</span></div></button>'; }).join('') + '</div>';
   }
   return h;
 }
-function needWho() { if (!WHO) { toast('Tap your name first'); if (VIEW !== 'checkin') { sheetClose(); go('checkin'); } return false; } WHO_AT = Date.now(); return true; }
+function needWho() { if (!WHO || Date.now()-WHO_AT>900000 || !S.crew.includes(WHO)) { toast('Tap your name first'); if (VIEW !== 'checkin') { sheetClose(); go('checkin'); } return false; } WHO_AT = Date.now(); return true; }
 
 /* ---------- Stock ---------- */
 function viewStock() {
@@ -249,7 +314,7 @@ function viewMaterials() {
   h += '<div class="summary" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="s-ready" data-matloc=""><b>' + onHand.length + '</b><span>Items stored</span></button><button class="s-due" disabled><b>' + (value ? '$' + Math.round(value).toLocaleString('en-CA') : '—') + '</b><span>Stored value (where cost known)</span></button><button class="s-release" disabled><b>' + reserved + '</b><span>Reserved for a job</span></button></div>';
   h += '<div class="opts" style="margin:12px 0">' + ['All locations'].concat(locs).map(l => { const v = l === 'All locations' ? '' : l; return '<button data-matloc="' + esc(v) + '" aria-pressed="' + ((MATLOC || '') === v && !MATUSED) + '">' + esc(l) + '</button>'; }).join('') + '<button data-act="matUsed" aria-pressed="' + MATUSED + '">Used up</button></div>';
   if (!list.length) return h + '<div class="empty">' + (MATUSED ? 'Nothing used up yet.' : 'No materials stored yet. Add leftovers when a job wraps: Allan Block, caps, pavers, stakes, edging, gravel, fabric.') + '</div>';
-  const groups = {};
+  const groups = Object.create(null);
   list.forEach(m => (groups[m.cat || 'Other'] = groups[m.cat || 'Other'] || []).push(m));
   Object.keys(groups).forEach(g => {
     h += '<h2>' + esc(g) + ' <small>' + groups[g].length + '</small></h2><div class="tiles">' + groups[g].map(m => {
@@ -260,7 +325,7 @@ function viewMaterials() {
   });
   return h;
 }
-const fmtQ = n => n == null ? '0' : (Math.round(n * 100) / 100).toLocaleString('en-CA');
+const fmtQ = n => n == null ? '0' : (Math.round(n * 1000) / 1000).toLocaleString('en-CA');
 function matSheet(id) {
   const m = id ? S.materials.find(x => x.id === id) : { name: '', cat: 'Wall block', unit: 'each', qty: 1, location: 'Yard', fromJob: '', reservedFor: '', condition: 'Good', colour: '', cost: null, notes: '' };
   const locs = [...new Set(['Lockup', 'Yard', 'Trailer', 'Client site'].concat(live(S.materials).map(x => x.location).filter(Boolean)))];
@@ -278,12 +343,13 @@ function matSheet(id) {
 }
 async function submitMat(form) {
   const id = form.dataset.id, fd = new FormData(form);
-  const m = id ? S.materials.find(x => x.id === id) : { id: uid(), at: now(), by: WHO || '' };
+  const m = id ? structuredClone(S.materials.find(x => x.id === id)) : { id: uid(), at: now(), by: WHO || '' };
+  if(num(fd.get('qty'))==null||invalid(fd.get('cost'))||!fd.get('name').trim())return toast('Check material name, quantity and cost');
   const before = m.qty;
   m.name = fd.get('name').trim() || 'Material'; m.cat = fd.get('cat'); m.colour = fd.get('colour').trim(); m.qty = Math.max(0, num(fd.get('qty')) ?? 0); m.unit = fd.get('unit');
   m.location = fd.get('location').trim(); m.condition = fd.get('condition'); m.fromJob = fd.get('fromJob').trim(); m.reservedFor = fd.get('reservedFor').trim(); m.cost = num(fd.get('cost')); m.notes = fd.get('notes').trim();
   const file = form.querySelector('#mPhoto').files[0]; if (file) m.photo = await savePhoto(file);
-  touch(m); if (!id) S.materials.push(m);
+  touch(m); if (!id) S.materials.push(m); else S.materials[S.materials.findIndex(x=>x.id===id)]=m;
   S.logs.push({ id: uid(), matId: m.id, text: id ? (before !== m.qty ? 'count changed ' + fmtQ(before) + ' → ' + fmtQ(m.qty) + ' ' + m.unit : 'details updated') : 'stored ' + fmtQ(m.qty) + ' ' + m.unit + (m.fromJob ? ' left from ' + m.fromJob : ''), by: WHO || '', at: now(), updatedAt: now() });
   sheetClose(); save(id ? 'Saved' : 'Added ' + m.name);
 }
@@ -291,6 +357,8 @@ function useMat(id) {
   const m = S.materials.find(x => x.id === id), q = num($('#uQty').value), job = $('#uJob').value.trim();
   if (!q || q <= 0) return toast('Enter how many');
   if (q > m.qty + 1e-9) return toast('Only ' + fmtQ(m.qty) + ' ' + m.unit + ' on hand');
+  if(m.reservedFor && job.toLowerCase()!==m.reservedFor.toLowerCase() && !confirm('Reserved for '+m.reservedFor+'. Use it elsewhere?'))return;
+  if(q<.001)return toast('Minimum quantity is 0.001');
   m.qty = Math.round((m.qty - q) * 1000) / 1000; if (m.qty <= 0) { m.qty = 0; m.usedUpAt = now(); }
   if (m.reservedFor && job && job.toLowerCase() === m.reservedFor.toLowerCase() && m.qty === 0) m.reservedFor = '';
   touch(m); S.logs.push({ id: uid(), matId: m.id, text: 'took ' + fmtQ(q) + ' ' + m.unit + (job ? ' for ' + job : ''), by: WHO || '', at: now(), updatedAt: now() });
@@ -304,16 +372,17 @@ function viewSetup() {
   h += '<h2>Needs audit <small>' + need.length + '</small></h2>' + (need.length ? '<div class="tiles">' + need.map(tileHTML).join('') + '</div>' : '<p class="note">Everything has been audited.</p>');
   h += '<h2>Quick add <small>tap to add, then fill in make, model and hours</small></h2><div class="pick">' + QUICK.map((q, i) => '<button data-quick="' + i + '">' + icon(q[2]) + esc(q[0]) + (q[3] > 1 ? ' (group)' : '') + '</button>').join('') + '<button data-act="addAsset">' + icon('generic') + 'Something else</button></div>';
   h += '<h2>Crew</h2><div class="box"><p class="note">Names shown on the check-in screen.</p><div class="row" style="margin-top:8px">' + S.crew.map((n, i) => '<span class="chip">' + esc(n) + ' <button class="btn sm ghost" data-delcrew="' + i + '" aria-label="Remove ' + esc(n) + '">✕</button></span>').join('') + '<input id="newCrew" placeholder="Add a name" style="max-width:200px"><button class="btn sm" data-act="addCrew">Add</button></div></div>';
-  h += '<h2>Derek’s release PIN</h2><div class="box"><p class="note">Needed to move a card to Released (return to service).' + (L.pinHash ? ' A PIN is set.' : ' <b>Not set yet</b> — anyone can release until you set one.') + '</p><div class="row" style="margin-top:8px"><input id="pin1" type="password" inputmode="numeric" maxlength="8" placeholder="New PIN (4–8 digits)" style="max-width:220px"><button class="btn sm" data-act="setPin">Save PIN</button></div></div>';
+  h += '<h2>Derek’s release PIN</h2><div class="box"><p class="note">Device PIN for return to service. Set it privately before handing the device to crew.' + (L.pinHash ? ' A PIN is set.' : ' <b>Release locked.</b> Derek must set the PIN here before the first release.') + '</p><div class="row" style="margin-top:8px"><input id="pin1" type="password" inputmode="numeric" maxlength="8" placeholder="New PIN (4–8 digits)" style="max-width:220px"><button class="btn sm" data-act="setPin">Save PIN</button></div></div>';
   h += '<h2>Sync & backup</h2><div class="box">' + syncSetupHTML() + '</div>';
-  h += '<div class="box"><h4>Backup file</h4><p class="note">Download everything as one file, or restore from one. Photos stay on this device.</p><div class="row" style="margin-top:8px"><button class="btn sm" data-act="export">Download backup</button><label class="btn sm" style="margin:0;color:inherit">Restore from file<input type="file" accept="application/json" id="importFile" class="sr"></label></div></div>';
+  h += '<div class="box"><h4>Backup file</h4><p class="note">Includes records and photos. Keep the file private. PIN and connection settings stay on this device.</p><div class="row" style="margin-top:8px"><button class="btn sm" data-act="export">Download backup</button><label class="btn sm" style="margin:0;color:inherit">Restore from file<input type="file" accept="application/json" id="importFile" class="sr"></label></div></div>';
   h += '<p class="note" style="margin-top:20px">OC Lockup · works offline · saved on this device ' + (navigator.storage && navigator.storage.persist ? '' : '') + '· version ' + APPV + '</p>';
   return h;
 }
 
 /* ---------- sheets ---------- */
-function sheet(html) { const s = $('#sheet'); s.innerHTML = '<div class="pane" role="dialog" aria-modal="true"><button class="x" data-act="close" aria-label="Close">×</button>' + html + '</div>'; s.hidden = false; s.querySelector('.pane').focus?.(); }
-function sheetClose() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; }
+let returnFocus;
+function sheet(html) { if($('#sheet').hidden) returnFocus=document.activeElement; $('#main').inert=$('#top').inert=true; const s = $('#sheet'); s.innerHTML = '<div class="pane" tabindex="-1" role="dialog" aria-modal="true"><button class="x" data-act="close" aria-label="Close">×</button>' + html + '</div>'; s.hidden = false; s.querySelector('.pane').setAttribute('aria-label',s.querySelector('h1')?.textContent||'Details'); s.querySelector('.pane').focus();s.querySelector('.pane').scrollTop=0; }
+function sheetClose() { $('#main').inert=$('#top').inert=false;returnFocus?.focus({preventScroll:true}); $('#sheet').hidden = true; $('#sheet').innerHTML = ''; }
 
 function assetSheet(id) {
   const a = assetById(id); if (!a) return;
@@ -332,9 +401,9 @@ function assetSheet(id) {
 function log(assetId, text, by) { S.logs.push({ id: uid(), assetId, text, by: by || WHO || '', at: now(), updatedAt: now() }); if (S.logs.length > 3000) S.logs.splice(0, S.logs.length - 3000); }
 
 function editAssetSheet(id, preset) {
-  const a = id ? assetById(id) : newAsset(preset || {});
+  const a = id ? structuredClone(assetById(id)) : newAsset(preset || {});
   const isNew = !id;
-  if (isNew) a.tasks.forEach(t => { t.lastDate = today(); });
+  
   const u = meterUnit(a);
   let h = '<h1>' + (isNew ? 'Add equipment' : 'Edit / audit') + '</h1><form id="assetForm" data-id="' + (isNew ? '' : a.id) + '">';
   h += '<label for="fName">Name</label><input id="fName" name="name" required value="' + esc(a.name) + '" placeholder="e.g. Stihl FS 91 trimmer #2">';
@@ -344,14 +413,14 @@ function editAssetSheet(id, preset) {
   h += '<div class="grid3"><div><label for="fSerial">Serial / VIN</label><input id="fSerial" name="serial" value="' + esc(a.serial) + '"></div><div><label for="fLoc">Normal location</label><input id="fLoc" name="location" value="' + esc(a.location) + '"></div><div id="meterWrap"' + (u ? '' : ' hidden') + '><label for="fMeter">Current ' + (u === 'km' ? 'km' : 'hours') + '</label><input id="fMeter" name="meter" inputmode="decimal" value="' + (a.meter ?? '') + '"></div></div>';
   h += '<label for="fPhoto">Photo</label><input id="fPhoto" type="file" accept="image/*" capture="environment">' + (a.photo && PHOTO[a.photo] ? '<img src="' + PHOTO[a.photo] + '" alt="" style="height:90px;margin-top:8px;border-radius:8px">' : '');
   h += '<label for="fNotes">Notes</label><textarea id="fNotes" name="notes">' + esc(a.notes) + '</textarea>';
-  h += '<div class="box"><h4>Service schedule</h4><p class="note">Intervals use whichever comes first. Last service sets the starting point — use today if you don’t know.</p><div id="taskRows">' + a.tasks.map(t => taskRow(t, u)).join('') + '</div><button type="button" class="btn sm" data-act="addTaskRow" style="margin-top:8px">+ Add service task</button></div>';
-  h += '<div class="box"><label style="display:flex;gap:10px;align-items:center;margin:0;color:var(--ink);font-size:16px"><input type="checkbox" name="audited" style="width:24px;min-height:24px"' + (a.audited || isNew ? ' checked' : '') + '> Details checked in person (audited)</label>' + (isNew ? '' : '<label style="display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink);font-size:16px"><input type="checkbox" name="retired" style="width:24px;min-height:24px"' + (a.retired ? ' checked' : '') + '> Retired / sold</label>') + '</div>';
+  h += '<div class="box"><h4>Service schedule</h4><p class="note">Intervals use whichever comes first. Last service sets the starting point — leave unknown dates and readings blank.</p><div id="taskRows">' + a.tasks.map(t => taskRow(t, u)).join('') + '</div><button type="button" class="btn sm" data-act="addTaskRow" style="margin-top:8px">+ Add service task</button></div>';
+  h += '<div class="box"><label style="display:flex;gap:10px;align-items:center;margin:0;color:var(--ink);font-size:16px"><input type="checkbox" name="audited" style="width:24px;min-height:24px"' + (a.audited ? ' checked' : '') + '> Details checked in person (audited)</label>' + (isNew ? '' : '<label style="display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink);font-size:16px"><input type="checkbox" name="retired" style="width:24px;min-height:24px"' + (a.retired ? ' checked' : '') + '> Retired / sold</label>') + '</div>';
   h += '<div class="row" style="margin-top:16px"><button class="btn pri" type="submit">Save</button><button class="btn ghost" type="button" data-act="close">Cancel</button>' + (isNew ? '' : '<span class="sp"></span><button class="btn ghost" type="button" data-delasset="' + a.id + '">Delete</button>') + '</div></form>';
   sheet(h);
   editAssetSheet.draft = a;
 }
 function taskRow(t, u) {
-  return '<div class="grid3 trow" data-tid="' + (t.id || uid()) + '" style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px"><div style="grid-column:1/-1"><label>Task</label><input name="tname" value="' + esc(t.name) + '"></div><div><label>Every ' + (u === 'km' ? 'km' : 'hours') + '</label><input name="tmeter" inputmode="numeric" value="' + ((u === 'km' ? t.every.km : t.every.hours) ?? '') + '"' + (u ? '' : ' disabled placeholder="—"') + '></div><div><label>Every days</label><input name="tdays" inputmode="numeric" value="' + (t.every.days ?? '') + '"></div><div><label>Last done</label><input name="tlast" type="date" value="' + (t.lastDate || '') + '"></div></div>';
+  return '<div class="grid3 trow" data-tid="' + (t.id || uid()) + '" style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px"><div style="grid-column:1/-1"><label>Task</label><input name="tname" value="' + esc(t.name) + '"></div><div><label>Every ' + (u === 'km' ? 'km' : 'hours') + '</label><input name="tmeter" inputmode="numeric" value="' + ((u === 'km' ? t.every.km : t.every.hours) ?? '') + '"' + (u ? '' : ' disabled placeholder="—"') + '></div><div><label>Every days</label><input name="tdays" inputmode="numeric" value="' + (t.every.days ?? '') + '"></div><div><label>Last done</label><input name="tlast" type="date" max="' + today() + '" value="' + (t.lastDate || '') + '"></div><div '+(u?'':'hidden')+'><label>Reading at service ('+u+')</label><input name="treading" inputmode="decimal" value="'+(t.lastMeter??'')+'"></div></div>';
 }
 async function submitAsset(form) {
   const a = editAssetSheet.draft, isNew = !form.dataset.id, f = new FormData(form);
@@ -362,22 +431,31 @@ async function submitAsset(form) {
   if (cat !== a.cat) { a.cat = cat; if (METER[cat] === 'none') a.meter = null; else if (a.meter == null) a.meter = 0; }
   a.icon = form.querySelector('#fIcon [aria-pressed=true]')?.dataset.icon || a.icon;
   const u = meterUnit(a), mv = num(f.get('meter') || '');
-  if (u && mv != null) a.meter = mv;
+  if(u && invalid(f.get('meter'))) return toast('Check the meter reading');
+  if (u) a.meter = mv;
+  if(!a.name.trim() || !String(f.get('name')).trim())return toast('Enter an equipment name');
+  if (f.get('retired') && openOrders(a).length) return toast('Resolve open work orders before retiring');
+  if(!isNew && u && assetById(a.id).meter>mv && !confirm('Correct a previous meter reading?'))return;
+  let taskError='';
   a.tasks = [...form.querySelectorAll('.trow')].map(r => {
-    const old = a.tasks.find(t => t.id === r.dataset.tid) || {};
+    
     const name = r.querySelector('[name=tname]').value.trim(); if (!name) return null;
     const every = {}; const m = num(r.querySelector('[name=tmeter]').value), d = num(r.querySelector('[name=tdays]').value);
-    if (m) every[u === 'km' ? 'km' : 'hours'] = m; if (d) every.days = d;
+    if (m && u) every[u === 'km' ? 'km' : 'hours'] = m; if (d) every.days = d;
     const last = r.querySelector('[name=tlast]').value || null;
-    const lastMeter = last && (last !== old.lastDate || old.lastMeter == null) ? (u ? a.meter : null) : (old.lastMeter ?? null);
+    const reading=r.querySelector('[name=treading]').value;
+    const lastMeter = u ? num(reading) : null;
+    if(last>today() || invalid(r.querySelector('[name=tdays]').value) || (u && (invalid(reading)||invalid(r.querySelector('[name=tmeter]').value))) || (lastMeter!=null && (!last || a.meter==null || lastMeter>a.meter))) taskError='Check the dates, intervals and service readings.';
     return { id: r.dataset.tid, name, every, lastDate: last, lastMeter: last ? lastMeter : null };
   }).filter(Boolean);
+  if(taskError) return toast(taskError);
   const wasAudited = a.audited;
   a.audited = !!f.get('audited'); if (a.audited && !wasAudited) a.auditedAt = now();
   a.retired = !!f.get('retired');
   const file = form.querySelector('#fPhoto').files[0];
   if (file) { a.photo = await savePhoto(file); }
   touch(a);
+  if(!isNew) S.assets[S.assets.findIndex(x=>x.id===a.id)]=a;
   if (isNew) { S.assets.push(a); log(a.id, 'added to the register', WHO || ''); } else log(a.id, a.audited && !wasAudited ? 'audited' : 'details updated', WHO || '');
   sheetClose(); save(isNew ? 'Added ' + a.name : 'Saved');
 }
@@ -395,8 +473,11 @@ function pickAssetHTML(filterFn, act) {
   const list = live(S.assets).filter(a => !a.retired && filterFn(a)).sort((x, y) => x.name.localeCompare(y.name));
   return '<div class="pick">' + list.map(a => '<button data-' + act + '="' + a.id + '">' + icon(a.icon) + esc(a.name) + '</button>').join('') + '</div>';
 }
+function selectReporter(action,id){
+  sheet('<h1>Who’s checking in?</h1><div class="who">'+S.crew.map(n=>'<button data-person="'+esc(n)+'" data-next="'+action+'" data-id="'+(id||'')+'">'+esc(n)+'</button>').join('')+'</div>'+(S.crew.length?'':'<button class="btn" data-go="setup">Add crew in setup</button>'));
+}
 function reportSheet(id) {
-  if (!needWho()) return;
+  if (!WHO || !S.crew.includes(WHO) || Date.now()-WHO_AT>900000) return selectReporter('report',id);
   if (!id) return sheet('<h1>Report a problem</h1><p class="lede">Which one? (' + esc(WHO) + ')</p>' + pickAssetHTML(() => true, 'repfor'));
   const a = assetById(id);
   sheet('<h1>Problem: ' + esc(a.name) + '</h1><p class="lede">Reported by ' + esc(WHO) + '</p><form id="repForm" data-id="' + a.id + '"><label>What’s wrong?</label><div class="opts" id="probs">' + PROBLEMS.map(p => '<button type="button" data-prob="' + esc(p) + '" aria-pressed="false">' + esc(p) + '</button>').join('') + '</div><label for="rDetail">Details</label><textarea id="rDetail" name="detail" placeholder="What happened? Where on the machine?"></textarea><label for="rPhoto">Photo (optional)</label><input id="rPhoto" type="file" accept="image/*" capture="environment"><div class="redbox"><label style="display:flex;gap:12px;align-items:center;margin:0;color:var(--ink);font-size:17px;font-weight:700"><input type="checkbox" name="safety" style="width:26px;min-height:26px"> Unsafe — tag it out, nobody uses it</label><p class="note" style="margin-top:6px">Physically tag small engines and tools. Remove unsafe trucks and trailers from dispatch.</p></div><div class="row" style="margin-top:16px"><button class="btn warn" type="submit">Send report</button><button class="btn ghost" type="button" data-act="close">Cancel</button></div></form>');
@@ -416,17 +497,26 @@ function orderSheet(id) {
   const o = S.orders.find(x => x.id === id); if (!o) return; const a = assetById(o.assetId) || { name: '(removed)' };
   const pic = o.photo && PHOTO[o.photo] ? '<img src="' + PHOTO[o.photo] + '" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px;margin-top:10px">' : '';
   let h = '<h1>' + esc(a.name) + '</h1><div class="row"><span class="chip">' + STAGENAME[o.stage] + '</span>' + (o.safety ? '<span class="chip s-down"><i></i>Unsafe</span>' : '') + '<span class="note">Reported by ' + esc(o.by) + ' · ' + fmtDate(o.at) + '</span></div><h2 style="margin-top:12px">' + esc(o.title) + '</h2>' + (o.detail ? '<p>' + esc(o.detail) + '</p>' : '') + pic;
-  h += '<div class="box"><h4>Move to</h4><div class="opts">' + STAGES.filter(s => s[0] !== 'service' && s[0] !== o.stage).map(s => '<button data-move="' + o.id + '|' + s[0] + '">' + s[1] + (s[0] === 'done' ? ' 🔒' : '') + '</button>').join('') + '</div></div>';
+  h += '<div class="box"><h4>Move to</h4><div class="opts">' + STAGES.filter(s => s[0] !== 'service' && s[0] !== o.stage && (s[0]!=='reported'||o.stage==='done') && (s[0]!=='done'||o.stage==='approval')).map(s => '<button data-move="' + o.id + '|' + s[0] + '">' + s[1] + (s[0] === 'done' ? ' 🔒' : '') + '</button>').join('') + '</div></div>';
   h += '<div class="box"><h4>Work log</h4>' + (o.log || []).map(l => '<div class="log">' + fmtDate(l.at) + ' · <b>' + esc(l.by) + '</b> ' + esc(l.text) + '</div>').join('') + '<label for="oNote">Add a note (diagnosis, parts, cost)</label><textarea id="oNote"></textarea><button class="btn sm" data-addnote="' + o.id + '" style="margin-top:8px">Add note</button></div>';
   h += '<div class="row" style="margin-top:14px"><button class="btn ghost" data-asset="' + o.assetId + '">Open ' + esc(a.name) + '</button><span class="sp"></span><button class="btn ghost" data-delorder="' + o.id + '">Delete card</button></div>';
   sheet(h);
 }
 async function moveOrder(id, stage) {
   const o = S.orders.find(x => x.id === id); if (!o || o.stage === stage) return;
-  if (stage === 'done' && L.pinHash) {
+  if (!STAGENAME[stage] || stage==='service' || o.del) return;
+  if (stage === 'done') {
+    if ($('#pinAsk')) return;
+    if (!L.pinHash) return toast('Release locked. Derek must set a PIN in Audit & setup on this device.');
+    if (o.stage!=='approval') return toast('Move to Awaiting Derek before release.');
+    const rev = revision;
     const p = await askPin();
     if (p == null) return;
+    if (rev!==revision || changedElsewhere || S.orders.find(x=>x.id===id)!==o) return toast('Record changed. Reopen before release.');
     if (await hash(p) !== L.pinHash) { toast('Wrong PIN — not released'); return; }
+  }
+  if (['tagged','repair','testing','approval'].includes(o.stage) && stage==='reported') {
+    return toast('This item is on hold. Move it to repair, testing or approval.');
   }
   const by = stage === 'done' && L.pinHash ? 'Derek' : (WHO || '');
   o.stage = stage; if (stage === 'done') o.doneAt = now();
@@ -435,13 +525,19 @@ async function moveOrder(id, stage) {
   save(stage === 'done' ? 'Released to service' : 'Moved to ' + STAGENAME[stage]);
   if (!$('#sheet').hidden) orderSheet(id);
 }
+async function pinOK(){
+  const p=await askPin();
+  if (!p || await hash(p)!==L.pinHash) {toast('PIN check cancelled or incorrect'); return false;}
+  return true;
+}
 function askPin() {
   return new Promise(res => {
-    const w = document.createElement('div'); w.id = 'pinAsk';
+    const w = document.createElement('div'); w.id = 'pinAsk';w.setAttribute('role','dialog');w.setAttribute('aria-label','Release PIN');
     w.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(10,25,12,.55);display:grid;place-items:center;padding:16px';
-    w.innerHTML = '<form style="background:var(--paper);border-radius:16px;padding:22px;width:min(360px,100%)"><h2 style="margin:0 0 6px">Derek’s release PIN</h2><p class="note">Needed to return equipment to service.</p><input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Release PIN" style="font-size:28px;min-height:60px;margin-top:10px"><div class="row" style="margin-top:14px"><button class="btn pri" type="submit">Release</button><button class="btn ghost" type="button" id="pinNo">Cancel</button></div></form>';
+    w.innerHTML = '<form style="background:var(--paper);border-radius:16px;padding:22px;width:min(360px,100%)"><h2 style="margin:0 0 6px">Derek’s release PIN</h2><p class="note">Enter the current device PIN to confirm.</p><input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Release PIN" style="font-size:28px;min-height:60px;margin-top:10px"><div class="row" style="margin-top:14px"><button class="btn pri" type="submit">Confirm</button><button class="btn ghost" type="button" id="pinNo">Cancel</button></div></form>';
     document.body.append(w);
-    const done = v => { w.remove(); res(v); };
+    $('#sheet').inert=true;$('#top').inert=$('#main').inert=true;
+    const done = v => { $('#sheet').inert=false;$('#top').inert=$('#main').inert=!$('#sheet').hidden;w.remove(); res(v); };
     w.querySelector('form').addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); done(w.querySelector('#pinIn').value); });
     w.querySelector('#pinNo').addEventListener('click', e => { e.stopPropagation(); done(null); });
     w.querySelector('#pinIn').focus();
@@ -454,22 +550,23 @@ function serviceSheet(aid, tid) {
 function markDone(aid, tid) {
   const a = assetById(aid), t = a.tasks.find(x => x.id === tid);
   const u = meterUnit(a);
-  if (u) { const v = prompt('Current ' + (u === 'km' ? 'odometer (km)' : 'hours') + ' for ' + a.name, a.meter ?? ''); if (v === null) return; const n = num(v); if (n != null) a.meter = n; }
+  if (u) { const v = prompt('Current ' + (u === 'km' ? 'odometer (km)' : 'hours') + ' for ' + a.name, a.meter ?? ''); if (v === null) return; const n = num(v); if (!meterOK(a,v)) return; a.meter = n; }
   t.lastDate = today(); t.lastMeter = u ? a.meter : null; touch(a);
   log(a.id, 'service done: ' + t.name, WHO || '');
   sheetClose(); save(t.name + ' recorded');
 }
 function svcToOrder(aid, tid, stage) {
   const a = assetById(aid), t = a.tasks.find(x => x.id === tid);
+  if (openOrders(a).some(x=>x.svcTask===tid)) return toast('A work order already exists for this service.');
   const o = touch({ id: uid(), assetId: aid, title: 'Service: ' + t.name, detail: '', safety: false, stage: stage || 'repair', by: WHO || '', at: now(), svcTask: tid, log: [{ at: now(), by: WHO || '', text: 'Created from service schedule' }] });
   S.orders.push(o); sheetClose(); save('Work order created');
 }
 
 function truckSheet(id) {
-  if (!needWho()) return;
+  if (!WHO || !S.crew.includes(WHO) || Date.now()-WHO_AT>900000) return selectReporter('truckcheck',id);
   if (!id) return sheet('<h1>Truck & trailer check</h1><p class="lede">Which one? (' + esc(WHO) + ')</p>' + pickAssetHTML(a => ['vehicle', 'trailer'].includes(a.cat), 'checkfor'));
   const a = assetById(id), items = a.cat === 'trailer' ? TRL_CHECK : VEH_CHECK;
-  sheet('<h1>Check: ' + esc(a.name) + '</h1><p class="lede">' + esc(WHO) + ' · ' + new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' }) + '</p><form id="ckForm" data-id="' + a.id + '">' + items.map((it, i) => '<div class="ck"><span>' + esc(it) + '</span><div class="opts" data-ck="' + i + '"><button type="button" data-v="ok" aria-pressed="false">OK</button><button type="button" data-v="bad" aria-pressed="false">Issue</button></div></div>').join('') + (a.cat === 'vehicle' ? '<label for="ckKm">Odometer (km)</label><input id="ckKm" name="km" inputmode="numeric" placeholder="' + (a.meter ? fmtN(a.meter) : '') + '">' : '') + '<label for="ckNote">Notes</label><textarea id="ckNote" name="note"></textarea><div class="row" style="margin-top:14px"><button class="btn pri" type="submit">Save check</button><button class="btn ghost" type="button" data-act="allok">All OK</button></div></form>');
+  sheet('<h1>Check: ' + esc(a.name) + '</h1><p class="lede">' + esc(WHO) + ' · ' + new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' }) + '</p><form id="ckForm" data-id="' + a.id + '">' + items.map((it, i) => '<div class="ck"><span>' + esc(it) + '</span><div class="opts" data-ck="' + i + '"><button type="button" data-v="ok" aria-pressed="false">OK</button><button type="button" data-v="bad" aria-pressed="false">Issue</button></div></div>').join('') + (a.cat === 'vehicle' ? '<label for="ckKm">Odometer (km)</label><input id="ckKm" name="km" inputmode="numeric" placeholder="' + (a.meter ? fmtN(a.meter) : '') + '">' : '') + '<label for="ckNote">Notes</label><textarea id="ckNote" name="note"></textarea><div class="row" style="margin-top:14px"><button class="btn pri" type="submit">Save check</button><button class="btn ghost" type="button" data-act="allok">Pass remaining</button></div></form>');
 }
 function submitCheck(form) {
   const a = assetById(form.dataset.id), items = a.cat === 'trailer' ? TRL_CHECK : VEH_CHECK;
@@ -477,14 +574,14 @@ function submitCheck(form) {
   form.querySelectorAll('[data-ck]').forEach(g => { const v = g.querySelector('[aria-pressed=true]')?.dataset.v; if (!v) missing++; res[items[g.dataset.ck]] = v || null; });
   if (missing) { toast('Answer every line (' + missing + ' left)'); return; }
   const bad = Object.keys(res).filter(k => res[k] === 'bad'), note = form.note.value.trim();
-  const km = form.km ? num(form.km.value) : null; if (km != null) { a.meter = km; touch(a); }
+  const km = form.km ? num(form.km.value) : null; if (form.km?.value.trim() && !meterOK(a,form.km.value)) return; if (km != null) { a.meter = km; touch(a); }
   S.checks.push(touch({ id: uid(), assetId: a.id, by: WHO, at: now(), items: res, ok: !bad.length, note, km }));
-  if (bad.length) { S.orders.push(touch({ id: uid(), assetId: a.id, title: 'Check issue: ' + bad.join(', '), detail: note, safety: bad.some(b => /Brakes|Tires|Hitch/.test(b)), stage: bad.some(b => /Brakes|Tires|Hitch/.test(b)) ? 'tagged' : 'reported', by: WHO, at: now(), log: [{ at: now(), by: WHO, text: 'From truck check' }] })); }
+  if (bad.length) { S.orders.push(touch({ id: uid(), assetId: a.id, title: 'Check issue: ' + bad.join(', '), detail: note, safety: true, stage: 'tagged', by: WHO, at: now(), log: [{ at: now(), by: WHO, text: 'From truck check' }] })); }
   log(a.id, 'truck check ' + (bad.length ? 'with issues: ' + bad.join(', ') : 'OK'), WHO);
-  sheetClose(); save(bad.length ? 'Issue sent to the board' : 'Check saved — all OK');
+  sheetClose(); save(bad.length ? 'Issue sent to the board' : 'Check saved');
 }
 function meterSheet(id) {
-  if (!needWho()) return;
+  if (!WHO || !S.crew.includes(WHO) || Date.now()-WHO_AT>900000) return selectReporter('meter',id);
   if (!id) return sheet('<h1>Log hours / km</h1><p class="lede">Which one? (' + esc(WHO) + ')</p>' + pickAssetHTML(a => !!meterUnit(a), 'meterfor'));
   const a = assetById(id), u = meterUnit(a);
   sheet('<h1>' + esc(a.name) + '</h1><form id="meterForm" data-id="' + a.id + '"><label for="mVal">' + (u === 'km' ? 'Odometer (km)' : 'Hour meter') + ' · last ' + fmtN(a.meter) + '</label><input id="mVal" name="v" inputmode="decimal" autofocus style="font-size:28px;min-height:60px"><div class="row" style="margin-top:14px"><button class="btn pri" type="submit">Save</button></div></form>');
@@ -501,7 +598,8 @@ function tookSheet() {
 }
 function adjustStock(id, d) {
   const i = S.stock.find(x => x.id === id); if (!i) return;
-  i.onHand = Math.max(0, (i.onHand || 0) + d); touch(i);
+  if(i.onHand+d<0) return toast('Not enough on hand. Edit the count for a partial unit.');
+  i.onHand = Math.round(((i.onHand||0)+d)*1000)/1000; touch(i);
   S.logs.push({ id: uid(), stockId: id, text: (d < 0 ? 'took ' : 'added ') + Math.abs(d) + ' ' + i.name, by: WHO || '', at: now(), updatedAt: now() });
   const low = i.min != null && i.onHand <= i.min;
   save((d < 0 ? 'Took 1 ' : 'Added 1 ') + i.name + (low ? ' — now low' : ''));
@@ -514,42 +612,57 @@ function shoppingSheet() {
 }
 
 /* ---------- TV ---------- */
-let tvPage = 0;
-function renderTV() {
-  const m = $('#main');
-  const pages = ['fleet', 'board'];
-  const p = pages[tvPage % pages.length];
-  const clock = new Date().toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  if (p === 'fleet') {
-    const list = live(S.assets).filter(a => !a.retired).sort((x, y) => ['down', 'release', 'due', 'unverified', 'ready'].indexOf(status(x)) - ['down', 'release', 'due', 'unverified', 'ready'].indexOf(status(y)) || x.name.localeCompare(y.name));
-    m.innerHTML = '<h1>Lockup · Fleet status <small>' + list.length + ' items</small></h1>' + summaryHTML() + '<div class="tiles" id="tvTiles" style="margin-top:1.4vh">' + list.slice(0, 60).map(tileHTML).join('') + '</div><p class="note" id="tvMore" style="color:#9fbfab;font-size:2vh;margin-top:1vh"></p><div class="tvfoot"><span>Outside Concepts · OC Lockup</span><span>' + clock + '</span></div>';
-    // drop tiles from the end (healthiest first) until everything fits on one screen
-    const box = $('#tvTiles'), more = $('#tvMore'); let hidden = list.length - box.children.length;
-    while (m.scrollHeight > innerHeight && box.lastElementChild) { box.lastElementChild.remove(); hidden++; }
-    if (hidden > 0) { more.textContent = '+ ' + hidden + ' more item' + (hidden === 1 ? '' : 's') + ' not shown (healthiest last) — see the laptop for the full list'; while (m.scrollHeight > innerHeight && box.lastElementChild) { box.lastElementChild.remove(); hidden++; more.textContent = '+ ' + hidden + ' more items not shown (healthiest last) — see the laptop for the full list'; } }
-  } else {
-    m.innerHTML = '<h1>Lockup · Operations board</h1>' + boardHTML() + '<div class="tvfoot"><span>Report problems at the laptop · Check-in</span><span>' + clock + '</span></div>';
-    // drop cards from the bottom of a column until what is left is fully visible, then say how many are hidden
-    m.querySelectorAll('.col').forEach(col => {
-      const total = col.querySelectorAll('.card').length; let more = null;
-      const fits = () => col.scrollHeight <= col.clientHeight + 1;
-      while (!fits() && col.querySelector('.card')) {
-        const cards = col.querySelectorAll('.card'); cards[cards.length - 1].remove();
-        if (!more) { more = document.createElement('div'); more.className = 'hint more'; col.append(more); }
-        more.textContent = '+ ' + (total - col.querySelectorAll('.card').length) + ' more — see the laptop';
-      }
-    });
-  }
-  m.querySelectorAll('[draggable]').forEach(e => e.removeAttribute('draggable'));
+let tvPage=0, tvPaused=false, tvTimer;
+function tvSchedule(){
+  clearTimeout(tvTimer);
+  if(!tvPaused && location.hash==='#tv')tvTimer=setTimeout(()=>{
+    if(location.hash==='#tv'&&S){tvPage++;renderTV()}
+  },20000);
 }
-setInterval(() => { if (location.hash === '#tv') { tvPage++; render(); } }, 20000);
-setInterval(() => { if (S && document.visibilityState === 'visible' && $('#sheet').hidden) render(true); }, 60000);
+function renderTV(){
+ const m=$('#main'),rank=['down','release','due','unverified','ready'];
+ const list=live(S.assets).filter(a=>!a.retired).sort((x,y)=>rank.indexOf(status(x))-rank.indexOf(status(y))||x.name.localeCompare(y.name));
+ const orders=live(S.orders).filter(o=>o.stage!=='done').sort((x,y)=>Number(y.safety)-Number(x.safety)||x.at.localeCompare(y.at));
+ const service=serviceCards().filter(x=>!openOrders(x.a).some(o=>o.svcTask===x.t.id));
+ const deck=[];
+ const rows=Math.max(1,Math.min(5,Math.floor((innerHeight-(innerWidth<720?192:170))/133)));
+ const cols=Math.max(1,Math.min(5,Math.floor(innerWidth/295)));
+ const step=rows*cols;
+ function pages(title,items){
+   for(let i=0;i<Math.max(items.length,1);i+=step)deck.push({title,items:items.slice(i,i+step)});
+ }
+ pages('Fleet',list.map(a=>{
+    const st=status(a),oo=openOrders(a),nt=nextTask(a);
+    const detail=oo.length?(oo.find(o=>o.safety)||oo[0]).title:!a.audited?'Confirm details & service':nt?nt.t.name+' · '+nt.s.dueText:a.location;
+    return [a,st,STATUSNAME[st],detail];
+ }));
+ const work=orders.map(o=>[assetById(o.assetId)||{},o.stage==='approval'?'release':o.safety||['repair','tagged','testing'].includes(o.stage)?'down':'unverified',(o.safety?'Unsafe · ':'')+STAGENAME[o.stage],o.title]);
+ pages('Work orders',work.concat(service.map(({a,t,s})=>[a,s.level==='over'?'down':'due',s.label,t.name+' · '+s.dueText])));
+ tvPage=(tvPage+deck.length)%deck.length;
+ const p=deck[tvPage];
+ const counts=rank.map(k=>list.filter(a=>status(a)===k).length);
+ const label=counts[0]+counts[1]+' on hold · '+counts[2]+' due · '+counts[3]+' to audit · '+counts[4]+' ready';
+ m.innerHTML='<div class="screenHead"><h1>'+p.title+'</h1><div class="tvActions"><button data-tv="pause">'+(tvPaused?'Resume':'Pause')+'</button><button data-tv="next">Next</button><button data-act="tvExit">Exit TV</button></div></div>'+
+ '<div class="screenCounts">'+label+'</div><div class="screenGrid" style="--cols:'+cols+';--rows:'+Math.min(rows,Math.ceil(p.items.length/cols)||1)+'">'+
+ (p.items.length?p.items.map(([a,k,title,detail])=>'<article class="s-'+k+'"><div>'+icon(a.icon||'generic')+'<strong>'+esc(a.name||'Unassigned')+'</strong></div><b>'+esc(title)+'</b><p>'+esc(detail)+'</p></article>').join(''):'<p>No items to display.</p>')+
+ '</div><div class="tvfoot"><span>Lockup · '+(tvPage+1)+' / '+deck.length+'</span><span>'+esc($('#sync').textContent)+'</span><span>'+new Date().toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'})+'</span></div>';
+ tvSchedule();
+}
+window.addEventListener('resize',()=>{ if(S&&location.hash==='#tv') renderTV(); });
+document.addEventListener('visibilitychange',()=>{if(S&&!document.hidden&&location.hash==='#tv')renderTV()});
+
+setInterval(() => { if (S && location.hash!=='#tv' && document.visibilityState === 'visible' && $('#sheet').hidden) render(true); }, 60000);
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   const b = e.target.closest('button,[data-asset]'); if (!b) return;
   const d = b.dataset;
-  if (d.go) return go(d.go);
+  if(changedElsewhere && d.act!=='export' && d.act!=='close' && !d.go) return toast('Another tab saved. Reload before editing.');
+  if (d.go) { sheetClose(); if(d.go==='fleet')category=search='';return go(d.go); }
+  if (d.person) { WHO=d.person; WHO_AT=Date.now(); return ({report:reportSheet,truckcheck:truckSheet,meter:meterSheet})[d.next](d.id); }
+  if (d.act==='clear') {FILTER=null; category=search=''; return render();}
+  if (d.tv) {if(d.tv==='pause')tvPaused=!tvPaused;else tvPage++; return renderTV();}
+  if (d.act==='tvExit') { if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); return go(VIEW); }
   if (d.filter) { FILTER = FILTER === d.filter ? null : d.filter; return render(); }
   if (d.who) { WHO = d.who; WHO_AT = Date.now(); return render(); }
   if (d.asset) return assetSheet(d.asset);
@@ -570,17 +683,27 @@ document.addEventListener('click', async e => {
   if (d.delmat) { if (!confirm('Delete this material record?')) return; const m = S.materials.find(x => x.id === d.delmat); m.del = true; touch(m); sheetClose(); return save('Deleted'); }
   if (d.prob) { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); return; }
   if (d.v && b.parentElement.dataset.ck != null) { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return; }
-  if (d.cat) { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); const u = METER[d.cat]; $('#meterWrap').hidden = u === 'none'; return; }
+  if (d.cat) {
+    const a=editAssetSheet.draft;
+    if (a.cat===d.cat) return;
+    if ($('#taskRows').children.length && !confirm('Replace the service schedule with defaults for this type? The meter will be cleared.')) return;
+    b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+    a.cat=d.cat; a.meter=null;
+    const ic=$('#fIcon [aria-pressed=true]')?.dataset.icon;
+    a.tasks=tasksFor(a.cat,ic);
+    const u=meterUnit(a); $('#meterWrap').hidden=!u; $('#meterWrap label').textContent='Current '+(u==='km'?'km':'hours');
+    $('#fMeter').value=''; $('#taskRows').innerHTML=a.tasks.map(t=>taskRow(t,u)).join('');return;
+  }
   if (d.icon) { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return; }
   if (d.quick != null) { const q = QUICK[d.quick]; return editAssetSheet(null, { name: q[0], cat: q[1], icon: q[2], qty: q[3] }); }
   if (d.addnote) { const o = S.orders.find(x => x.id === d.addnote), t = $('#oNote').value.trim(); if (!t) return; (o.log = o.log || []).push({ at: now(), by: WHO || '', text: t }); touch(o); save('Note added'); return orderSheet(o.id); }
-  if (d.delorder) { if (!confirm('Delete this card?')) return; const o = S.orders.find(x => x.id === d.delorder); o.del = true; touch(o); sheetClose(); return save('Card deleted'); }
-  if (d.delasset) { if (!confirm('Delete this item from the register? (Use Retired if it was sold.)')) return; const a = assetById(d.delasset); a.del = true; touch(a); sheetClose(); return save('Deleted'); }
+  if (d.delorder) { if(S.orders.find(o=>o.id===d.delorder)?.stage!=='done') return toast('Open orders must be resolved before removal'); if(!L.pinHash || !(await pinOK())) return; if (!confirm('Delete this card?')) return; const o = S.orders.find(x => x.id === d.delorder); o.del = true; touch(o); sheetClose(); return save('Card deleted'); }
+  if (d.delasset) { if(openOrders(assetById(d.delasset)).length) return toast('Resolve open orders first'); if (!confirm('Delete this item from the register? (Use Retired if it was sold.)')) return; const a = assetById(d.delasset); a.del = true; touch(a); sheetClose(); return save('Deleted'); }
   if (d.delstock) { if (!confirm('Delete this stock item?')) return; const i = S.stock.find(x => x.id === d.delstock); i.del = true; touch(i); sheetClose(); return save('Deleted'); }
-  if (d.delcrew != null) { S.crew.splice(+d.delcrew, 1); return save(); }
+  if (d.delcrew != null) { if(S.crew.length<=1)return toast('Keep at least one crew member'); if(WHO===S.crew[+d.delcrew])WHO=null; S.crew.splice(+d.delcrew, 1); return save(); }
   switch (d.act) {
     case 'close': return sheetClose();
-    case 'tv': location.hash = 'tv'; try { await document.documentElement.requestFullscreen(); } catch (err) { } return render();
+    case 'tv': tvPage=0; tvPaused=false; FILTER=null; location.hash = 'tv'; try { await document.documentElement.requestFullscreen(); } catch (err) { } return render();
     case 'addAsset': return editAssetSheet(d.id || null);
     case 'editAsset': return editAssetSheet(d.id);
     case 'report': return reportSheet(d.id);
@@ -593,29 +716,80 @@ document.addEventListener('click', async e => {
     case 'shopping': return shoppingSheet();
     case 'copyShop': try { await navigator.clipboard.writeText($('#shopTxt').value); toast('Copied'); } catch (err) { $('#shopTxt').select(); } return;
     case 'addTaskRow': { const u = meterUnit(editAssetSheet.draft); $('#taskRows').insertAdjacentHTML('beforeend', taskRow({ id: uid(), name: '', every: {} }, u)); return; }
-    case 'allok': document.querySelectorAll('[data-ck]').forEach(g => g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'ok'))); return;
+    case 'allok': document.querySelectorAll('[data-ck]').forEach(g => !g.querySelector('[aria-pressed=true]') && g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'ok'))); return;
     case 'addCrew': { const v = $('#newCrew').value.trim(); if (v && !S.crew.includes(v)) { S.crew.push(v); save('Added ' + v); } return; }
-    case 'setPin': { const v = $('#pin1').value.trim(); if (!/^\d{4,8}$/.test(v)) return toast('PIN must be 4–8 digits'); L.pinHash = await hash(v); await saveLocal(); render(); return toast('PIN saved'); }
-    case 'export': { const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'oc-lockup-backup-' + today() + '.json'; a.click(); return; }
+    case 'setPin': { const v = $('#pin1').value.trim(); if (!/^\d{4,8}$/.test(v)) return toast('PIN must be 4–8 digits'); if (L.pinHash && !(await pinOK())) return; L.pinHash = await hash(v); await saveLocal(); render(); return toast('PIN saved'); }
+    case 'export': return downloadBackup();
     case 'saveSync': return saveSyncSettings();
     case 'syncNow': return syncNow(true);
   }
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;
-  if (f.id === 'assetForm') return submitAsset(f);
-  if (f.id === 'repForm') return submitReport(f);
+  if(changedElsewhere)return toast('Another tab saved. Reload before editing.');
+  if(f.dataset.pending)return;
+  const submitOnce=async fn=>{
+    f.dataset.pending='1';
+    try {await fn(f);}catch(e){toast('Could not save. Check available space and photo.');}finally{delete f.dataset.pending;}
+  };
+  if (f.id === 'assetForm') return submitOnce(submitAsset);
+  if (f.id === 'repForm') return submitOnce(submitReport);
   if (f.id === 'ckForm') return submitCheck(f);
-  if (f.id === 'meterForm') { const a = assetById(f.dataset.id), v = num(f.v.value); if (v == null) return toast('Enter a number'); if (a.meter != null && v < a.meter && !confirm('That’s lower than the last reading (' + fmtN(a.meter) + '). Save anyway?')) return; a.meter = v; touch(a); log(a.id, (meterUnit(a) === 'km' ? 'odometer ' : 'hours ') + fmtN(v), WHO); sheetClose(); return save('Saved ' + fmtN(v) + ' ' + meterUnit(a)); }
-  if (f.id === 'matForm') return submitMat(f);
-  if (f.id === 'stockForm') { const fd = new FormData(f); const id = f.dataset.id; const i = id ? S.stock.find(x => x.id === id) : { id: uid(), at: now() }; i.name = fd.get('name').trim(); i.cat = fd.get('cat'); i.unit = fd.get('unit'); i.onHand = num(fd.get('onHand')) ?? 0; i.min = num(fd.get('min')); i.bin = fd.get('bin').trim(); i.supplier = fd.get('supplier').trim(); touch(i); if (!id) S.stock.push(i); sheetClose(); return save('Saved ' + i.name); }
+  if (f.id === 'meterForm') { const a = assetById(f.dataset.id), v = num(f.v.value); if (!meterOK(a,f.v.value)) return; a.meter = v; touch(a); log(a.id, (meterUnit(a) === 'km' ? 'odometer ' : 'hours ') + fmtN(v), WHO); sheetClose(); return save('Saved ' + fmtN(v) + ' ' + meterUnit(a)); }
+  if (f.id === 'matForm') return submitOnce(submitMat);
+  if (f.id === 'stockForm') { const fd = new FormData(f); const id = f.dataset.id; const i = id ? S.stock.find(x => x.id === id) : { id: uid(), at: now() }; if(!fd.get('name').trim()||num(fd.get('onHand'))==null||invalid(fd.get('min')))return toast('Enter an item name and valid stock counts'); i.name = fd.get('name').trim(); i.cat = fd.get('cat'); i.unit = fd.get('unit'); i.onHand = num(fd.get('onHand')) ?? 0; i.min = num(fd.get('min')); i.bin = fd.get('bin').trim(); i.supplier = fd.get('supplier').trim(); touch(i); if (!id) S.stock.push(i); sheetClose(); return save('Saved ' + i.name); }
 });
-document.addEventListener('change', async e => {
-  if (e.target.id === 'importFile' && e.target.files[0]) {
-    try { const data = JSON.parse(await e.target.files[0].text()); if (!data.assets) throw new Error('not a backup'); if (!confirm('Replace everything on this device with this backup?')) return; S = data; if (!S.materials) S.materials = []; await DB.put('kv', 'state', S); render(); toast('Backup restored'); } catch (err) { toast('That file is not an OC Lockup backup'); }
+function validateState(data){
+  if(!data || data.v!==1 || !Array.isArray(data.crew) || data.crew.some(x=>typeof x!=='string'))throw Error('Unknown format');
+  data.materials??=[];
+  const safe=v=>typeof v==='string' && /^[a-zA-Z0-9_-]+$/.test(v);
+  for(const k of ['assets','orders','stock','checks','materials','logs']){
+    const rows=data[k];
+    if(!Array.isArray(rows)||new Set(rows.map(x=>x.id)).size!==rows.length) throw Error('Invalid records');
+    for(const row of rows){
+      if(!safe(row.id) || (row.assetId!=null&&!safe(row.assetId)) || (row.photo && !safe(row.photo)))throw Error('Bad ID');
+      if(['assets','stock','materials'].includes(k)&&typeof row.name!=='string')throw Error('Missing name');
+      for(const f of ['meter','qty','onHand','min','cost']) if(row[f]!=null&&(!Number.isFinite(row[f])||row[f]<0))throw Error('Bad quantity');
+      if(k==='assets' && (!Object.hasOwn(METER,row.cat)||!Array.isArray(row.tasks)||row.tasks.some(t=>!safe(t.id)||typeof t.name!=='string'||!t.every||[t.every.days,t.every.hours,t.every.km,t.lastMeter].some(v=>v!=null&&!Number.isFinite(v))||(t.lastDate!=null&&!/^\d{4}-\d{2}-\d{2}$/.test(t.lastDate)))))throw Error('Check service tasks');
+      if(k==='orders' && (!Object.hasOwn(STAGENAME,row.stage)||!safe(row.assetId)||typeof row.at!=='string'||!Array.isArray(row.log||[])))throw Error('Bad order');
+    }
   }
+}
+async function downloadBackup(){
+  try{
+    const data=structuredClone(S);data.photos={};
+    for(const row of [...data.assets,...data.orders,...data.materials]) if(row.photo && PHOTO[row.photo])data.photos[row.photo]=PHOTO[row.photo];
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+    a.download='oc-lockup-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  }catch{toast('Backup failed. Keep this tab open.');}
+}
+document.addEventListener('change',async e=>{
+  if(e.target.id==='mCat' && !$('#matForm').dataset.id) $('#mUnit').value=MAT_CATS.find(c=>c[0]===e.target.value)[2];
+  if(e.target.id!=='importFile'||!e.target.files[0])return;
+  try{
+    const data=JSON.parse(await e.target.files[0].text());
+    validateState(data);
+    const photos=Object.entries(data.photos||{});delete data.photos;
+    if(photos.some(([id,url])=>!/^[\w-]+$/.test(id)||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(url)))throw Error('Invalid photos');
+    if(SYNCING||saving||changedElsewhere)return toast('Wait for sync or reload first');
+    if (L.pinHash && !(await pinOK()))return;
+    if(!L.pinHash && live(S.orders).some(o=>o.stage!=='done'))return toast('Set the release PIN before replacing open orders.');
+    if(!confirm('Replace local records with '+data.assets.length+' equipment records and '+photos.length+' photos? Sync will disconnect. A recovery copy stays on this device.'))return;
+    const settings={...L,repo:null,token:null,lastSync:null,syncErr:null};
+    data.starter=false;
+    await new Promise((resolve,reject)=>{
+      const tx=DB.db.transaction(['kv','photos'],'readwrite'),kv=tx.objectStore('kv');
+      tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+      kv.put(S,'beforeRestore');kv.put(data,'state');kv.put(settings,'local');
+      for(const [id,url] of photos) tx.objectStore('photos').put({data:url,pushed:false},id);
+    });
+    S=data; L=settings; for(const [id,url] of photos)PHOTO[id]=url;
+    channel?.postMessage('saved');render();toast('Restored on this device. Sync disconnected.');
+  }catch{toast('Restore failed. Check the backup format and available space.');}
+  finally{e.target.value='';}
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#sheet').hidden) sheetClose(); else if (location.hash === '#tv') { location.hash = ''; render(); } } });
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if($('#pinNo'))return $('#pinNo').click(); if (!$('#sheet').hidden) sheetClose(); else if (location.hash === '#tv') { location.hash = ''; render(); } } });
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') sheetClose(); });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h !== 'tv' && NAV.some(n => n[0] === h)) VIEW = h; else if (!h) VIEW = 'fleet'; render(); });
 
@@ -628,7 +802,7 @@ document.addEventListener('drop', e => {
   const col = e.target.closest('[data-col]'); if (!col || !dragId) return; e.preventDefault(); col.classList.remove('drop');
   const stage = col.dataset.col, id = dragId; dragId = null;
   if (id.startsWith('o:')) moveOrder(id.slice(2), stage);
-  else if (stage !== 'service') { const [a, t] = id.slice(2).split('|'); if (stage === 'done') markDone(a, t); else svcToOrder(a, t, stage); }
+  else if (stage !== 'service') { const [a, t] = id.slice(2).split('|'); if (stage==='done') toast('Open the service task to record completion.'); else svcToOrder(a,t,stage); }
 });
 document.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.col.drop').forEach(x => x.classList.remove('drop')); });
 
@@ -639,11 +813,15 @@ async function hash(s) { const b = await crypto.subtle.digest('SHA-256', new Tex
 /* ---------- GitHub sync ---------- */
 const enc64 = str => { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 const dec64 = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
-function syncReady() { return L.repo && L.token; }
+function syncReady() { return L && L.repo && L.token; }
 function renderSync() {
+  if (!L) return;
   const el = $('#sync'); if (!el) return;
   let cls = '', txt;
-  if (!syncReady()) txt = 'Saved on this device';
+  if(changedElsewhere) {cls='err';txt='Other tab changed · reload';}
+  else if(saveFailed) {cls='err';txt='Save failed · export now';}
+  else if(saving) txt='Saving…';
+  else if (!syncReady()) txt = navigator.onLine ? 'On this device' : 'Offline · on device';
   else if (!navigator.onLine) { cls = 'off'; txt = 'Offline · saved here'; }
   else if (L.syncErr) { cls = 'err'; txt = 'Sync problem'; }
   else if (SYNCING) txt = 'Syncing…';
@@ -655,12 +833,14 @@ function syncSetupHTML() {
 }
 async function saveSyncSettings() {
   const repo = $('#sRepo').value.trim().replace(/^https:\/\/github.com\//, '').replace(/\.git$/, ''); const tok = $('#sTok').value.trim();
+  if(SYNCING)return toast('Wait for sync to finish');
   if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('Repo should look like owner/name');
+  if (L.repo!==repo) {L.lastSync=null;L.token=null;for(const k of await DB.keys('photos')){const p=await DB.get('photos',k);p.pushed=false;await DB.put('photos',k,p);}}
   L.repo = repo || null; if (tok && !tok.startsWith('••')) L.token = tok; if (!repo) L.token = null;
   L.syncErr = null; await saveLocal(); render(); if (syncReady()) syncNow(true);
 }
 let SYNCING = false, syncTimer = null;
-function scheduleSync() { if (!syncReady()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), 15000); }
+function scheduleSync() { if (!L || !syncReady()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), 15000); }
 async function gh(path, opts) {
   const r = await fetch('https://api.github.com/repos/' + L.repo + path, Object.assign({ cache: 'no-store' }, opts, { headers: Object.assign({ Authorization: 'Bearer ' + L.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, (opts && opts.headers) || {}) }));
   return r;
@@ -671,50 +851,59 @@ function mergeArr(local, remote) {
   return [...m.values()].map(x => { const y = Object.assign({}, x); delete y.dirty; return y; });
 }
 async function syncNow(manual) {
-  if (!syncReady() || SYNCING) return;
+  if (!S || !L || !syncReady() || SYNCING || changedElsewhere || saveFailed || saving) return;
+  if (!$('#sheet').hidden || $('#pinAsk') || (VIEW==='setup' && !manual && ['#sRepo','#sTok'].some(id=>$(id)&&$(id).value!==$(id).defaultValue))) { scheduleSync(); return; }
   if (!navigator.onLine) { renderSync(); if (manual) toast('Offline — will sync when connected'); return; }
   SYNCING = true; renderSync();
   try {
+    const info=await gh('');
+    if(!info.ok || (await info.json()).private!==true) throw new Error('Choose a private repository with read and write access.');
     for (let attempt = 0; attempt < 2; attempt++) {
-      let sha = null, remote = null; const sentAt = S.updatedAt || '';
+      let sha = null, remote = null; let sentAt = S.updatedAt || '';
       const meta = await gh('/contents/lockup.json');
       if (meta.status === 401 || meta.status === 403) throw new Error('Token not accepted for ' + L.repo);
-      if (meta.status === 404) { const repo = await gh(''); if (repo.status === 404) throw new Error('Repo not found: ' + L.repo); }
+      if(meta.status===404) { if(L.lastSync) throw new Error('Backup missing. Check repository before reconnecting.'); }
       else if (meta.ok) { const j = await meta.json(); sha = j.sha; if (j.content) remote = JSON.parse(dec64(j.content)); else { const raw = await gh('/contents/lockup.json', { headers: { Accept: 'application/vnd.github.raw' } }); remote = await raw.json(); } }
       else throw new Error('GitHub error ' + meta.status);
+      if(remote) validateState(remote);
+      if(!$('#sheet').hidden || changedElsewhere || saveFailed || saving || S.updatedAt!==sentAt){scheduleSync();return;}
+      if(S.starter && remote) {
+        S=structuredClone(remote); S.materials ||= []; S.starter=false; sentAt=S.updatedAt; await DB.put('kv','state',S);
+      }
       const merged = Object.assign({}, S, { assets: mergeArr(S.assets, remote && remote.assets), orders: mergeArr(S.orders, remote && remote.orders), stock: mergeArr(S.stock, remote && remote.stock), materials: mergeArr(S.materials, remote && remote.materials), checks: mergeArr(S.checks, remote && remote.checks), logs: mergeArr(S.logs, remote && remote.logs).sort((a, b) => a.at.localeCompare(b.at)).slice(-3000) });
-      if (remote && remote.crew && (remote.updatedAt || '') > (S.updatedAt || '')) merged.crew = remote.crew;
+      if(remote && (remote.updatedAt||'')>(S.updatedAt||'')) {merged.crew=remote.crew;merged.updatedAt=remote.updatedAt;}
       merged.syncedAt = now();
       const body = JSON.stringify(merged);
-      const put = await gh('/contents/lockup.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Lockup sync ' + new Date().toISOString().slice(0, 16), content: enc64(body), sha: sha || undefined }) });
-      if (put.status === 409 || put.status === 422) continue;
+      const same = remote && JSON.stringify({...merged,syncedAt:null})===JSON.stringify({...remote,syncedAt:null});
+      const put = same ? {ok:true} : await gh('/contents/lockup.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Lockup sync ' + new Date().toISOString().slice(0, 16), content: enc64(body), sha: sha || undefined }) });
+      if (put.status===409 || put.status===422) { if(attempt===0)continue; throw new Error('Backup conflict. Local changes retained. Sync again.'); }
       if (!put.ok) throw new Error('Could not save to GitHub (' + put.status + ')');
-      const cur = S, keep = (now_, sent) => { const m = new Map((sent || []).map(x => [x.id, x])); (now_ || []).forEach(x => { const r = m.get(x.id); if (!r || (x.updatedAt || '') > (r.updatedAt || '')) m.set(x.id, x); }); return [...m.values()]; };
-      const changed = (cur.updatedAt || '') > sentAt;
-      S = Object.assign({}, merged, { assets: keep(cur.assets, merged.assets), orders: keep(cur.orders, merged.orders), stock: keep(cur.stock, merged.stock), materials: keep(cur.materials, merged.materials), checks: keep(cur.checks, merged.checks), logs: keep(cur.logs, merged.logs).sort((a, b) => a.at.localeCompare(b.at)).slice(-3000) });
-      if (changed) { S.crew = cur.crew; S.updatedAt = cur.updatedAt; }
-      await DB.put('kv', 'state', S);
-      if (changed) scheduleSync();
+      if(!$('#sheet').hidden || changedElsewhere || saving || saveFailed || S.updatedAt!==sentAt) {scheduleSync();return;}
+      const wasChanged = JSON.stringify({...S,syncedAt:null})!==JSON.stringify({...merged,syncedAt:null});
+      S=merged;
+      await DB.put('kv','state',S);
+      if(wasChanged)channel?.postMessage('saved');
       await syncPhotos();
       L.lastSync = now(); L.syncErr = null; await saveLocal();
       if (manual) toast('Synced');
       break;
     }
   } catch (err) { L.syncErr = err.message || String(err); await saveLocal(); if (manual) toast(L.syncErr); }
-  SYNCING = false; render(true);
+  finally {SYNCING=false;render(true);}
 }
 async function syncPhotos() {
   const keys = await DB.keys('photos');
-  for (const k of keys) { const p = await DB.get('photos', k); if (p && !p.pushed && p.data) { const r = await gh('/contents/photos/' + k + '.jpg', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Photo ' + k, content: p.data.split(',')[1] }) }); if (r.ok || r.status === 422) { p.pushed = true; await DB.put('photos', k, p); } } }
+  for (const k of keys) { const p = await DB.get('photos', k); if (p && !p.pushed && p.data) { const r = await gh('/contents/photos/' + k + '.jpg', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Photo ' + k, content: p.data.split(',')[1] }) }); if(!r.ok) {const saved=await gh('/contents/photos/'+k+'.jpg'); if(!saved.ok || ((await saved.json()).content||'').replace(/\s/g,'')!==p.data.split(',')[1]) throw new Error('Photo backup incomplete. Retry sync.');}
+    { p.pushed = true; await DB.put('photos', k, p); } } }
   const need = new Set(); live(S.assets).forEach(a => a.photo && need.add(a.photo)); live(S.orders).forEach(o => o.photo && need.add(o.photo)); live(S.materials || []).forEach(m => m.photo && need.add(m.photo));
-  for (const id of need) { if (keys.includes(id)) continue; const r = await gh('/contents/photos/' + id + '.jpg'); if (r.ok) { const j = await r.json(); if (j.content) { const data = 'data:image/jpeg;base64,' + j.content.replace(/\s/g, ''); await DB.put('photos', id, { data, pushed: true }); PHOTO[id] = data; } } }
+  for (const id of need) { if (keys.includes(id)) continue; const r = await gh('/contents/photos/' + id + '.jpg'); if(!r.ok)throw new Error('A photo is missing from backup'); if (r.ok) { const j = await r.json(); if (j.content) { const data = 'data:image/jpeg;base64,' + j.content.replace(/\s/g, ''); await DB.put('photos', id, { data, pushed: true }); PHOTO[id] = data; } } }
 }
 window.addEventListener('online', () => { renderSync(); syncNow(false); });
 window.addEventListener('offline', renderSync);
 setInterval(() => { if (navigator.onLine) syncNow(false); }, 10 * 6e4);
 
 /* ---------- boot ---------- */
-const APPV = '2026.12.07-1';
+const APPV = '2026.12.25-2';
 (async function boot() {
   try {
     await DB.open();
@@ -723,7 +912,7 @@ const APPV = '2026.12.07-1';
     if (!S) { S = blankState(); await DB.put('kv', 'state', S); }
     if (!S.materials) S.materials = [];
     for (const k of await DB.keys('photos')) { const p = await DB.get('photos', k); if (p) PHOTO[k] = p.data; }
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
     const h = location.hash.slice(1); if (NAV.some(n => n[0] === h)) VIEW = h;
     render();
     if (syncReady()) syncNow(false);

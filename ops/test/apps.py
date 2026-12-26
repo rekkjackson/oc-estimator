@@ -51,17 +51,22 @@ def lockup(p):
     # report a problem: needs a name first
     go('board')
     pg.locator('[data-act=report]').first.click(); pg.wait_for_timeout(300)
-    check('report asks who you are first', 'name' in toast(pg).lower(), toast(pg))
-    pg.locator('[data-who]').first.click(); pg.wait_for_timeout(200)
-    pg.locator('[data-act=report]').first.click(); pg.wait_for_timeout(300)
+    check('report asks who you are first', pg.locator('#sheet [data-person]').count()>0)
+    pg.locator('#sheet [data-person]').first.click()
     pg.locator('[data-repfor]', has_text='Test trimmer').click(); pg.wait_for_timeout(300)
     pg.locator('[data-prob]').first.click(); pg.locator('#repForm button[type=submit]').click(); pg.wait_for_timeout(400)
     go('board')
     check('problem shows on the board', pg.locator('[data-col=reported] .card', has_text='Test trimmer').count() == 1)
-    # release needs the PIN once one is set, typed into a masked box
+    # Hold until Derek sets a local PIN, even with drag and drop.
+    pg.locator('[data-col=reported] .card', has_text='Test trimmer').click()
+    check('cannot skip approval', pg.locator('[data-move$="|done"]').count()==0)
+    pg.locator('[data-move$="|approval"]').click()
+    pg.locator('[data-move$="|done"]').click()
+    check('unset PIN keeps equipment on hold', 'locked' in toast(pg).lower())
+    pg.keyboard.press('Escape')
     go('setup'); pg.fill('#pin1', '4821'); pg.locator('[data-act=setPin]').click(); pg.wait_for_timeout(400)
-    go('board'); pg.locator('[data-col=reported] .card', has_text='Test trimmer').click(); pg.wait_for_timeout(300)
-    pg.locator('[data-move$="|done"]').click(); pg.wait_for_timeout(300)
+    go('board'); pg.locator('[data-col=approval] .card', has_text='Test trimmer').click()
+    pg.locator('[data-move$="|done"]').click()
     check('release PIN box is masked', pg.locator('#pinAsk input[type=password]').count() == 1)
     pg.fill('#pinIn', '0000'); pg.locator('#pinAsk button[type=submit]').click(); pg.wait_for_timeout(400)
     check('wrong PIN does not release', pg.evaluate("document.querySelector('#pinAsk')===null") and 'wrong' in toast(pg).lower(), toast(pg))
@@ -94,7 +99,7 @@ def lockup(p):
     # sync keeps edits made while an upload is in flight (GitHub replaced by a slow fake)
     kept = pg.evaluate("""(async()=>{ L.repo='x/y'; L.token='t'; let stored=null;
       window.fetch=async(u,o={})=>{ const J=(s,b)=>new Response(JSON.stringify(b),{status:s,headers:{'content-type':'application/json'}});
-        if(!String(u).includes('/contents/lockup.json')) return J(200,{});
+        if(!String(u).includes('/contents/lockup.json')) return J(200,{private:true});
         if((o.method||'GET')==='GET') return stored?J(200,{sha:'s1',content:btoa(unescape(encodeURIComponent(stored)))}):J(404,{});
         await new Promise(r=>setTimeout(r,400)); stored=decodeURIComponent(escape(atob(JSON.parse(o.body).content))); return J(200,{content:{sha:'s2'}}); };
       const p=syncNow(false); await new Promise(r=>setTimeout(r,150));
@@ -117,8 +122,17 @@ def lockup(p):
         check(f'TV {name} page fits 1920x1080', over[0] <= 2 and over[1] <= 0, str(over))
         pg.screenshot(path=f'/tmp/lockup_tv_{name}.png')
     crowded = pg.evaluate("""(()=>{ const a=S.assets[0]; for(let i=0;i<40;i++) S.orders.push({id:'x'+i,assetId:a.id,title:'Problem number '+i+' with a long description here',detail:'',safety:i%5===0,stage:['reported','tagged','repair','testing','approval'][i%5],by:'Shaun',at:now(),updatedAt:now(),log:[]});
-      location.hash='tv'; tvPage=1; render(); return [document.documentElement.scrollHeight-innerHeight, document.querySelectorAll('.card').length, [...document.querySelectorAll('.col')].every(c=>{const cb=c.getBoundingClientRect().bottom; return cb<=innerHeight && [...c.children].every(k=>k.getBoundingClientRect().bottom<=cb+1);}), document.querySelectorAll('.hint.more').length]; })()""")
-    check('TV board with 40 open cards still fits one screen', crowded[0] <= 2 and crowded[2] and crowded[1] >= 15 and crowded[3] == 5, str(crowded))
+      location.hash='tv'; const seen=new Set(); let fits=true;
+      for(let p=1;p<=4;p++){
+        tvPage=p; render(); const cards=document.querySelectorAll('.screenGrid article');
+        for(const card of cards){
+          const m=card.innerText.match(/Problem number ([0-9]+)/); if(m)seen.add(m[1]);
+          if(card.getBoundingClientRect().bottom>innerHeight || card.scrollHeight>card.clientHeight+1)fits=false;
+        }
+        if(seen.size===40)break;
+      }
+      return [document.documentElement.scrollHeight-innerHeight,seen.size,fits]; })()""")
+    check('TV pages cover all 40 open cards without overflow', crowded[0]<=2 and crowded[1]==40 and crowded[2], str(crowded))
     pg.screenshot(path='/tmp/lockup_tv_crowded.png')
     b.close()
 
