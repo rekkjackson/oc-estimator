@@ -20,6 +20,7 @@ import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
 import {currentPrices} from '../_master.mjs';
+import {capturePriceContext} from '../_master-capture.mjs';
 import { nativeReviewEligible, pricingOnly } from '../_native-review.mjs';
 import { reserveCard, receiptCard, retryCardRecord, cardRetryMarker } from '../_card-onboarding.mjs';
 import { paidWorkHold, splitScope } from '../_paid-work.mjs';
@@ -79,9 +80,10 @@ export function normalizePairs(pairs, lines, P = PRICES) {
     return { services: [x.a, x.b], names: name(x.a) + ' + ' + name(x.b), question: x.q || '', answer: o ? o[1] : '', answerCode: o ? o[0] : '', rule: x.office || '' }; });
 }
 // an unfinished quote's lines as filed: checked against the price list, pairings, and the link that reopens it
-export function savedLines(q, base = {}, P = PRICES) {
+export function savedLines(q, base = {}, P = PRICES, priceUnavailable = false) {
   const rec = Object.assign({}, base, { local: q.local === true, lines: normalizeLines(q.lines.slice(0, 30).map(cleanLine), P) });
-  try { verifyPrices(q, rec, P); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+  if (priceUnavailable) rec.priceCheck = 'unverified: active Master unavailable';
+  else try { verifyPrices(q, rec, P); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   rec.pairs = normalizePairs(q.pairs, rec.lines, P);
   rec.resume = resumeLink(q, rec, P);
   return rec;
@@ -157,8 +159,7 @@ export async function onRequestPost({ request, env }) {
   if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : withdrawal ? 'withdraw' : partial ? 'partial' : q.kind === 'commercial' ? 'commercial' : 'quote', visit ? 10 : withdrawal ? 12 : partial ? 10 : q.kind === 'commercial' ? 5 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
-  let PRICES;
-  try { PRICES = await currentPrices(env); } catch { return json({ok:false,error:'Price list unavailable. Please retry.'},503); }
+  const {prices: activePrices, priceUnavailable} = await capturePriceContext(q.kind, withdrawal, () => currentPrices(env), PRICES);
   const hp = !!q.botcheck;
   if (!withdrawal && typeof q.elapsedMs === 'number' && q.elapsedMs < 4000) return json({ ok: false, error: 'too fast' }, 429);
   const ref = /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
@@ -174,8 +175,8 @@ export async function onRequestPost({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'visit-all', 60, true)) return json({ ok: true, skipped: true });
     const now = new Date().toISOString();
     const rec = { kind: 'visit', vid, at: now, stage, flow: q.flow === 2 ? 2 : 1, zone: ['local', 'far', 'outside'].includes(q.zone) ? q.zone : '',
-      services: (Array.isArray(q.services) ? q.services : []).slice(0, 12).map(x => clean(x, 20)).filter(id => PRICES.offerings.some(o => o.id === id)),
-      priced: q.priced === true, emailGiven: q.emailGiven === true, returning: q.returning === true, phone: q.phone === true, seconds: num(q.seconds, 86400), ref: /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : '', track, priceList: PRICES.built };
+      services: (Array.isArray(q.services) ? q.services : []).slice(0, 12).map(x => clean(x, 20)).filter(id => activePrices.offerings.some(o => o.id === id)),
+      priced: q.priced === true, emailGiven: q.emailGiven === true, returning: q.returning === true, phone: q.phone === true, seconds: num(q.seconds, 86400), ref: /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : '', track, priceList: priceUnavailable ? 'unverified' : activePrices.built };
     const ok = await put(env, repo, `leads/visits/${now.slice(0, 7)}/${vid}.json`, `Visit ${vid} ${stage}`, rec, true);
     return json({ ok: ok === true });
   }
@@ -207,8 +208,9 @@ export async function onRequestPost({ request, env }) {
       if (legacy) Object.assign(base, { held: 'older page: one address for both the copy and the reminder; confirm with the customer before sending anything', heldEmail: okEm(q.email) });
       if (q.marketing === true && !marketingEmail) base.marketingHeld = 'offers ticked without a confirmed address';
       // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
+      if (priceUnavailable) base.priceCheck = 'unverified: active Master unavailable';
       if (Array.isArray(q.lines)) {
-        Object.assign(base, savedLines(q, base, PRICES));
+        Object.assign(base, savedLines(q, base, activePrices, priceUnavailable));
       }
     }
     // compare and write against the same version of the record; if someone else wrote in between, read again and compare again
@@ -233,8 +235,8 @@ export async function onRequestPost({ request, env }) {
   if (q.kind === 'commercial') return fileCommercial(env, request, q, { ref, hp, botCheck, track, repo, postal });
   // Still file a legitimate customer's lead during an outage, but require a
   // verified quote for automatic holds and outgoing texts.
-  const trusted = !hp && botCheck === 'passed';
-  const c = q.contact || {}, PQ = (PRICES.online || {}).projectQs || {}, pick = (Q, v) => Q && Q.opts.includes(clean(v, 60)) ? clean(v, 60) : '';
+  const trusted = !priceUnavailable && !hp && botCheck === 'passed';
+  const c = q.contact || {}, PQ = (activePrices.online || {}).projectQs || {}, pick = (Q, v) => Q && Q.opts.includes(clean(v, 60)) ? clean(v, 60) : '';
   const rec = {
     kind: 'quote', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck,
     receivedAt: new Date().toISOString(),
@@ -245,7 +247,7 @@ export async function onRequestPost({ request, env }) {
     marketing: q.marketing === true && !!okMail(q.marketingEmail), marketingEmail: q.marketing === true ? okMail(q.marketingEmail) : '',
     ...(q.marketing === true && !okMail(q.marketingEmail) ? { marketingHeld: 'offers ticked on an older page without a confirmed address' } : {}),
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
-    lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine), PRICES) : [],
+    lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine), activePrices) : [],
     quickCheck: Array.isArray(q.check) ? q.check.slice(0, 20).map(x => clean(x, 20)) : [],
     local: q.local === true,
     freeVisit: q.freeVisit === true,
@@ -258,8 +260,9 @@ export async function onRequestPost({ request, env }) {
   if (!rec.contact.name || !(phoneOK(rec.contact.phone) || emailOK(rec.contact.email))) return json({ ok: false, error: 'missing contact' }, 400);
   if (!trusted) rec.subject = '[REVIEW] ' + rec.subject;
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
-  try { verifyPrices(q, rec, PRICES); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
-  if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
+  if (priceUnavailable) rec.priceCheck = 'unverified: active Master unavailable';
+  else try { verifyPrices(q, rec, activePrices); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+  if (priceUnavailable || /^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
   // Requesting setup without picking a start date requires explicit service intent.
   if (q.cardConsent?.requestService === true && q.cardConsent.accepted === true &&
       !pricingOnly(rec.contact.timing)) rec.serviceRequested = true;
@@ -277,9 +280,9 @@ export async function onRequestPost({ request, env }) {
       requiredForFreeVisit: false, verifyBeforePaidWork: true
     };
   }
-  rec.pairs = normalizePairs(q.pairs, rec.lines, PRICES);
-  rec.resume = resumeLink(q, rec, PRICES);
-  rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
+  rec.pairs = normalizePairs(q.pairs, rec.lines, activePrices);
+  rec.resume = resumeLink(q, rec, activePrices);
+  rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + activePrices.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   if (hold) rec.text += '\nPAID WORK ON HOLD. Free assessment only if requested. Verify a current card and accepted estimate in Homeworks before dispatch.';
   else if (rec.paymentPolicy) rec.text += '\nPaid work only — require a saved card at Homeworks acceptance. Verify before dispatch. Free assessments need no card.';
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer
@@ -288,7 +291,7 @@ export async function onRequestPost({ request, env }) {
   // The website calendar is exclusively for assessments. A paid line or a
   // browser-supplied label alone can never reserve time for paid work.
   const assessment = rec.lines.some(l => {
-    const o=PRICES.offerings.find(item=>item.id===l.id);
+    const o=activePrices.offerings.find(item=>item.id===l.id);
     return l.kind==='siteVisit' && o && ((o.book && !o.photo) || l.answersNeed==='site visit');
   });
   if (want && assessment) {
@@ -302,21 +305,21 @@ export async function onRequestPost({ request, env }) {
           old.suppressed||old.deleted||old.withdrawn)return json({ok:false,error:'cannot resume'},409);
       rec.visit=old.visit;
     } else if(q.resumeCard===true) return json({ok:false,error:'cannot resume'},409);
-    else if (OCQ.visitWindows(PRICES).some(w => w.date === want.date && w.part === want.part)) {
+    else if (OCQ.visitWindows(activePrices).some(w => w.date === want.date && w.part === want.part)) {
       if (typeof previous === 'boolean') return json({ ok: true, ref, text: 'skipped', visitHeld: previous });
       const got = trusted && previous !== 'unknown'
         ? await claimSlot(env, repo, want.date, want.part, rec.ref).catch(() => 'error') : 'review';
       if (got === 'full') return json({ ok: false, error: 'window full', slots: await slotList(env, repo).catch(() => null) }, 409);
-      rec.visit = { date: want.date, part: want.part, label: OCQ.visitLabel(PRICES, want.date, want.part), held: got === 'ok' };
+      rec.visit = { date: want.date, part: want.part, label: OCQ.visitLabel(activePrices, want.date, want.part), held: got === 'ok' };
       rec.subject = (rec.subject + ' — visit ' + rec.visit.label + (rec.visit.held ? '' : ' (NOT HELD, confirm)')).slice(0, 260);
     } else return json({ ok: false, error: 'window closed', slots: await slotList(env, repo).catch(() => null) }, 409);
   }
-  const split=splitScope(rec,q,PRICES);
+  const split=splitScope(rec,q,activePrices);
   if(split)rec.serviceSplit=split;
   // Save consent + a durable office hold with the lead, before any CRM/Stripe operation.
-  try { const card = await reserveCard(env, request, rec, q, PRICES.built); if (card) rec.cardSetup = card; } catch { /* ordinary lead remains available */ }
+  try { if (!priceUnavailable) { const card = await reserveCard(env, request, rec, q, activePrices.built); if (card) rec.cardSetup = card; } } catch { /* ordinary lead remains available */ }
   try{
-    if(!rec.cardSetup && q.cardConsent && !hp){
+    if(!priceUnavailable && !rec.cardSetup && q.cardConsent && !hp){
       const marker=await cardRetryMarker(env,request,rec,q);
       if(marker)rec.cardRetry=marker;
     }
@@ -334,7 +337,7 @@ export async function onRequestPost({ request, env }) {
     ? (await findVisit(env, repo, file, rec, want).catch(() => false)) === true : rec.visit?.held;
   // Preserve lead filing even if the optional receipt hint cannot be evaluated.
   let nativeReview = false;
-  try { nativeReview = !rec.paidWorkHold && nativeReviewEligible(env, rec, q, ok, PRICES.built); } catch { /* do not fail a saved lead */ }
+  try { nativeReview = !priceUnavailable && !rec.paidWorkHold && nativeReviewEligible(env, rec, q, ok, activePrices.built); } catch { /* do not fail a saved lead */ }
   let cardSetup = null, retryCheck=false;
   try {
     if(rec.cardSetup||rec.cardRetry){

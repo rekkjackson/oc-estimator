@@ -205,7 +205,7 @@ const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w
 
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
-fetch(location.hostname==='oc-quote.pages.dev'?'/api/master-release?view=quote':'prices.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('price list unavailable');return r.json()}).then(d => {
+fetch(['oc-quote.pages.dev','quote.outsideconcepts.ca'].includes(location.hostname)?'/api/master-release?view=quote':'prices.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('price list unavailable');return r.json()}).then(d => {
   P = d; E = OCE.Engine(P);
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);

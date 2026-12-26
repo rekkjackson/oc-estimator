@@ -23,6 +23,8 @@ PY
 
 step "owner Master catalogue and modifier coverage" node ops/master/coverage.cjs "$T/master.json"
 step "private estimator and published price projection" node ops/master/projection.cjs "$T/master.json"
+step "Master outage capture context" node ops/master/capture-guard.test.mjs
+step "ATLAS versioned recovery assets" node ops/master/recovery.test.cjs
 step "scripts parse" bash -c 'for f in app.js engine.js questions.js choices.js atlas.js hw.js sw.js quote/quote.js ops/test/planting.js ops/test/prices.js ops/test/transfer.js ops/test/settle.js ops/test/sw.js; do node --check "$f" || exit 1; done'
 stale() { node ops/quote/build_prices.js "$T/master.json" > "$T/prices.json" && node -e '
   const a=require(process.argv[1]), b=require(process.argv[2]); delete a.published; delete b.published;
