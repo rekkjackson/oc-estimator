@@ -19,6 +19,7 @@
 import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
+import {currentPrices} from '../_master.mjs';
 import { nativeReviewEligible, pricingOnly } from '../_native-review.mjs';
 import { reserveCard, receiptCard, retryCardRecord, cardRetryMarker } from '../_card-onboarding.mjs';
 import { paidWorkHold, splitScope } from '../_paid-work.mjs';
@@ -78,11 +79,11 @@ export function normalizePairs(pairs, lines, P = PRICES) {
     return { services: [x.a, x.b], names: name(x.a) + ' + ' + name(x.b), question: x.q || '', answer: o ? o[1] : '', answerCode: o ? o[0] : '', rule: x.office || '' }; });
 }
 // an unfinished quote's lines as filed: checked against the price list, pairings, and the link that reopens it
-export function savedLines(q, base = {}) {
-  const rec = Object.assign({}, base, { local: q.local === true, lines: normalizeLines(q.lines.slice(0, 30).map(cleanLine)) });
-  try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
-  rec.pairs = normalizePairs(q.pairs, rec.lines);
-  rec.resume = resumeLink(q, rec);
+export function savedLines(q, base = {}, P = PRICES) {
+  const rec = Object.assign({}, base, { local: q.local === true, lines: normalizeLines(q.lines.slice(0, 30).map(cleanLine), P) });
+  try { verifyPrices(q, rec, P); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+  rec.pairs = normalizePairs(q.pairs, rec.lines, P);
+  rec.resume = resumeLink(q, rec, P);
   return rec;
 }
 // link back to the same quote: service ids, level, size, frequency, visits, first cut, preferred level and the site answers.
@@ -156,6 +157,8 @@ export async function onRequestPost({ request, env }) {
   if (typeof caches !== 'undefined' && await limited(request, visit ? 'visit' : withdrawal ? 'withdraw' : partial ? 'partial' : q.kind === 'commercial' ? 'commercial' : 'quote', visit ? 10 : withdrawal ? 12 : partial ? 10 : q.kind === 'commercial' ? 5 : 8)) return json({ ok: false, error: 'too many requests' }, 429);
   // spam guards: hidden field must stay empty; a real person takes more than 4 s to fill the form
   // a filled hidden field is filed and flagged, never dropped: browser autofill can fill it for a real customer
+  let PRICES;
+  try { PRICES = await currentPrices(env); } catch { return json({ok:false,error:'Price list unavailable. Please retry.'},503); }
   const hp = !!q.botcheck;
   if (!withdrawal && typeof q.elapsedMs === 'number' && q.elapsedMs < 4000) return json({ ok: false, error: 'too fast' }, 429);
   const ref = /^OCQ-\d{6}-[A-Z0-9]{4}$/.test(q.ref || '') ? q.ref : 'OCQ-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0');
@@ -205,7 +208,7 @@ export async function onRequestPost({ request, env }) {
       if (q.marketing === true && !marketingEmail) base.marketingHeld = 'offers ticked without a confirmed address';
       // same price check as a sent quote, so a follow-up email can be built from figures the server computed itself
       if (Array.isArray(q.lines)) {
-        Object.assign(base, savedLines(q, base));
+        Object.assign(base, savedLines(q, base, PRICES));
       }
     }
     // compare and write against the same version of the record; if someone else wrote in between, read again and compare again
@@ -242,7 +245,7 @@ export async function onRequestPost({ request, env }) {
     marketing: q.marketing === true && !!okMail(q.marketingEmail), marketingEmail: q.marketing === true ? okMail(q.marketingEmail) : '',
     ...(q.marketing === true && !okMail(q.marketingEmail) ? { marketingHeld: 'offers ticked on an older page without a confirmed address' } : {}),
     siteVisit: Array.isArray(q.book) ? q.book.slice(0, 20).map(x => clean(x, 20)) : [],
-    lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine)) : [],
+    lines: Array.isArray(q.lines) ? normalizeLines(q.lines.slice(0, 30).map(cleanLine), PRICES) : [],
     quickCheck: Array.isArray(q.check) ? q.check.slice(0, 20).map(x => clean(x, 20)) : [],
     local: q.local === true,
     freeVisit: q.freeVisit === true,
@@ -255,7 +258,7 @@ export async function onRequestPost({ request, env }) {
   if (!rec.contact.name || !(phoneOK(rec.contact.phone) || emailOK(rec.contact.email))) return json({ ok: false, error: 'missing contact' }, 400);
   if (!trusted) rec.subject = '[REVIEW] ' + rec.subject;
   // price check: never blocks a lead. Any failure inside it files the lead as "unverified" instead.
-  try { verifyPrices(q, rec); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
+  try { verifyPrices(q, rec, PRICES); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   if (/^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
   // Requesting setup without picking a start date requires explicit service intent.
   if (q.cardConsent?.requestService === true && q.cardConsent.accepted === true &&
@@ -274,8 +277,8 @@ export async function onRequestPost({ request, env }) {
       requiredForFreeVisit: false, verifyBeforePaidWork: true
     };
   }
-  rec.pairs = normalizePairs(q.pairs, rec.lines);
-  rec.resume = resumeLink(q, rec);
+  rec.pairs = normalizePairs(q.pairs, rec.lines, PRICES);
+  rec.resume = resumeLink(q, rec, PRICES);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + PRICES.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   if (hold) rec.text += '\nPAID WORK ON HOLD. Free assessment only if requested. Verify a current card and accepted estimate in Homeworks before dispatch.';
   else if (rec.paymentPolicy) rec.text += '\nPaid work only — require a saved card at Homeworks acceptance. Verify before dispatch. Free assessments need no card.';
@@ -661,6 +664,8 @@ export async function onRequestGet({ request, env }) {
     if (typeof caches !== 'undefined' && await limited(request, 'slots', 40)) return json({ ok: false, error: 'too many requests' }, 429);
     try { return json({ ok: true, slots: await slotList(env, env.QUOTE_REPO || 'rekkjackson/oc-leads') }); } catch (x) { return json({ ok: false, error: 'slots unavailable' }, 502); }
   }
+  let PRICES;
+  try { PRICES = await currentPrices(env); } catch {return json({ok:false,ready:false},503)}
   const out = { ok: true, filer: '2026-12-25b', textBack: !!env.QUO_API_KEY, priceList: PRICES.built, ready: !!env.GITHUB_TOKEN, botCheck: !!env.TURNSTILE_SECRET };
   if (new URL(request.url).searchParams.get('check') && env.GITHUB_TOKEN) {
     if (typeof caches !== 'undefined' && await limited(request, 'check', 5)) return json({ ok: false, error: 'too many requests' }, 429);

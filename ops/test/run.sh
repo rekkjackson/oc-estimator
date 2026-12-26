@@ -21,6 +21,7 @@ key = hashlib.pbkdf2_hmac('sha256', os.environ['OC_PASS'].encode(), base64.b64de
 open(sys.argv[1], 'wb').write(gzip.decompress(AESGCM(key).decrypt(base64.b64decode(env['iv']), base64.b64decode(env['ct']), None)))
 PY
 
+step "owner Master catalogue and modifier coverage" node ops/master/coverage.cjs "$T/master.json"
 step "scripts parse" bash -c 'for f in app.js engine.js questions.js choices.js atlas.js hw.js sw.js quote/quote.js ops/test/planting.js ops/test/prices.js ops/test/transfer.js ops/test/settle.js ops/test/sw.js; do node --check "$f" || exit 1; done'
 stale() { node ops/quote/build_prices.js "$T/master.json" > "$T/prices.json" && node -e '
   const a=require(process.argv[1]), b=require(process.argv[2]); delete a.published; delete b.published;

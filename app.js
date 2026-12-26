@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.20e';
+const APP_VERSION = '2026.12.26a';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -3046,7 +3046,17 @@ function livePrice() {
 // price data is encrypted on the public site; the passcode is entered once per tablet
 const b64 = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
 async function decryptFile(url, pass, fresh) {
-  const env = await fetch(url, fresh ? { cache: 'reload' } : {}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); if (fresh && r.headers.get('x-oce-fallback')) { const er = new Error('offline: saved copy'); er.code = 'offline'; throw er; } return r.json(); });
+  // Only a server-approved encrypted release may supersede the bundled baseline.
+  // On network failure backgroundRefresh keeps the last working IndexedDB pair.
+  let remote;
+  if (url==='data/master.enc' && ['rekkjackson.github.io','oc-quote.pages.dev'].includes(location.hostname)) {
+    const response=await fetch('https://oc-quote.pages.dev/api/master-release?view=atlas',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)});
+    if(!response.ok) throw Error('Master unavailable');
+    const payload=await response.json();
+    if(payload.ct)remote=payload;
+    else if(payload.serial!==0||payload.foundation!=='39a5b8881f4e8741e45a2fbbd7bcd1bc772125db73e0c4692585bf55ddcb5132')throw Error('Unknown edition');
+  }
+  const env = remote || await fetch(url, fresh ? { cache: 'reload' } : {}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); if (fresh && r.headers.get('x-oce-fallback')) { const er = new Error('offline: saved copy'); er.code = 'offline'; throw er; } return r.json(); });
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(env.salt), iterations: env.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   let gz;
