@@ -46,9 +46,9 @@ function cardProof() { return btoa(String.fromCharCode(...crypto.getRandomValues
 // A start date is optional. Only the deliberate setup action signals service intent.
 function instantOrder(L,T) {
   return mode()==='local' && pcNorm(S.pc).startsWith('V9P ') &&
-    (T.once.total>0 || T.visit.total>0) && !T.check.length && !T.book.length &&
-    L.every(l=>!l.outside && !l.book && !l.check && !l.s.unsure &&
-      ['mow','aerate','fert','irrcare','startup','tuneup','winterize'].includes(l.id));
+    (T.once.total>0 || T.visit.total>0) && (!T.book.length || freeVisit()) &&
+    L.every(l=>!l.outside && (l.book || l.check || (!l.s.unsure &&
+      ['mow','aerate','fert','irrcare','startup','tuneup','winterize'].includes(l.id))));
 }
 function cardContactAvailable(L,T) {
   return cardAvailable && instantOrder(L,T) && whNow(L)!==PRICING_ONLY;
@@ -802,7 +802,7 @@ function screenDetails(h, L) {
   if (a.first) h += `<div class="q first"><span class="l">Is this the first cut of the season, or has it been more than two weeks?</span>
     <div class="opts" role="group" aria-label="First cut of the season"><button data-first="${o.id}" data-v="1" aria-pressed="${!(s.todo && s.todo.first) && !!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${!(s.todo && s.todo.first) && !l.first}">No, it's been cut recently</button></div>
     <p class="help"><b>Regular visits ${money(l.sell)}.</b> For long grass, the first visit is ${money(l.firstSell || l.sell * 1.5)} (1.5×, once).</p></div>`;
-  if (!l.book && !l.check && o.per === 'visit') h += seasonLine(l);
+  if (!l.book && !l.check && o.per === 'visit') h += '<p class="help">Billed per visit.</p>';
   }
   h += `<div class="err small" id="dterr" role="alert"></div>` + included(o, s) + baBlock(baFor(o.id), 1, 'Our work');
   h += `<p class="rmrow"><button class="lnk sm rm" data-rm="${o.id}">Don’t want ${esc(o.name.toLowerCase())}? Remove it</button></p>`;
@@ -812,24 +812,18 @@ function screenDetails(h, L) {
   return { h, bar: todo ? { main: hint, sub: hint ? 'per visit, plus GST' : todo === 'size' ? 'Pick the closest size' + (a.unsure ? ' or Not sure' : '') : todo === 'ask' ? 'Answer the questions above' : 'Is the grass long?', btn: hint ? 'Next question' : last ? outcomeBtn(L) : 'Next', guide: !!hint, off: !hint }
     : Object.assign(sum, { btn: last ? outcomeBtn(L) : nextName(ds[S.di + 1]) }) };
 }
-// a yearly plan against booking the same visits one at a time (offering "compare": { level: { visit id: count } }), at
-// today's list prices for the same zones. Says "saves" only when the plan really costs less.
+// Show the visits actually included. The binding plan price is already above.
 function planCompare(o, s) {
-  const C = o.compare && o.compare[s.tier]; if (!C) return '';
-  // each visit booked as its own request is one-time work, so it carries the one-time job minimum (and its own trip)
-  const jm = P.online && P.online.jobMin && P.job_min ? P.job_min : 0;
-  const parts = Object.entries(C).map(([id, n]) => { const v = off(id); if (!v) return null; const sell = OCQ.line(E, v, 'X', s.q, S.f).sell; return { n, name: v.name.toLowerCase(), sell, each: Math.max(sell, jm) }; });
-  if (parts.some(x => !x)) return '';
-  const sep = Math.round(parts.reduce((t, x) => t + x.n * x.each, 0) * 100) / 100, plan = OCQ.line(E, o, s.tier, s.q, S.f).sell, nv = parts.reduce((t, x) => t + x.n, 0);
-  const list = listOf(parts.map(x => (x.n > 1 ? x.n + ' × ' : '') + x.name + ' ' + money(x.each)));
-  const minNote = parts.some(x => x.each > x.sell) ? ` (a visit on its own has our ${money(jm)} minimum)` : '';
+  const C=o.compare && o.compare[s.tier];
+  if(!C)return '';
+  const visits=Object.entries(C).map(([id,n])=>(n>1?n+' × ':'')+off(id).name.toLowerCase());
   // the same visits added to THIS request instead of the plan (one visit minimum at most, with the rest of the order):
   // the exact change today. Separate bookings on other days are a different comparison and never called a saving here (OC-15)
   const cur = OCQ.totals(P, lines()), rest = lines().filter(l => l.o.id !== o.id && !(C[l.o.id] && l.included));
   const vis = Object.entries(C).flatMap(([id, n]) => { const v = off(id), x = OCQ.line(E, v, 'X', s.q, S.f); x.o = v; return Array.from({ length: n }, () => x); });
   const alt = OCQ.totals(P, rest.concat(vis)), curPre = cur.once.pre, altPre = alt.once.pre, d = Math.round((altPre - curPre) * 100) / 100;
-  const today = d > 0.004 ? ` <b>On this request the plan costs ${money(d)} less</b> than adding the same visits (${money(altPre)} plus GST for your one-time work, against ${money(curPre)}).` : d < -0.004 ? ` On this request the plan costs ${money(-d)} more than adding the same visits.` : ` <b>On this request it’s the same price</b> as adding the same visits (${money(curPre)} plus GST).`;
-  return `<p class="help cmp"><b>${OCQ.TIER_NAME[s.tier]}: ${money(plan)} a year</b> for ${nv} visits.${today} Booked as separate orders on different days instead, each visit is its own trip: ${esc(list)}, ${money(sep)}${esc(minNote)}. With the plan we book every visit for you, so nothing is missed.</p>`;
+  const diff=d>0?'costs less than':d<0?'costs more than':'is the same price as';
+  return `<p class="help cmp"><b>Included in ${esc(OCQ.TIER_NAME[s.tier])}</b> · ${esc(listOf(visits))}. On this request the plan ${diff} adding these visits individually. Minimums may apply to separate orders.</p>`;
 }
 // the Next button on a details screen names the screen it opens
 function nextName(id) { return id === 'yard' ? 'Next: about the yard' : id && off(id) ? 'Next: ' + off(id).name.toLowerCase() : 'Next'; }
@@ -848,8 +842,6 @@ function prefBlock(o, s) {
 }
 // the next button names what comes next: a price, an estimate, or (photos only) the request
 function outcomeBtn(L) { return L.some(l => !l.book && !l.check) ? 'See my price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'See my estimate' : 'Next'; }
-function seasonEst(l) { const n = SEASON().visits[l.freq === '2w' ? '2w' : '1w']; return { n, total: (l.first && l.firstSell ? l.firstSell + (n - 1) * l.sell : n * l.sell) }; }
-function seasonLine(l) { const e = seasonEst(l); return `<p class="help season">Season estimate: about ${e.n} visits, ${SEASON().label} ≈ <b>${money0(e.total)}</b> plus GST, billed per visit.</p>`; }
 
 // ---- 4: your price, one line per service
 function sizeNote(l) { const z = P.sizes[l.o.size]; return l.s.unsure ? 'size to measure' : num(l.q) + ' ' + unitOf(z, l.q); }
@@ -911,7 +903,7 @@ function totalsTable(T) {
     const k = onceKind(T), nm = k === 'yearly' ? 'Yearly plan' : k === 'one-time' ? 'One-time work' : 'One-time work and yearly plan';
     h += row(nm, money(T.once.sub), 's');
     if (T.once.minTop) h += row(`Minimum charge <span class="muted small">(${T.once.floorSvc ? 'a visit with ' + esc(floorName(T).toLowerCase()) + ': ' + money(T.once.floor) : 'one-time work under ' + money(P.job_min)})</span>`, money(T.once.minTop), 's');
-    h += row('GST (5%)', money(T.once.gst), 's') + row(nm === 'Yearly plan' ? 'Yearly total' : nm === 'One-time work' ? 'One-time total' : 'Total for the year', money(T.once.total), 't');
+    h += row('GST (5%)', money(T.once.gst), 's') + row(nm === 'Yearly plan' ? 'Plan price' : nm === 'One-time work' ? 'One-time total' : 'Plan and one-time work', money(T.once.total), 't');
   }
   return h ? `<table class="sum">${h}</table>` : '';
 }
@@ -1055,6 +1047,16 @@ function reviewInstantOrder(L,T) {
     return `<div class="mrow"><span><b>${esc(name)}</b> · ${esc(sizeNote(l))}<small>${esc([l.tierName,amount,period].filter(Boolean).join(' · '))}</small></span></div>`;
   }).join('')}${totalsTable(T)}</div>`;
 }
+function reviewRequests(L,T,windowLabel) {
+  const priced=L.filter(l=>!l.book&&!l.check);
+  const names=lines=>esc(lines.map(l=>l.o.name).join(' · '));
+  const instant=reviewInstantOrder(priced,{...T,check:[],book:[]});
+  return `<span class="l">Your instant quote</span>${instant}
+    <section class="separate-review" aria-label="Quoted separately">
+      ${T.book.length?`<div><b>Free site visit</b><span>${names(T.book)}</span><small>${windowLabel?esc(windowLabel)+' · Time to confirm':'We’ll confirm a time with you.'}</small></div>`:''}
+      ${T.check.length?`<div><b>Photo review</b><span>${names(T.check)}</span><small>${T.book.length?'We can also check this at your visit.':'We’ll follow up for photos.'}</small></div>`:''}
+    </section>`;
+}
 function screenContact(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length, onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
   const visitIn = T.book.some(l => !l.outside);
@@ -1063,8 +1065,11 @@ function screenContact(h, L, T) {
   const ar = areaOf(pcNorm(S.pc));
   const quick=cardContactAvailable(L,T);
   if(quick) {
+    const mixed=!!(T.book.length||T.check.length);
+    const scope=mixed?'For '+esc(L.filter(l=>!l.check&&!l.book&&!l.included).map(l=>l.o.name).join(' · '))+' only. ':'';
+    const alternative=visitIn?'Request free visit and pricing without a card':T.check.length?'Request photo review and pricing without a card':'Just send a pricing enquiry';
     h+=`<h2>Review your quote</h2><form class="card fast-quote" id="req" novalidate>
-      ${reviewInstantOrder(L,T)}
+      ${mixed?reviewRequests(L,T,vw):reviewInstantOrder(L,T)}
       <div class="quick-row"><span>${esc(whNow(L)||'Start date to confirm')}</span><button type="button" class="lnk sm" data-back="1">Edit quote</button></div>
       <div class="quick-fields">
         <div><label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required></div>
@@ -1082,12 +1087,12 @@ function screenContact(h, L, T) {
       <div id="choiceerr" class="err" role="alert"></div>
       <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
       <div class="quick-row due"><b>Due today</b><b>$0.00</b></div>
-      <label class="chk confirm"><input type="checkbox" id="card-consent" autocomplete="off"><span>I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
+      <label class="chk confirm"><input type="checkbox" id="card-consent" autocomplete="off"><span>${scope?'<b>'+scope+'</b>':''}I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
       <div id="tsbox" class="verify-inline"></div>
       <div id="err" class="err" role="alert" tabindex="-1"></div>
       <button class="btn" id="card-continue" type="submit" disabled>Email me a code</button>
-      <p class="help center">Verify your email, then save a card on Stripe. A card is required before we can book paid work.</p>
-      <button class="lnk sm" type="button" id="go">${resumeCard?'Stop setup':'Just send a pricing enquiry'}</button>
+      <p class="help center">Verify your email, then save a card on Stripe. ${mixed?'Your other requests are separate and don’t require a card.':'A card is required before we can book paid work.'}</p>
+      <button class="lnk sm" type="button" id="go">${resumeCard?'Stop setup':alternative}</button>
       <p class="help center">We’ll only contact you about this request unless you opt in.</p>
     </form>`;
     return {h,bar:null};
@@ -1395,7 +1400,7 @@ async function submit(e, cardIntent=false) {
   if (c.em && !EM_RE.test(c.em)) return bad('em', 'That email address doesn’t look right.');
   if (!c.ad) return bad('ad', 'Please add the property address.');
   if (!c.pc) { go('where'); return; }
-  c.wh = !cardIntent && $('#card-consent') ? PRICING_ONLY : whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
+  c.wh = !cardIntent && $('#card-consent') && !$('#req .separate-review') ? PRICING_ONLY : whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
   let limited = false;
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
   let card=null;
@@ -1426,7 +1431,10 @@ async function submit(e, cardIntent=false) {
     // same reference on every attempt, so a request that did arrive is never filed twice
     const payload = { kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: !!mkAddr(), marketingEmail: mkAddr(), lines: sysLines(L), pairs: pairsOut(), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' };
     if(card&&resumeCard)payload.resumeCard=true;
-    if(card)payload.cardConsent={version:'card-save-v2',accepted:true,proof:card.proof,verifyEmail:true,requestService:true};
+    if(card){
+      payload.cardConsent={version:'card-save-v2',accepted:true,proof:card.proof,verifyEmail:true,requestService:true};
+      if(T.book.length||T.check.length)payload.cardConsent.pricedServices=payload.lines.filter(l=>l.kind==='priced').map(l=>l.id);
+    }
     for (let attempt = 1; attempt <= 2; attempt++) {
       // Verification tokens are single-use, including after a failed storage attempt.
       if (attempt > 1) payload.ts = await tsToken(!!card);
@@ -1454,7 +1462,7 @@ async function submit(e, cardIntent=false) {
           }
           if(card){try{sessionStorage.removeItem(CARD_KEEP);}catch{}}
           sending = false; S.sent = { how: 'form', c, cardDeferred:!!card, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent', nativeReview: c.wh !== PRICING_ONLY && j.ref === S.ref && j.onboarding === 'native-estimate-review' }; render(); scrollTo(0, 0); step(); return; }
-        if(card&&r.status===409){unlock();err.textContent='No code sent. Check that the details match your saved request.';err.focus();return;}
+        if(card&&r.status===409&&!['window full','window closed'].includes(j.error)){unlock();err.textContent='No code sent. Check that the details match your saved request.';err.focus();return;}
         if (r.status === 409) {   // the window filled (or closed) while they were typing: nothing was sent, offer the others
           sending = false; S.visit = null; S.slots = Array.isArray(j.slots) ? j.slots : null; S.c.nm = c.nm; S.c.ph = c.ph; S.c.em = c.em; S.c.ad = c.ad; S.c.nt = c.nt;
           go('book'); const vb = $('#visit'); if (vb) { vb.insertAdjacentHTML('afterbegin', '<div class="err" role="alert">That site visit time was just taken. Please pick another time, or choose no preference, then send again.</div>'); vb.scrollIntoView({ block: 'center' }); }

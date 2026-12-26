@@ -646,7 +646,7 @@ with sync_playwright() as p:
     pg.click('[data-tier=irrcare][data-t=S]')
     pg.wait_for_timeout(200)
     cmp_ = pg.inner_text('.help.cmp') if pg.locator('.help.cmp').count() else ''
-    check('plan: 6 zones Signature against the same visits on this request, and separately (labelled as separate orders, no "saves")', 'Signature: $410.00 a year' in cmp_ and '$459.98' in cmp_ and 'On this request' in cmp_ and 'separate orders on different days' in cmp_ and 'saves' not in cmp_ and '$149.99 minimum' in cmp_, cmp_)
+    check('plan: Signature lists included work without projected totals', 'Included in Signature' in cmp_ and '$' not in cmp_,cmp_)
     pg.click('[data-tier=irrcare][data-t=P]')
     pg.wait_for_timeout(200)
     check('plan: Premier counts two tune-ups', '2 × summer tune-up' in pg.inner_text('.help.cmp'), pg.inner_text('.help.cmp'))
@@ -655,7 +655,7 @@ with sync_playwright() as p:
     pg.click('[data-tier=irrcare][data-t=S]')
     pg.wait_for_timeout(200)
     cmp_ = pg.inner_text('.help.cmp') if pg.locator('.help.cmp').count() else ''
-    check('plan: 12 zones Signature is the same price, no made-up saving', 'On this request' in cmp_ and 'saves' not in cmp_, cmp_)
+    check('plan: no annual projection after changing zones', 'Included in Signature' in cmp_ and '$' not in cmp_,cmp_)
     pg.click('[data-tier=irrcare][data-t=P]')
     pg.wait_for_timeout(200)
     nxt(pg)

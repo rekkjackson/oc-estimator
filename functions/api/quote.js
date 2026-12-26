@@ -21,7 +21,7 @@ import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
 import { nativeReviewEligible, pricingOnly } from '../_native-review.mjs';
 import { reserveCard, receiptCard, retryCardRecord, cardRetryMarker } from '../_card-onboarding.mjs';
-import { paidWorkHold } from '../_paid-work.mjs';
+import { paidWorkHold, splitScope } from '../_paid-work.mjs';
 const MAX = 32000;
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 // the only answers kept for "How did you hear about us?" (same list as quote/app.js)
@@ -226,7 +226,7 @@ export async function onRequestPost({ request, env }) {
   }
   // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
   const botCheck = await verifyBot(env, request, q, page.hostname, q.kind === 'commercial' ? 'commercial' : 'quote');
-  if(q.resumeCard===true && (q.kind!=='quote'||!q.cardConsent||q.visit))return json({ok:false,error:'invalid resume'},400);
+  if(q.resumeCard===true && (q.kind!=='quote'||!q.cardConsent||(q.visit&&!Array.isArray(q.cardConsent.pricedServices))))return json({ok:false,error:'invalid resume'},400);
   if (q.kind === 'commercial') return fileCommercial(env, request, q, { ref, hp, botCheck, track, repo, postal });
   // Still file a legitimate customer's lead during an outage, but require a
   // verified quote for automatic holds and outgoing texts.
@@ -289,10 +289,17 @@ export async function onRequestPost({ request, env }) {
     return l.kind==='siteVisit' && o && ((o.book && !o.photo) || l.answersNeed==='site visit');
   });
   if (want && assessment) {
-    if (OCQ.visitWindows(PRICES).some(w => w.date === want.date && w.part === want.part)) {
-      // On retry, respect the original result even if a new token now passes.
-      // A lead already filed for review must not acquire an unrecorded hold.
-      const previous = await findVisit(env, repo, file, rec, want).catch(() => 'unknown');
+    // An existing mixed request can only resume the original consent and
+    // original window. Never make another calendar claim on a retry.
+    const splitRetry=Array.isArray(q.cardConsent?.pricedServices);
+    const previous = await findVisit(env, repo, file, rec, want).catch(() => 'unknown');
+    if (typeof previous==='boolean' && splitRetry) {
+      const old=(await readRecord(env,repo,file).catch(()=>null))?.rec;
+      if(!old?.serviceSplit||old.visit?.date!==want.date||old.visit?.part!==want.part||
+          old.suppressed||old.deleted||old.withdrawn)return json({ok:false,error:'cannot resume'},409);
+      rec.visit=old.visit;
+    } else if(q.resumeCard===true) return json({ok:false,error:'cannot resume'},409);
+    else if (OCQ.visitWindows(PRICES).some(w => w.date === want.date && w.part === want.part)) {
       if (typeof previous === 'boolean') return json({ ok: true, ref, text: 'skipped', visitHeld: previous });
       const got = trusted && previous !== 'unknown'
         ? await claimSlot(env, repo, want.date, want.part, rec.ref).catch(() => 'error') : 'review';
@@ -301,6 +308,8 @@ export async function onRequestPost({ request, env }) {
       rec.subject = (rec.subject + ' — visit ' + rec.visit.label + (rec.visit.held ? '' : ' (NOT HELD, confirm)')).slice(0, 260);
     } else return json({ ok: false, error: 'window closed', slots: await slotList(env, repo).catch(() => null) }, 409);
   }
+  const split=splitScope(rec,q,PRICES);
+  if(split)rec.serviceSplit=split;
   // Save consent + a durable office hold with the lead, before any CRM/Stripe operation.
   try { const card = await reserveCard(env, request, rec, q, PRICES.built); if (card) rec.cardSetup = card; } catch { /* ordinary lead remains available */ }
   try{
@@ -311,7 +320,7 @@ export async function onRequestPost({ request, env }) {
   }catch{/* Ordinary capture remains independent. */}
   // A resume is never permission to create a replacement for a missing file.
   const resume=q.resumeCard===true;
-  if(resume && (!q.cardConsent||rec.visit))return json({ok:false,error:'invalid resume'},400);
+  if(resume && (!q.cardConsent||(rec.visit&&!rec.serviceSplit)))return json({ok:false,error:'invalid resume'},400);
   const ok = resume?'dup':await put(env, repo, file, `Instant quote ${rec.ref}`, rec, false);
   if (ok !== true && ok !== 'dup') return json({ ok: false, error: 'store failed ' + ok }, 502);
   // a repeat send of a quote already filed never texts the customer a second time

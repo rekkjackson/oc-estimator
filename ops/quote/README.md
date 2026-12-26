@@ -1,6 +1,6 @@
 # Website instant quote
 
-Page: `/quote/` on GitHub Pages (`https://rekkjackson.github.io/oc-estimator/quote/`). Link services directly with `?s=mow,cleanup` (the page then opens straight on those services, with the full list behind "+ Add another service"; add `&src=web-<page>` so the lead is tagged with the page it came from)
+Production form at [Instant Quote](https://oc-quote.pages.dev/quote/). Link services directly with `?s=mow,cleanup` (the page then opens straight on those services, with the full list behind "+ Add another service"; add `&src=web-<page>` so the lead is tagged with the page it came from)
 and pass campaign tags (`utm_source`, `utm_campaign`, `src`) — they are included in every quote request.
 
 - `offerings.json` — services on the page, size presets, questions, tier blurbs (public). `"book": true` = shown without a
@@ -66,6 +66,20 @@ Use the Cloudflare form for intake. Static GitHub Pages cannot file leads.
   A quote receipt or a request for a code proves neither. Hold for office review if either is missing.
 - Keep the free commercial site walk separate from the written proposal and approved payment terms.
 - Run `python ops/test/quote_retry_ui.py` with Playwright for the offline failure and retry checks.
+
+Mixed V9P requests have one reference. The review lists priced services, separate free assessments
+and photo reviews. The server checks the ordered priced IDs, service kinds, consent, answered scope,
+visit request, price list, adjustments and GST. The saved serviceSplit and original visit are bound
+to the same review snapshot. Keep covered irrigation visits unpriced and separate reviews out of
+the estimate. The secure return can report an assessment request even if setup is pending.
+No charge, booking, dispatch or acceptance is made by this path.
+
+Lead Intake v5.11 routes verified paid lines to one draft and uses the linked customer and property
+for separate internal assessment tasks. A pending checkout with a known pair can only receive
+matching review tasks. Unknown, locked, suppressed or conflicting states require the existing holds.
+An unstarted reservation must clear before any office customer creation. Payment verification
+and estimate acceptance remain mandatory before paid work. Never annualize per-visit pricing.
+Show the actual price of a yearly plan, with no extrapolation from separate orders.
 
 When a visitor returns, a fully priced local pricing-only enquiry or an expired, untouched email
 reservation can explain an earlier match. The new order still needs its own consent, verified email,

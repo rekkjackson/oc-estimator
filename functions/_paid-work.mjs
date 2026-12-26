@@ -8,6 +8,34 @@ function matches(b, amount) {
   return cents(b?.subtotal)===amount && cents(b?.gst)===tax && cents(b?.total)===amount+tax;
 }
 
+// Only the validated, priced subset can acquire a card. Site assessments and
+// photo reviews share the same identity and reference, never the paid scope.
+const ids=(r,k)=>r.lines.filter(x=>x.kind===k).map(x=>x.id);
+const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>x===b[i]);
+export function splitScope(r,q,prices){
+  const priced=ids(r,'priced'), visits=ids(r,'siteVisit'), photos=ids(r,'quickCheck');
+  if(!visits.length&&!photos.length)return;
+  if(!priced.length||q.cardConsent?.requestService!==true||q.cardConsent.accepted!==true||
+     !same(q.cardConsent.pricedServices,priced)||!same(visits,r.siteVisit)||!same(photos,r.quickCheck)||
+     (visits.length&&r.freeVisit!==true)||r.outsideArea.length||r.lines.some(l=>!l.id)||
+     new Set(r.lines.map(l=>l.id)).size!==r.lines.length)return;
+  for(const l of r.lines){
+    const o=prices.offerings.find(o=>o.id===l.id);
+    if(!o)return;
+    if(l.kind==='siteVisit'&&!((o.book&&!o.photo)||l.answersNeed==='site visit'))return;
+    if(l.kind==='quickCheck'&&(!(o.photo||l.answersNeed==='photos'||l.needsMeasurement)||l.answersNeed==='site visit'))return;
+  }
+  return {version:'instant-only-v1',priced,visits,photos};
+}
+function validSplit(r){
+  const s=r.serviceSplit;
+  return s?.version==='instant-only-v1'&&r.serviceRequested===true&&same(s.priced,ids(r,'priced'))&&
+    same(s.photos,ids(r,'quickCheck'))&&same(s.visits,ids(r,'siteVisit'))&&
+    same(s.photos,r.quickCheck)&&same(s.visits,r.siteVisit)&&s.photos.length+s.visits.length>0&&
+    (!s.visits.length||r.freeVisit===true)&&(!r.visit||s.visits.length>0)&&
+    r.lines.every(l=>!!l.id)&&new Set(r.lines.map(l=>l.id)).size===r.lines.length;
+}
+
 // Only the server's normalized and independently repriced lines enter this check.
 // Reconcile all amounts to cents, including included visits and the taxable minimum.
 // A pricing enquiry can explain an earlier identity match. It can never
@@ -18,18 +46,20 @@ export function pricingEnquiry(r) {
 }
 export function instantPricing(r) {
   if(!instantAmounts(r))return false;
-  const recurring=r.lines.some(l=>l?.id==='mow'||l?.id==='irrcare');
+  const recurring=r.lines.some(l=>l?.per==='visit'||l?.per==='year');
   const timing=r.contact?.timing;
   return (timing===''&&r.serviceRequested===true)||['As soon as possible','Within the next month',
       recurring?'Start of the season (mid-March)':'Next season'].includes(timing);
 }
 function instantAmounts(r) {
-  if(r?.kind!=='quote'||r.local!==true||r.priceCheck!=='ok'||r.botCheck!=='passed'||r.visit||
-     ![r.siteVisit,r.outsideArea,r.quickCheck].every(a=>Array.isArray(a)&&!a.length)||
-     !Array.isArray(r.lines)||!r.lines.length||r.lines.length>instantIds.size||
+  if(r?.kind!=='quote'||r.local!==true||r.priceCheck!=='ok'||r.botCheck!=='passed'||
+     !Array.isArray(r.outsideArea)||r.outsideArea.length||
+     !Array.isArray(r.lines)||!r.lines.length||r.lines.length>30||
+     (r.serviceSplit?!validSplit(r):(r.visit||![r.siteVisit,r.quickCheck].every(a=>Array.isArray(a)&&!a.length)))||
      !Array.isArray(r.adjustments)||r.adjustments.length>1)return false;
   const seen=new Set();let visit=0,extra=0,year=0,once=0;
   for(const l of r.lines){
+    if(r.serviceSplit&&(l.kind==='siteVisit'||l.kind==='quickCheck'))continue;
     if(!instantIds.has(l?.id)||seen.has(l.id)||l.answersNeed||l.needsMeasurement||
        !Number.isSafeInteger(l.q)||l.q<1)return false;
     seen.add(l.id);
@@ -48,6 +78,7 @@ function instantAmounts(r) {
       if(l.id==='irrcare')year=amount;else once+=amount;
     }
   }
+  if(!seen.size||!ids(r,'priced').length)return false;
   const b=r.billing,adj=r.adjustments[0],delta=adj?cents(adj.price):0;
   if(adj&&(!delta||adj.kind!=='minimum'||adj.quantity!==1||adj.per!=='once'||adj.taxable!==true))return false;
   return matches(b?.perVisit,visit)&&matches(b?.firstVisitExtra,extra)&&matches(b?.oneTime,once+year+delta)&&
@@ -56,12 +87,19 @@ function instantAmounts(r) {
 }
 
 export function exactRequest(r,q,priceList){
-  if(!priceList||r.priceList!==priceList||q.priceList!==priceList||q.visit||
+  if(!priceList||r.priceList!==priceList||q.priceList!==priceList||
       !Array.isArray(q.lines)||q.lines.length!==r.lines.length||
-      ![q.book,q.outside,q.check].every(a=>Array.isArray(a)&&!a.length))return false;
+      !Array.isArray(q.outside)||q.outside.length)return false;
+  if(r.serviceSplit){
+    if(!validSplit(r)||!same(q.cardConsent?.pricedServices,r.serviceSplit.priced)||
+       !same(q.book,r.siteVisit)||!same(q.check,r.quickCheck)||!!q.visit!==!!r.visit||
+       (q.visit&&(q.visit.date!==r.visit.date||q.visit.part!==r.visit.part)))return false;
+  }else if(q.visit||q.cardConsent?.pricedServices!==undefined||![q.book,q.check].every(a=>Array.isArray(a)&&!a.length))return false;
   return r.lines.every((l,i)=>{
     const x=q.lines[i];
-    if(!x||l.id!==x.id||l.kind!==x.kind||x.q!==l.q||x.needsMeasurement||x.times!==1||
+    if(!x||l.id!==x.id||l.kind!==x.kind)return false;
+    if(r.serviceSplit&&(l.kind==='siteVisit'||l.kind==='quickCheck'))return true;
+    if(x.q!==l.q||x.needsMeasurement||x.times!==1||
        (x.freq??null)!==(l.freq??null)||x.per!==l.per)return false;
     if(l.kind==='included')return x.includedIn===l.includedIn&&x.price==null;
     return cents(x.price)===cents(l.price)&&cents(x.firstCutExtra??0)===cents(l.firstCutExtra??0);

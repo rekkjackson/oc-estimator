@@ -16,6 +16,14 @@
         v.split(/[?#]/,1)[0]===u.origin+u.pathname&&!!match;
     }catch{return false;}
   }
+  function reviewNote(q){
+    const r=q?.ref===ctx?.ref&&q?.reviews;
+    if(!r||!Array.isArray(r.visits)||!Array.isArray(r.photos))return '';
+    return `<section class="separate-review" aria-label="Separate requests">
+      ${r.visits.length?`<div><b>Free visit requested</b><span>${esc(r.visits.join(' · '))}</span><small>${r.window?esc(r.window)+' · ':''}Time to confirm</small></div>`:''}
+      ${r.photos.length?`<div><b>Photo review requested</b><span>${esc(r.photos.join(' · '))}</span></div>`:''}
+      <small>These requests are saved separately from card setup.</small></section>`;
+  }
   function summary(q){
     if(!q||q.ref!==ctx?.ref)return '';
     let rows='';
@@ -26,7 +34,7 @@
     if(Array.isArray(q.services)&&q.services.length&&Number.isFinite(q.oneTime)&&q.oneTime>0){
       rows+=`<div class="card-review-service"><div><b>${esc(q.services.join(' · '))}</b></div><div class="price">${money(q.oneTime)}<small>${q.yearly?'yearly plan &amp; extras':'one-time'} incl. GST</small></div></div>`;
     }
-    return rows+`<p class="help">Reference ${esc(q.ref)}</p>`;
+    return rows+reviewNote(q)+`<p class="help">Reference ${esc(q.ref)}</p>`;
   }
   function draw(state,q,verified){
     let h='';const end=state==='card_saved'&&verified===true
@@ -57,7 +65,7 @@
     bind('card-resume','start');
     bind('card-defer','cancel');
   }
-  function verifyEmail(delivery){
+  function verifyEmail(delivery,q){
     const sent=delivery==='sent';
     const dest=typeof ctx.hint==='string'&&/^.[•]{3}@[a-z0-9.-]{3,155}$/i.test(ctx.hint)?' to '+esc(ctx.hint):'';
     if(sent){ctx.sentAt=Date.now();save(ctx);}
@@ -68,7 +76,7 @@
       <button class="btn" type="submit">Continue to Stripe</button></form>
       <button type="button" class="lnk" id="resend-code">Send a new code</button>
       <button type="button" class="btn ghost" id="card-defer">Finish without a card</button>
-      <p class="help">Request saved · ${esc(ctx.ref)}</p>`;
+      ${reviewNote(q)}<p class="help">Request saved · ${esc(ctx.ref)}</p>`;
     const field=document.getElementById('email-code');
     field.onpaste=e=>{
       const digits=e.clipboardData?.getData('text')?.replace(/[\s-]/g,'');
@@ -106,8 +114,8 @@
       const r=await fetch('/api/card-setup',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,ref:ctx.ref,month:ctx.month,proof:ctx.proof,code}),signal:ctl.signal});const j=await r.json();
       if(!r.ok||!j.ok||j.quote?.ref!==ctx.ref){if(action==='send_code'&&(r.status===429||r.status>=500))verifyEmail('unavailable');else draw('unavailable');return;}
       if(j.state==='verify_email'){
-        if(action==='check'&&!j.delivery)verifyEmail('check');
-        else verifyEmail(j.delivery);
+        if(action==='check'&&!j.delivery)verifyEmail('check',j.quote);
+        else verifyEmail(j.delivery,j.quote);
         return;
       }
       if(action==='start'&&j.state==='checkout'){

@@ -155,6 +155,65 @@ await test('changing a mixed service quote into an instant checkout cannot inclu
   const p=instant(['aerate']);p.lines.push({id:'drainage',kind:'siteVisit',q:null});p.book=['drainage'];
   assert(!(await quote(p)).body.cardSetup);assert.equal(stored(p.ref).paidWorkHold.status,'card_required');
 });
+// Mixed services keep one durable reference. Only a new explicit scope can
+// receive a card, and only priced lines can enter the provider's order summary.
+function mixedOrder(services=['mow'],visit=true,photo=true) {
+  const p=instant(services);
+  p.cardConsent.pricedServices=p.lines.filter(l=>l.kind==='priced').map(l=>l.id);
+  if(visit){p.book=['patio'];p.lines.push({id:'patio',kind:'siteVisit',q:null});}
+  if(photo){p.check=['hedge'];p.lines.push({id:'hedge',kind:'quickCheck',q:null,needsMeasurement:true});}
+  return p;
+}
+for(const service of pricedIds)for(const mode of ['photo','visit','both']){
+  await test('split '+service+' and '+mode+' retain separate review after one setup',async()=>{
+    const p=mixedOrder([service],mode!=='photo',mode!=='visit');
+    await started(p);const a=stored(p.ref);
+    assert.deepEqual(a.serviceSplit.priced,[service]);assert.equal(a.paidWorkHold.status,'card_required');
+    assert(a.cardSetup.consentText.startsWith('For '+a.lines[0].name+' only.'));
+    assert.equal((await setup(p,'check')).body.state,'pending');cardPresent=true;unblockCheck(p);
+    const result=(await setup(p,'check')).body, saved=stored(p.ref);
+    assert.equal(result.state,'card_saved');assert.equal(result.quote.reviews.visits.length,p.book.length);
+    assert.equal(result.quote.reviews.photos.length,p.check.length);
+    assert(!result.quote.services.some(n=>/patio|hedge/i.test(n)));
+    assert.equal(saved.paidWorkHold.status,'estimate_review_only');assert.equal(saved.paidWorkHold.dispatchAllowed,false);
+    assert.equal(saved.cardSetup.charged,false);assert.equal(saved.cardSetup.accepted,false);
+    for(const name of ['OnboardCustomer','OnboardProperty','OnboardSetup'])assert.equal(opCount(name),1);
+  });
+}
+for(const [what,patch] of [
+  ['no scope',p=>delete p.cardConsent.pricedServices],['extra service',p=>p.cardConsent.pricedServices.push('patio')],
+  ['missing photo',p=>p.check=[]],['wrong visit',p=>p.book=['wall']],['duplicate line',p=>p.lines.push(p.lines[1])],
+  ['price only',p=>p.contact.wh='Just getting prices for now'],['no request',p=>delete p.cardConsent.requestService],
+  ['stale amount',p=>p.lines[0].price+=0.01],['outside',p=>p.outside=['patio']],
+  ['invalid assessment',p=>{p.book=['fert'];p.lines[1].id='fert';}]
+])await test('mixed request retained but no setup for '+what,async()=>{
+  const p=mixedOrder();patch(p);const r=await quote(p);
+  assert.equal(r.status,200);assert(!r.body.cardSetup&&!stored(p.ref).cardSetup);assert(!calls.length);
+});
+await test('mixed card scope cannot change after consent',async()=>{
+  const p=await ready(mixedOrder());stored(p.ref).serviceSplit.priced.push('patio');
+  assert.equal((await setup(p)).status,403);assert(!calls.length);
+});
+await test('abandon before email leaves photos and visit in place',async()=>{
+  const p=await ready(mixedOrder(),false);await setup(p,'cancel');const r=stored(p.ref);
+  assert.equal(r.paidWorkHold.status,'card_required');assert.deepEqual(r.siteVisit,['patio']);
+  assert.deepEqual(r.quickCheck,['hedge']);assert.equal(r.cardSetup.safeNoCRMWrite,true);assert(!calls.length);
+});
+await test('finish later after Stripe retains both office requests and blocks paid work',async()=>{
+  const p=await started(mixedOrder());await setup(p,'cancel');const r=stored(p.ref);
+  assert.equal(r.paidWorkHold.status,'card_required');assert.deepEqual(r.serviceSplit.photos,['hedge']);
+  assert.deepEqual(r.serviceSplit.visits,['patio']);assert.equal(r.cardSetup.stage,'customer-deferred');
+});
+for(const delayed of [false,true])await test('assessment window replay, delayed challenge='+delayed,async()=>{
+  const p=mixedOrder(['mow','aerate']);const w=OCQ.visitWindows(P)[0];p.visit={date:w.date,part:w.part};
+  if(delayed){p.ts='';assert.equal((await quote(p)).body.retryCheck,true);p.ts='valid';p.resumeCard=true;}
+  await ready(p,false);const first=clone(stored(p.ref).visit);assert.equal(first.held,!delayed);
+  assert.equal((await quote(p)).body.cardSetup?.ref,p.ref);assert.deepEqual(stored(p.ref).visit,first);
+  assert(!(await quote({...p,visit:{...p.visit,part:'invalid'}})).body.cardSetup);
+  assert.deepEqual(stored(p.ref).visit,first);
+  const refs=Object.values(files.get('leads/slots.json')||{}).flat();
+  assert.equal(refs.filter(x=>x===p.ref).length,delayed?0:1);
+});
 await test('a removed card changes a saved receipt to a hold on fresh readback',async()=>{
   const p=await started(instant(['fert']));cardPresent=true;
   assert.equal((await setup(p,'check')).body.state,'card_saved');

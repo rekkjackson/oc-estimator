@@ -79,6 +79,7 @@ with sync_playwright() as p:
   for _ in range(6):
    if pg.locator('#wh').count():break
    pg.click('#nextb');pg.wait_for_timeout(60)
+  check('no projected mowing total '+str(width),'Season estimate' not in pg.inner_text('#app') and '≈' not in pg.inner_text('#app'))
   pg.select_option('#wh','Start of the season (mid-March)');pg.click('#nextb');pg.evaluate('cardAvailable=true;render()');fill(pg)
   check(label+' contact reminder checkbox removed',pg.locator('#rm2').count()==0 and 'If I leave before sending' not in pg.locator('#req').inner_text())
   pg.evaluate("dispatchEvent(new Event('pagehide'))")
@@ -133,7 +134,17 @@ with sync_playwright() as p:
  q=quotes(pg)
  check('choosing pricing even after checking consent suppresses all setup and service timing',len(q)==1 and not q[0].get('cardConsent') and q[0]['contact']['wh']=='Just getting prices for now' and 'Pricing enquiry only' in pg.inner_text('#app') and not errors)
  c.close()
- for sc in ['pricing','mixed','outside','busy']:
+ for width in [320,390,768,1280]:
+  c,pg,errors=page(width);seed(pg,'mixed')
+  pg.evaluate("add('hedge');render()")
+  check('separate assessment and photo '+str(width),all(t in pg.inner_text('#req') for t in ['Free site visit','Patio','Photo review','Hedge trimming','For Lawn mowing only.','$107.84']) and not pg.is_checked('#card-consent') and pg.is_disabled('#card-continue') and pg.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+  fill(pg);pg.check('#card-consent');pg.click('#card-continue');pg.wait_for_function('window.__nav.length===1')
+  q=quotes(pg);check('one consent for mowing only '+str(width),len(q)==1 and q[0]['cardConsent']['pricedServices']==['mow'] and q[0]['book']==['patio'] and q[0]['check']==['hedge'] and not errors)
+  c.close()
+ c,pg,errors=page(390);seed(pg,'mixed');fill(pg);pg.click('#go');pg.wait_for_selector('#done')
+ q=quotes(pg);check('free visit without a card', len(q)==1 and not q[0].get('cardConsent') and q[0]['book']==['patio'] and not errors)
+ c.close()
+ for sc in ['pricing','outside','busy']:
   c,pg,errors=page(390);seed(pg,sc);check(sc+' scope cannot enter direct setup',pg.locator('#card-consent,#card-continue').count()==0);c.close()
  for variant in ['later','mismatch']:
   c,pg,errors=page(390,variant);seed(pg);fill(pg)
