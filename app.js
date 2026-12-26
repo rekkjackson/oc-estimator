@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.26a';
+const APP_VERSION = '2026.12.26b';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -378,7 +378,7 @@ function matSource(st) { st = st || ''; return /QUOTE REQUIRED/i.test(st) ? 'No 
 // cached per job version: the report is used by several parts of one screen
 let CONF_MEMO = { k: null, v: null };
 function confidence(j) {
-  const k = j.id + '|' + j.updated + '|' + (localStorage.getItem('oce-pricebook') || '') + '|' + (j === job ? JSON.stringify(calMap() || {}) : '');
+  const k = M.built + '|' + j.id + '|' + j.updated + '|' + (localStorage.getItem('oce-pricebook') || '') + '|' + (j === job ? JSON.stringify(calMap() || {}) : '');
   if (CONF_MEMO.k === k) return CONF_MEMO.v;
   const v = confidence0(j); CONF_MEMO = { k, v }; return v;
 }
@@ -733,6 +733,7 @@ function hwSheet() {
   if (H.busy) return head + `<div class="mut">Uploading. Keep the app open.</div><div class="hwlog">${H.log.map(x => `<div class="${x[1] ? 'w' : ''}">${esc(x[0])}</div>`).join('')}</div>`;
   const props = H.err || H.searching ? [] : hwProps();
   return head + `<div class="mut">${esc(e.title)} · ${money(e.totals.pre)} before GST · ${e.lines.length} lines</div>
+  ${orderCard(job,true)}
   ${sent && sent.complete ? `<div class="flag">This estimate already has draft #${esc(sent.number)} in Homeworks (${esc(new Date(sent.at).toLocaleDateString('en-CA'))}). Sending again makes a second estimate.</div>` : ''}
   <h3>Customer</h3>${H.searching ? '<div class="mut">Searching Homeworks…</div>' : H.err ? `<div class="flag">${esc(H.err)}</div><div class="bar"><button class="o" data-act="hwFind">Try again</button><button class="o" data-act="go" data-v="settings">Settings</button></div>` : `
   ${H.matches.map(m => `<button class="opt ${H.choice === m.id ? 'on' : ''}" data-act="hwPick" data-v="${m.id}"><b>${esc(m.fullName)}</b>${m.status && m.status !== 'ACTIVE' ? ` <span class="tag w">${esc(m.status.toLowerCase().replace('_', ' '))}</span>` : ''}<span class="mut sm">${esc([m.email, m.phone || m.cell, m.address && [m.address.street1, m.address.street2].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</span></button>`).join('')}
@@ -2153,6 +2154,70 @@ function buildPayload() {
   };
 }
 
+// Job-only supplier confirmations. These do not set costs or trigger orders.
+const orderDay=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Vancouver'});
+function orderRows(j){
+  const all=new Map();
+  for(const a of j.areas||[])for(const it of a.items||[]){
+    const result=E.priceItem(it,E.chosenTier(it),optsJ(j,a),PIDX);
+    for(const part of result.parts||[])for(const m of part.mats||[]){
+      if(m.slot==='rental'||m.id==='LOG-002'||/INCLUDED/i.test(E.MAT[m.id]?.status||''))continue;
+      const n=Number(m.ord??m.q);
+      if(n===0&&!m.flag)continue;
+      const label=[m.name||m.id||'Material',m.pot,m.size].filter(Boolean).join(' · ');
+      const unit=m.unit||E.MAT[m.id]?.unit||'';
+      const price=m.landed??(n>0&&Number.isFinite(m.cost)?m.cost/n:null);
+      const rate=Number.isFinite(price)&&price>0?+price.toFixed(7):null;
+      const id=JSON.stringify([m.id,label,unit,rate]);
+      const row=all.get(id)||{id,label,unit,rate,qty:0,spec:[]};
+      row.qty+=n;
+      row.spec.push([a.id,it.id,part.sid,n,m.flag||'',!!m.orderIn]);
+      all.set(id,row);
+    }
+  }
+  return [...all.values()];
+}
+function reviewOrder(j,rows,day){
+  const key=JSON.stringify([j.id,j.client?.name,j.prop?.street,j.prop?.unit,j.prop?.city,M.built,rows]);
+  const check=j.supplyApproval;
+  const invalid=rows.some(r=>!r.unit||!r.rate||!Number.isFinite(r.qty)||r.qty<=0||r.spec.some(x=>x[4]));
+  const approved=!!(!invalid&&rows.length&&check?.key===key&&check.source?.trim()&&check.date<=day&&check.until>=day);
+  return {key,approved,invalid};
+}
+function orderCard(j,compact=false){
+  let rows;
+  try{rows=orderRows(j);}catch{return '<div class="flag">Material costs unavailable. Review the estimate before a firm quote or purchase.</div>';}
+  if(!rows.length)return '';
+  const check=reviewOrder(j,rows,orderDay());
+  if(compact)return check.approved?'':'<div class="flag">Material costs are estimated. Review supplier prices before issuing a firm quote. Purchase confirmation is still required.</div>';
+  const note=check.approved?'<b>Supplier confirmation recorded</b><div class="mut">'+esc(j.supplyApproval.source)+' · valid through '+esc(j.supplyApproval.until)+'</div>':
+    '<div class="flag"><b>Check material costs before a firm quote</b><br>Keep estimating with these allowances. Confirm the supplier prices before purchasing.</div>';
+  const detail=rows.map(r=>'<div class="it"><div class="n">'+esc(r.label)+'<div class="mut sm">'+esc(num(r.qty,3))+' '+esc(r.unit)+' · '+(r.rate?esc(new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD',maximumFractionDigits:5}).format(r.rate))+' / '+esc(r.unit):'Missing price')+'</div></div></div>').join('');
+  const hold=check.invalid||confidence(j).outliers.length||blockCount(TOT(j));
+  const confirm=hold?'<div class="flag">Resolve missing inputs and unusual unit prices first.</div>':
+   '<label>Supplier and quote reference for all lines<input id="orderSource" maxlength="240" autocomplete="off" placeholder="Supplier, quote number or contact"></label>'+
+   '<label>Valid through<input id="orderUntil" type="date" min="'+orderDay()+'"></label>'+
+   '<div class="bar"><button class="s" data-act="orderOK">Confirm costs for purchase</button></div>';
+  return '<div class="card"><h2>Material check</h2>'+note+'<details><summary>Review '+rows.length+' material '+(rows.length===1?'line':'lines')+'</summary>'+detail+
+    '<p class="mut sm">Check quantities, unit costs, availability and delivery with your suppliers. If a cost differs, review it in Pricing confidence first. This check stays on this job. No order is sent and no customer price changes.</p>'+
+    (check.approved?'<button class="s o" data-act="orderClear">Withdraw confirmation</button>':confirm)+'</details></div>';
+}
+async function confirmOrder(clear){
+  const j=job,day=orderDay(),rows=orderRows(j),check=reviewOrder(j,rows,day);
+  if(!clear){
+    const source=$('#orderSource')?.value.trim(),until=$('#orderUntil')?.value;
+    if(!rows.length||check.invalid||confidence(j).outliers.length||blockCount(TOT(j)))return toast('Review material units and prices first.');
+    if(!source||source.length<3||!until||until<day)return toast('Enter a supplier reference and a current expiry date.');
+    if(!window.confirm('Have you confirmed every listed quantity, unit price, availability and delivery with the supplier for this job? No order will be placed.'))return;
+    j.supplyApproval={key:check.key,source,date:day,until};
+  }else delete j.supplyApproval;
+  touch();
+  const ok=await flushSave();
+  if(!ok&&!clear){delete j.supplyApproval;if(job===j)touch();}
+  if(job===j){rerenderKeepScroll();toast(ok?(clear?'Confirmation withdrawn':'Supplier check saved for this job'):'Could not save the check. Do not order.');}
+}
+// End of job-only supplier confirmations
+
 function vSend() {
   const t = TOT(job), nBlock = blockCount(t);
   let pl; try { pl = exportEstimate(); } catch (err) { console.error(err); return `<h1>Review and send</h1>${issuesHtml(t)}<div class="flag big">This estimate cannot be prepared for sending: ${esc(err.message)}. Fix or replace the item above, then come back.</div><div class="bar"><button class="s o" data-act="go" data-v="site">Back to the site walk</button></div>`; }
@@ -2169,6 +2234,7 @@ function vSend() {
     <div class="mut sm" style="margin-top:6px">For a new customer whose project is likely over $10,000 or needs a drawn plan or phases. The visit stays free: give a price range first. <b>Charge</b> it on its own estimate for the plan and proposal. <b>Credit</b> it on the project estimate once it is paid.</div></div>
   <div class="card"><h2>Winter rate</h2><div class="seg">${[['', 'Off'], ['on', `${Math.round(WINTER_PCT * 100)}% off`]].map(([v, l]) => `<button class="${(job.winter ? 'on' : '') === v ? 'on' : ''}" data-act="winter" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="mut sm" style="margin-top:6px">For slow-season work: ${Math.round(WINTER_PCT * 100)}% off the work, disposal and travel, in exchange for flexible scheduling between November and March, on dry days that suit the crew. Shows on the client's estimate as its own line, with the terms.</div></div>
+  ${orderCard(job)}
   <div class="card"><h2>Send to Homeworks</h2>
     <label>Estimate title<input data-title value="${esc(job.title || autoTitle(job))}" placeholder="Landscape estimate"></label>
     <div class="mut sm" id="titleNote">${job.title ? `Your own title. <button class="lnk" data-act="titleAuto">Use the suggested title</button> (${esc(autoTitle(job) || 'none yet')})` : 'Filled in from the work on this estimate and kept up to date. Type to change it.'}</div>
@@ -2220,6 +2286,7 @@ function vConf() {
   const atStake = mlist.filter(x => !x.confirmed).reduce((a, x) => a + x.cost, 0);
   return `<div class="bar" style="margin:0 0 8px"><button class="s o" data-act="go" data-v="site">← Site</button><button class="s o" data-act="go" data-v="send">Send →</button></div>
   <h1>Pricing confidence</h1>
+  ${orderCard(job)}
   ${c.outliers.length ? `<div class="flag big">Review unusual unit prices before sending: ${esc(c.outliers.map(x => x.name).join(", "))}. Confirm the supplier unit and price, or clear the override.</div>` : ''}
   ${pc < 95 ? `<div class="card ${GATE ? 'gate' : ''}"><b>${pc}% is under the 95% needed to send.</b><div class="mut sm">Check the labour rates and confirm the prices below, or send anyway with a reason. The reason is saved to this job and to the Homeworks internal notes.</div>
     <label>Reason for sending under 95%<textarea data-ovr rows="2" placeholder="e.g. Client needs a ballpark today; prices to be confirmed with Sharecost before booking">${esc(OVR_TXT)}</textarea></label>
@@ -2613,7 +2680,7 @@ document.addEventListener('click', async e => {
   if (CLIENT && view === 'present' && !['cvAll', 'cvPick', 'cvSel', 'cvAdd', 'print', 'pinOpen', 'pinKey', 'pinDel', 'pinCancel'].includes(a)) return; // the client can pick options and finishes, nothing else
   const A = area(), it = itemOf();
   switch (a) {
-    case 'go': if(d.v==='present'&&job?.designImport&&OCDesignImport.unresolved(job)){view='site';render();toast('Review all imported design items first');break} view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) { CLIENT = true; ls.set('oce-client', job && job.id); } window.scrollTo(0, 0); render(); break;
+    case 'go': if(d.v==='present'&&job?.designImport&&OCDesignImport.unresolved(job)){view='site';render();toast('Review all imported design items first');break} if(d.v==='present'&&job&&orderCard(job,true)&&!window.confirm('Material costs are still estimates. Confirm supplier terms before making a firm offer. Continue to presentation?'))break; view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) { CLIENT = true; ls.set('oce-client', job && job.id); } window.scrollTo(0, 0); render(); break;
     case 'cityList': job.prop.cityOther = false; job.prop.city = ''; save(); render(); break;
     case 'pinOpen': sheet = { type: 'pin', v: '' }; render(); break;
     case 'pinKey': if (sheet && sheet.type === 'pin' && sheet.v.length < 4) { sheet.v += d.k; if (sheet.v.length === 4) { if (sheet.v === exitPin()) { CLIENT = false; ls.set('oce-client', null); sheet = null; view = 'site'; window.scrollTo(0, 0); render(); toast('Back in estimator view'); } else { sheet.v = ''; renderSheet(); toast('Wrong PIN'); } } else renderSheet(); } break;
@@ -2746,6 +2813,8 @@ document.addEventListener('click', async e => {
       const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
       const a = document.createElement('a'); a.href=url; a.download='oc-master-rate-review.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000); break;
     }
+    case 'orderOK': await confirmOrder(false); break;
+    case 'orderClear': await confirmOrder(true); break;
     case 'mpSet': { const inp = document.querySelector(`[data-mpv="${CSS.escape(d.id)}"]`), mt = E.MAT[d.id] || {}; const raw = inp && inp.value !== '' ? Number(inp.value) : mt.landed;
       if (raw == null || !Number.isFinite(+raw) || +raw < 0 || +raw > 1e6) { toast('Enter a valid non-negative supplier unit price'); break; }
       const v = +raw, entry = { p: v, d: new Date().toISOString().slice(0, 10) };
@@ -2852,7 +2921,7 @@ Convert any pack/roll price to the displayed unit first. If the unit price is co
     // present
     case 'cvPick': { const ar = job.areas.find(x => x.id === d.a), x = ar.items.find(i => i.id === d.i); x.pick = d.t; save(); rerenderKeepScroll(); break; }
     case 'cvAdd': { const ar = job.areas.find(x => x.id === d.a); const ni = addItem(ar, d.k); if (d.k !== 'planting' && d.k !== 'hedge') ni.m = Object.assign(ni.m || {}, carryMeas(ar.items.find(i => (M.addons[itemKey(i)] || []).map(String).includes(d.k)), ni)); save(); toast('Added ' + itemTitle(ni) + (d.k === 'planting' ? '. Pick plants on the Site tab.' : '')); rerenderKeepScroll(); break; }
-    case 'print': {if(!isReady(TOT(job))){toast('Some parts are still to be priced');break}const target=job,stamp=job.updated;b.disabled=true;try{const images=[...document.querySelectorAll('#main .cv img')];for(let img of images)img.loading='eager';await Promise.race([Promise.allSettled([document.fonts?.ready,...images.map(img=>img.decode().catch(()=>{}))]),new Promise(res=>setTimeout(res,3500))]);if(job!==target||job.updated!==stamp||view!=='present'||!isReady(TOT(job)))throw Error('Proposal changed. Print again.');window.print()}catch(e){toast(e.message)}finally{b.disabled=false}break;}
+    case 'print': {if(orderCard(job,true)&&!window.confirm('This estimate still requires a material review before it becomes a firm quote. Print an estimate?'))break;if(!isReady(TOT(job))){toast('Some parts are still to be priced');break}const target=job,stamp=job.updated;b.disabled=true;try{const images=[...document.querySelectorAll('#main .cv img')];for(let img of images)img.loading='eager';await Promise.race([Promise.allSettled([document.fonts?.ready,...images.map(img=>img.decode().catch(()=>{}))]),new Promise(res=>setTimeout(res,3500))]);if(job!==target||job.updated!==stamp||view!=='present'||!isReady(TOT(job)))throw Error('Proposal changed. Print again.');window.print()}catch(e){toast(e.message)}finally{b.disabled=false}break;}
     case 'cvAll': job.areas.forEach(ar => ar.items.forEach(x => { if (E.itemTiers(x).includes(d.t)) x.pick = d.t; else if (E.itemTiers(x).length > 1) x.pick = E.itemTiers(x).slice(-1)[0]; })); save(); rerenderKeepScroll(); break;
     // send
     case 'titleAuto': { job.title = ''; save(); rerenderKeepScroll(); break; }
