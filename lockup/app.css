@@ -230,3 +230,116 @@ body.tv main{height:100dvh;gap:1.2vh;padding:2vh 2vw;background:#071e19}
 @media(max-width:720px){.tv .screenHead{flex-wrap:wrap}.tv .screenHead h1{font-size:23px}.tvActions button{padding:0 10px;font-size:14px}.screenGrid article{padding:10px;border-left:4px solid var(--c)}.screenGrid article>div{gap:10px}.tvfoot{font-size:13px}.tv .screenHead h1{flex:1 1 auto}}
 @media(max-height:490px){body.tv main{gap:4px;padding:6px 10px}.tv .screenHead h1{font-size:20px}.screenGrid article{padding:5px 10px}.screenGrid article>div{gap:8px}.tvActions button{min-height:36px}.screenGrid svg{width:36px}}
 
+
+/* Fleet gallery */
+body:not(.tv) main:has(.fleetHero){padding-top:20px}
+.fleetHero{position:relative;background:#103e31;isolation:isolate;overflow:hidden;border-radius:20px 20px 0 0}
+.fleetHero>img{position:absolute;right:0;top:0;width:64%;height:100%;object-fit:cover;object-position:50% 38%;z-index:-2}
+.fleetHero:before{content:"";position:absolute;inset:0;background:linear-gradient(94deg,#103e31 0%,#103e31 33%,#103e31e0 37%,transparent 53%);z-index:-1}
+.fleetHero .fleetHead{color:white;padding:clamp(22px,2.3vw,42px);min-height:clamp(177px,15vw,235px);flex-direction:column;align-items:flex-start;justify-content:center;gap:13px}
+.fleetHead .kicker{color:#d3fa8b;letter-spacing:.13em;font-size:13px}
+body:not(.tv) .fleetHead h1{color:white;font-size:clamp(36px,4vw,60px);margin:0}
+.fleetActions{display:flex;gap:7px;align-items:center}.fleetActions .btn{color:white;border-color:#ffffff55;border-radius:10px;background:#103e31d6;padding:0 14px}
+.fleetActions .btn.pri{background:#d3fa8b;color:#12352c;border-color:transparent}
+.fleetActions .btn:hover{background:white;color:#103e31}
+.fleetHero+.brief{margin:0 0 12px;background:#0a3028;border-radius:0 0 18px 18px;padding:8px 0}
+.fleetHero+.brief button{justify-content:center;font-weight:500;min-height:40px}
+.fleetHero+.brief svg{width:34px}
+body:not(.tv) .fleetHero~.summary button{padding-block:9px;border-radius:11px}
+body:not(.tv) .fleetHero~.summary b{font-size:26px}
+.fleetHero~.tools{margin-top:16px}.viewSwitch{padding:0 11px}
+#results h2{font-size:27px;letter-spacing:-.02em;gap:12px;margin:25px 0 13px}
+#results h2 small{font-size:16px;font-weight:600;color:#446258}
+#results h2:after{content:"";flex:1;height:1px;background:#d4e2d8}
+.unit{position:relative;min-width:0;display:flex;isolation:isolate}
+body:not(.tv) .gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+body:not(.tv) .unit .tile{min-width:0;width:100%}
+body:not(.tv) .gallery .tile{display:flex;flex-direction:column;align-items:stretch;border-radius:16px;overflow:hidden;padding:0;gap:0;box-shadow:0 3px 10px #07231c09}
+body:not(.tv) .gallery .tile .pic{margin:0;border-radius:0;min-height:0;aspect-ratio:2.04;width:100%;display:grid;place-items:center;background:linear-gradient(155deg,#f0f7ef,#d5e6dd)}
+body:not(.tv) .gallery .tile .pic img{width:100%;height:100%;object-fit:cover;transition:transform .24s}
+body:not(.tv) .gallery .tile .body{position:relative;display:flex;flex-direction:column;flex:1;align-items:flex-start;justify-content:flex-start;padding:16px 17px;gap:6px}
+body:not(.tv) .gallery .nm{font-size:clamp(21px,1.8vw,27px);letter-spacing:-.018em}
+body:not(.tv) .gallery .tile .meta{font-size:15px;line-height:1.18;margin-bottom:5px}
+body:not(.tv) .gallery .tile .chip{margin-top:auto}
+body:not(.tv) .gallery .tile .nx{color:#793822;font-weight:600}
+body:not(.tv) .gallery .wo,.example,.reference{position:absolute;color:white;background:#122e27ec;font-weight:600;border-radius:6px;line-height:1.15;font-size:13px;left:10px;padding:5px 8px}
+body:not(.tv) .gallery .wo{top:10px;background:#a73327}
+.example,.reference{bottom:9px}
+.lens{display:flex;align-items:center;justify-content:center;gap:6px;position:absolute;top:8px;right:8px;padding:0 11px;min-width:44px;min-height:44px;border-radius:12px;background:#0a2922d6;color:white;font-size:14px;font-weight:600;backdrop-filter:blur(6px);border:1px solid #ffffff36}
+.unit:has(.qty) .lens{right:auto;left:10px;top:36px}
+.lineup .lens,.unit:not(.gallery .unit) .lens{display:none}
+.lineup .example,.lineup .reference,.tiles:not(.gallery) .example,.tiles:not(.gallery) .reference{bottom:4px;left:3px;font-size:11px;padding:4px 5px}
+body:not(.tv) .tiles.lineup{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(hover:hover){.gallery .tile:hover .pic img{transform:scale(1.035)}.lens:hover{background:#0a392e}.related:hover{border-color:#217053}}
+.related{width:100%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 12px 7px 7px;display:flex;gap:12px;align-items:center;text-align:left;margin:8px 0;overflow-wrap:anywhere}
+.related>img,.related>svg{width:78px;height:55px;border-radius:8px;object-fit:cover;flex:none;background:#edf3ee}
+.related>b{margin-right:auto}.related>span{font-size:14px}
+.photoBtns{margin:16px 0}.photoBtns button{flex:1;padding:0 9px}
+#saveShot .btn{width:100%}#saveShot:not([hidden])+.row button:last-child{display:none}
+.detailPhoto,.photoStage{width:100%;position:relative;display:grid;place-items:center;background:#e2ece4;color:#154c39;border-radius:15px;border:none;overflow:hidden;padding:0;margin:14px 0}
+.detailPhoto>img,.photoStage>img{display:block;width:100%;height:auto;max-height:50dvh;object-fit:contain}
+.detailPhoto>svg,.photoStage>svg{height:155px;padding:18px 0 42px;width:85%}
+.detailPhoto span{position:absolute;right:9px;bottom:9px;display:flex;gap:8px;align-items:center;background:#0c3027ea;color:#fff;padding:10px 13px;font-weight:600;border-radius:10px}
+.pick button img{width:100%;height:86px;border-radius:8px;object-fit:cover}.card .ic img{width:54px;height:44px;border-radius:7px;object-fit:cover}
+.screenGrid img{width:clamp(48px,5.4vw,112px);height:clamp(32px,4.7vh,70px);object-fit:cover;flex:none;border-radius:7px}
+#assetForm details summary{cursor:pointer;font-weight:600;padding:13px 0}
+@media(min-width:1150px){body:not(.tv) .gallery:has(.unit:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1000px){.fleetHero>img{width:56%}.fleetHero:before{background:linear-gradient(94deg,#103e31 43%,transparent 62%)}.fleetActions .btn{font-size:15px;padding-inline:10px}.fleetHead .kicker{font-size:12px}body:not(.tv) .gallery{gap:12px}.lens span{display:none}body:not(.tv) .gallery .tile .body{padding:13px}}
+@media(max-width:800px){body:not(.tv) .gallery{grid-template-columns:repeat(2,minmax(0,1fr))}body:not(.tv) .tiles.lineup{grid-template-columns:1fr}}
+@media(max-width:720px){
+ body:not(.tv) main:has(.fleetHero){padding-top:12px}
+ .fleetHero{border-radius:15px 15px 0 0}.fleetHero>img{width:100%;height:clamp(144px,40vw,215px);object-position:center 35%}
+ .fleetHero:before{background:linear-gradient(to bottom,transparent 23%,#0927201a 34%,#092720ed 72%,#0a3028 83%)}
+ .fleetHero .fleetHead{padding:clamp(68px,18vw,119px) 12px 9px;gap:9px;min-height:0}
+ .fleetHead .kicker{color:white;letter-spacing:.1em;font-size:11px;text-shadow:0 1px 3px #05271c}
+ body:not(.tv) .fleetHead h1{font-size:32px}
+ .fleetHero .fleetHead>div{flex-basis:auto;width:100%}
+ .fleetActions{gap:6px}.fleetActions .btn{white-space:nowrap;font-size:14px;padding-inline:7px;min-width:0;flex:auto;gap:4px}
+ .fleetHero+.brief{border-top:1px solid #ffffff20;margin:0 0 8px;padding:8px 0}
+ .fleetHero+.brief button{display:block;text-align:center;line-height:1.1;font-size:13px;padding:0 5px}
+ .fleetHero+.brief b{display:block;line-height:1.1;font-size:19px;margin:0 auto 2px}
+ body:not(.tv) .fleetHero~.summary{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:0}
+ body:not(.tv) .fleetHero~.summary button:nth-child(n){grid-column:span 1;flex-direction:column;padding:6px 1px;justify-content:flex-start;gap:3px;text-align:center}
+ body:not(.tv) .fleetHero~.summary span{font-size:12px;line-height:1.08}
+ body:not(.tv) .fleetHero~.summary b{font-size:21px;line-height:1}
+ .fleetHero~.tools{margin:10px 0 4px}.tools .viewSwitch{padding:0 10px}
+ .tools select{padding:0 5px;font-size:15px}.tools .btn{font-size:15px}
+ body:not(.tv) .gallery{gap:9px}body:not(.tv) .gallery .tile{border-radius:12px}body:not(.tv) .gallery .tile .pic{aspect-ratio:1.45}
+ body:not(.tv) .gallery .tile .body{padding:10px 10px 12px;gap:4px}
+ body:not(.tv) .gallery .tile .nm{font-size:19px}body:not(.tv) .gallery .tile .meta,body:not(.tv) .gallery .tile .nx{font-size:13px}
+ body:not(.tv) .gallery .tile .chip{font-size:12px;padding:4px 7px;line-height:1.12}
+ #results h2{font-size:23px;margin:16px 0 9px}.lens{top:2px;right:2px;padding:0;background:radial-gradient(closest-side,#0a2922d4 71%,transparent 74%);border:0;backdrop-filter:none}
+ .example,.reference,body:not(.tv) .gallery .wo{font-size:11px;left:5px;padding:4px 6px}.example,.reference{bottom:5px}
+ .related>img,.related>svg{width:55px;height:48px}.related{font-size:15px;gap:8px}
+}
+@media(max-width:370px){.fleetActions .btn{padding:0 5px;font-size:13px}.fleetActions svg{width:17px}.tools .btn{padding:0 7px}.gallery .chip i{display:none}.photoBtns .btn{font-size:14px}.related>span{font-size:12px}.gallery .tile .body{padding:8px}}
+
+
+body:not(.tv) .gallery .tile .pic .refPic,.refPic,.pick button img.refPic,.related>img.refPic,.tile .pic img.refPic,.card .ic img.refPic{object-fit:contain;background:white;padding:4%}
+body:not(.tv) .gallery .tile .pic .barrow,body:not(.tv) .gallery .tile .pic .backpack{object-fit:contain;background:#17392e}
+body:not(.tv) .gallery .tile .pic .kombi,body:not(.tv) .gallery .tile .pic .trimmer,body:not(.tv) .gallery .tile .pic .hedger{object-position:50% 61%}
+.reference{background:#e4efe7;color:#21483c}
+.attribution a{color:var(--fir2);overflow-wrap:anywhere}
+.photoStage .refPic,.detailPhoto .refPic{max-height:32vh}
+.tile .pic img.refPic,.screenGrid img.refPic{padding:3px}
+body:not(.tv) .gallery .tile .pic .refPic{padding:3% 8%}
+body:not(.tv) .gallery .tile .pic:has(.refPic){border-bottom:1px solid #e6eeea}
+#sheet .photoBtns .btn{white-space:normal}
+#sheet button[data-resetphoto]{min-height:44px}
+#sheet input[hidden]{display:none}
+#sheet .related,.tools select{min-width:0}
+/* Balance short sections and keep similar units together. */
+@media(min-width:801px){
+  body:not(.tv) .gallery:has(>.unit:last-child:nth-child(2)){grid-template-columns:repeat(2,minmax(0,1fr))}
+  body:not(.tv) .gallery:has(>.unit:last-child:nth-child(2)) .pic{aspect-ratio:2.55}
+  body:not(.tv) .gallery:has(>.unit:last-child:nth-child(6)),body:not(.tv) .gallery:has(>.unit:last-child:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr))}
+  body:not(.tv) .gallery .tile .pic .kombi{object-position:50% 84%}
+  body:not(.tv) .gallery .tile .pic .hedger{object-position:50% 42%}
+}
+@media(max-width:800px){
+  body:not(.tv) .gallery>.unit:last-child:nth-child(odd){grid-column:1/-1}
+  body:not(.tv) .gallery>.unit:last-child:nth-child(odd) .tile{display:grid;grid-template-columns:calc(50% - 4px) minmax(0,1fr)}
+  body:not(.tv) .gallery>.unit:last-child:nth-child(odd) .pic{height:100%!important;aspect-ratio:auto;min-height:118px}
+  .gallery>.unit:last-child:nth-child(odd) .lens{right:calc(50% + 7px)}
+}
+@media(max-width:375px){.gallery .reference,.gallery .example{font-size:10px}}

@@ -68,16 +68,16 @@ window.addEventListener('beforeunload', e => { if(saveFailed || saving) {e.preve
 function touch(rec) { rec.updatedAt = now(); rec.dirty = true; return rec; }
 
 /* ---------- categories & defaults ---------- */
-const CATS = [['vehicle', 'Vehicles'], ['trailer', 'Trailers'], ['power', 'Power equipment'], ['small', 'Small engines'], ['battery', 'Battery tools'], ['hand', 'Hand tools & kits']];
+const CATS = [['vehicle', 'Vehicles'], ['trailer', 'Trailers'], ['power', 'Power equipment'], ['small', 'Small engines'], ['battery', 'Battery tools'], ['hand', 'Hand tools & kits'], ['attachment','Attachments'], ['electric','Power tools']];
 const CATNAME = Object.fromEntries(CATS);
-const METER = { vehicle: 'km', trailer: 'none', power: 'hours', small: 'hours', battery: 'none', hand: 'none' };
+const METER = { vehicle: 'km', trailer: 'none', power: 'hours', small: 'hours', battery: 'none', hand: 'none', attachment:'none', electric:'none' };
 const TEMPLATES = {
   vehicle: [['Oil & filter', { km: 8000, days: 180 }], ['Tire rotation & brake check', { km: 10000 }], ['Annual safety inspection', { days: 365 }]],
   trailer: [['Lights, tires & hitch check', { days: 90 }], ['Wheel bearings & brakes', { days: 365 }]],
   power: [['Engine oil', { hours: 50, days: 365 }], ['Blade sharpen / balance', { hours: 25 }], ['Air filter', { hours: 25 }], ['Spark plug', { hours: 100, days: 365 }]],
   small: [['Air filter clean', { hours: 25 }], ['Spark plug', { hours: 100, days: 365 }], ['Fuel filter & lines', { days: 365 }], ['Sharpen / replace cutting parts', { hours: 25 }]],
   battery: [['Inspect tool, battery & charger', { days: 180 }]],
-  hand: [['Count & inspect', { days: 90 }]]
+  attachment: [['Inspect attachment, coupling and working end',{days:90}]], electric: [['Inspect tool, chuck or blade and power supply',{days:90}]], hand: [['Count & inspect', { days: 90 }]]
 };
 const DUMP_EXTRA = [['Hydraulic fluid & cylinder check', { days: 365 }]];
 function tasksFor(cat, iconName) {
@@ -88,7 +88,7 @@ const QUICK = [
   ['String trimmer', 'small', 'trimmer', 1], ['Backpack blower', 'small', 'blower', 1], ['Handheld blower', 'small', 'blower', 1], ['Hedge trimmer', 'small', 'hedger', 1],
   ['Chainsaw', 'small', 'saw', 1], ['Pole saw', 'small', 'saw', 1], ['Edger', 'small', 'trimmer', 1], ['Walk-behind mower', 'power', 'mower', 1],
   ['Plate compactor', 'power', 'compactor', 1], ['Pressure washer', 'power', 'pump', 1], ['Batteries & chargers', 'battery', 'battery', 4], ['Drill / impact kit', 'battery', 'drill', 1],
-  ['Wheelbarrows', 'hand', 'barrow', 3], ['Shovels', 'hand', 'shovel', 6], ['Rakes', 'hand', 'rake', 6], ['Pruners & hand tools', 'hand', 'tools', 1], ['Ladders', 'hand', 'ladder', 2]
+  ['Wheelbarrow', 'hand', 'barrow', 1], ['Shovels', 'hand', 'shovel', 6], ['Rakes', 'hand', 'rake', 6], ['Pruners & hand tools', 'hand', 'tools', 1], ['Ladder', 'hand', 'ladder', 1]
 ];
 const STAGES = [
   ['service', 'Service due', 's-due', 'From the schedule'],
@@ -109,25 +109,94 @@ const MAT_COND = ['New', 'Good', 'Used', 'Damaged'];
 const matIcon = m => (MAT_CATS.find(c => c[0] === m.cat) || MAT_CATS[MAT_CATS.length - 1])[1];
 const STOCK_CATS = ['Trimmer line', 'Lubricants & fluids', 'Fuel & mix', 'Filters', 'Spark plugs', 'Blades & chains', 'Spare parts', 'Irrigation fittings', 'Fasteners', 'PPE', 'Other'];
 
-function blankState() {
-  const S0 = { v: 1, starter:true, updatedAt: now(), crew: ['Shawn', 'Derek'], assets: [], orders: [], stock: [], materials: [], checks: [], logs: [] };
-  const seed = [
-    ['Ford Ranger', 'vehicle', 'pickup', 'Ford', '', 'From Notion: "Service Due"; legacy note "Needs Repair" (Nov 15). Inspect and confirm.'],
-    ['Chevy 1500', 'vehicle', 'pickup', 'Chevrolet', '1500', 'From Notion. VIN, km and service history to verify.'],
-    ['Dodge truck', 'vehicle', 'truck', 'Dodge', '2500 or 3500?', 'Project / winter truck. Confirm model and VIN.'],
-    ['6×12 hydraulic dump trailer', 'trailer', 'dump', '', 'Aluminum, dual axle', 'Manufacturer, VIN and load rating to verify.'],
-    ['6×10 utility trailer', 'trailer', 'trailer', '', '', 'VIN and load rating to verify.'],
-    ['Push mower', 'power', 'mower', '', '', 'Make/model and count to verify.'],
-    ['Milwaukee M18 grinder', 'battery', 'grinder', 'Milwaukee', '2880-20', 'Confirm serial before labelling.']
-  ];
-  seed.forEach(([name, cat, ic, make, model, notes]) => S0.assets.push(newAsset({ name, cat, icon: ic, make, model, notes })));
-  const ranger = S0.assets[0];
-  S0.orders.push(touch({ id: uid(), assetId: ranger.id, title: 'Legacy “needs repair” flag', detail: 'Carried over from Notion. Inspect the Ranger and record what is actually wrong, or close this card.', safety: false, stage: 'reported', by: 'Notion import', at: now(), log: [] }));
-  return S0;
+/* Owner inventory, December 2026. Stable keys identify units independently of their service history. */
+const ROSTER_VERSION = 20261226;
+const CATALOG = [
+  // key, name, type, fallback icon, make, model, group, field use, photo, old name pattern
+  ['ranger','Ford Ranger','vehicle','pickup','Ford','Ranger','Trucks','Small jobs','ranger',/\branger\b/],
+  ['chevy','Chevy 1500','vehicle','pickup','Chevrolet','1500','Trucks','Maintenance','chevy',/chev|silverado/],
+  ['ram','Dodge Ram 2500','vehicle','truck','Dodge','Ram 2500 HD','Trucks','Projects & winter','ram',/\bdodge\b|\bram\b/],
+  ['dump','6×12 hydraulic dump trailer','trailer','dump','','Aluminum, dual axle','Trailers','Hydraulic · tandem axle','dump',/dump|6x12/],
+  ['utility','6×10 utility trailer','trailer','trailer','','','Trailers','Utility','',/utility|6x10/],
+  ['honda','Honda push mower','power','mower','Honda','','Mowers','Walk-behind','honda',/\bhonda\b|^push mower$|^walk behind mower$/],
+  ['toro','Toro residential mower','power','mower','Toro','','Mowers','Residential','',/\btoro\b/],
+  ['head1','STIHL Kombi head #1','small','trimmer','STIHL','','KombiSystem','Powerhead 01','kombi',/kombi.*(?:head|motor|engine)|\bkm ?\d+|^stihl kombi\b(?!.*(?:trim|hedg|cultiv|edge))/],
+  ['head2','STIHL Kombi head #2','small','trimmer','STIHL','','KombiSystem','Powerhead 02','kombi',/kombi.*(?:head|motor|engine)|\bkm ?\d+|^stihl kombi\b(?!.*(?:trim|hedg|cultiv|edge))/],
+  ['hedge','Articulating hedge trimmer','hand','hedger','STIHL','','KombiSystem','Kombi attachment','',/articulat|kombi.*hedg|hedg.*kombi/],
+  ['line','String trimmer attachment','hand','trimmer','STIHL','','KombiSystem','Kombi attachment','',/kombi.*(?:string|line|trimm)|(?:string|line|trimm).*(?:kombi|attachment)/],
+  ['cult','Cultivator','hand','tools','STIHL','','KombiSystem','Kombi attachment','',/cultivat/],
+  ['edge','Edger','hand','trimmer','STIHL','','KombiSystem','Kombi attachment','',/edger/],
+  ['echoTrim','ECHO string trimmer','small','trimmer','ECHO','','Trimmers & blowers','Standalone trimmer','trimmer',/^(?!.*(?:hedge|kombi|attachment)).*(?:echo.*trimm|trimm.*echo|^string trimmer$)/],
+  ['echoBlow','ECHO handheld blower','small','blower','ECHO','','Trimmers & blowers','Handheld','echo',/hand ?(?:held )?blower|echo.*blower|blower.*echo/],
+  ['br1','STIHL BR 600 #1','small','blower','STIHL','BR 600','Trimmers & blowers','Backpack blower 01','backpack',/br ?600|back ?pack blower/],
+  ['br2','STIHL BR 600 #2','small','blower','STIHL','BR 600','Trimmers & blowers','Backpack blower 02','backpack',/br ?600|back ?pack blower/],
+  ['maint1','Maintenance box #1','hand','tools','','','Tool boxes','Hand tools 01','',/maint.*box|box.*maint/],
+  ['maint2','Maintenance box #2','hand','tools','','','Tool boxes','Hand tools 02','',/maint.*box|box.*maint/],
+  ['hard','Hardscape box','hand','tools','','','Tool boxes','Hardscape tools','',/hardscap.*box|box.*hardscap/],
+  ...[8,12,14].map(n=>['ladder'+n,n+' ft ladder','hand','ladder','','','Ladders',n+' feet','',new RegExp('\\b'+n+'\\b.*ladder|ladder.*\\b'+n+'\\b')]),
+  ['saw','STIHL chainsaw','small','saw','STIHL','','Cutting tools','Chainsaw','saw',/chain ?saw/],
+  ['hedger','Handheld hedge trimmer','small','hedger','','','Cutting tools','Standalone hedger','hedger',/^(?!.*(?:articul|kombi|attach)).*(?:hedger|hedge trimm)/],
+  ...[1,2,3,4].map(n=>['barrow'+n,'Wheelbarrow #'+n,'hand','barrow','','','Wheelbarrows','Unit 0'+n,'barrow',/wheel ?barrow/]),
+  ['circular','Circular saw','hand','tools','','','Shop & site tools','Skil saw','',/circular|skill? saw/],
+  ['recip','Reciprocating saw','hand','tools','','','Shop & site tools','Sawzall','',/sawz|reciproc/],
+  ['drill','Drill','hand','drill','','','Shop & site tools','Drill / driver','',/^(?!.*impact).*drill/],
+  ['impact','Impact driver','hand','drill','','','Shop & site tools','Impact drill','',/impact/],
+  ['grinder','Milwaukee M18 grinder','battery','grinder','Milwaukee','2880-20','Shop & site tools','M18 · 2880-20','',/grinder|2880 20/]
+].map(([key,name,cat,icon,make,model,group,use,pic,match])=>({key,name,cat,icon,make,model,group,use,pic,match}));
+const byKey=new Map(CATALOG.map(item=>[item.key,item]));
+const unitFamily = key => key.replace(/^(head|br|maint|barrow)[1-4]$/,'$1');
+const norm = s => String(s||'').toLowerCase().replace(/×/g,'x').replace(/[^a-z0-9]+/g,' ').trim();
+function rosterItem(c){
+  const {name,cat,icon,make,model,key}=c;
+  const notes=({ranger:'Legacy repair flag. Check the truck and its service history.',chevy:'Verify the previous repair note and service history.',dump:'Confirm manufacturer, VIN and load rating.',utility:'Confirm VIN and load rating.',grinder:'Check the serial number against the M18 tool.'})[key]||'';
+  const type=c.group==='KombiSystem'&&cat==='hand'?'attachment':c.group==='Shop & site tools'&&cat==='hand'?'electric':cat;
+  const a=newAsset({id:'oc26-'+key,equipmentKey:key,name,cat:type,icon,make,model,notes,meter:null});
+  if(cat==='small' && (icon==='blower'||key.startsWith('head')))a.tasks=a.tasks.filter(t=>!t.name.startsWith('Sharpen'));
+  if(icon==='compactor')a.tasks=a.tasks.filter(t=>!t.name.startsWith('Blade'));
+  a.tasks.forEach((t,i)=>t.id=a.id+'-task'+i);
+  // A fresh catalog entry must always yield to a saved unit during a merge.
+  a.updatedAt="";
+  return a;
 }
+// Reuse older IDs, including sold/deleted records. Never recreate them on reload.
+// Do not replace service schedules, photos, custom readings, locations or safety decisions.
+function applyRoster(s) {
+  if(s.rosterVersion>=ROSTER_VERSION)return false;
+  const used=new Set(),allocations=new Map();
+  const original=s.assets.slice();
+  const aliases={'Dodge truck':'ram','Push mower':'honda'};
+  for(const c of CATALOG){
+    const family=unitFamily(c.key);
+    if((allocations.get(family)||0)>0){allocations.set(family,allocations.get(family)-1);continue;}
+    const free=original.filter(a=>!used.has(a.id));
+    const exact=free.find(a=>a.id==='oc26-'+c.key||a.equipmentKey===c.key);
+    const candidates=free.filter(a=>!a.equipmentKey && (norm(a.name)===norm(c.name)||
+      (c.match.test(norm(a.name+' '+a.make+' '+a.model)) && (a.cat===c.cat || a.icon===c.icon || c.group==='KombiSystem' || c.group==='Shop & site tools'))));
+    const a=exact||candidates.find(a=>norm(a.name)===norm(c.name))||candidates.find(a=>!a.del&&!a.retired)||candidates[0];
+    if(!a){s.assets.push(rosterItem(c));continue;}
+    used.add(a.id);
+    allocations.set(family,(a.qty||1)-1);
+    if(a.del||a.retired)continue;
+    a.equipmentKey=c.key;
+    if(!a.audited && aliases[a.name]===c.key && (!a.make||a.make===c.make) && (!a.model||a.model==='2500 or 3500?')){
+      a.name=c.name; a.make=c.make; a.model=c.model;
+      if(['Project / winter truck. Confirm model and VIN.','Make/model and count to verify.'].includes(a.notes))a.notes='';
+    }
+  }
+  s.rosterVersion=ROSTER_VERSION;
+  return true;
+}
+function blankState() {
+  const s = {v:1,starter:true,updatedAt:now(),crew:['Shawn','Derek'],assets:[],orders:[],stock:[],materials:[],checks:[],logs:[]};
+  applyRoster(s);
+  s.orders.push(touch({id:'oc26-ranger-note',assetId:s.assets[0].id,title:'Legacy “needs repair” flag',detail:'Carried over from Notion. Inspect the Ranger and record what is actually wrong, or close this card.',safety:false,stage:'reported',by:'Notion import',at:now(),log:[]}));
+  s.orders[0].updatedAt='';
+  return s;
+}
+
 function newAsset(o) {
   const cat = o.cat || 'small';
-  return touch(Object.assign({ id: uid(), name: '', cat, icon: 'generic', qty: 1, make: '', model: '', serial: '', location: 'Lockup', meter: METER[cat] === 'none' ? null : 0, audited: false, retired: false, notes: '', photo: null, tasks: tasksFor(cat, o.icon), at: now() }, o, { tasks: o.tasks || tasksFor(cat, o.icon) }));
+  return touch(Object.assign({ id: uid(), name: '', cat, icon: 'generic', qty: 1, make: '', model: '', serial: '', location: 'Lockup', meter: null, audited: false, retired: false, notes: '', photo: null, tasks: tasksFor(cat, o.icon), at: now() }, o, { tasks: o.tasks || tasksFor(cat, o.icon) }));
 }
 const live = arr => arr.filter(x => !x.del);
 const assetById = id => S.assets.find(a => a.id === id);
@@ -189,45 +258,145 @@ function summaryHTML() {
   a.forEach(x => c[status(x)]++);
   return '<div class="summary">' + ['ready', 'due', 'down', 'release', 'unverified'].map(k => '<button class="s-' + k + '" data-filter="' + k + '" aria-pressed="' + (FILTER === k) + '"><b>' + c[k] + '</b><span>' + STATUSNAME[k] + '</span></button>').join('') + '</div>';
 }
+const REFERENCE_URLS={
+  "utility": "https://www.lowes.com/pd/Carry-On-Trailer-6-ft-x-10-ft-Treated-Lumber-Utility-Trailer-with-Ramp-Gate/3034543",
+  "line": "https://www.stihlusa.com/products/multi-task-tools/kombisystem-attachments/fslinetrm/?bvstate=pg%3A5%2Fct%3Ar",
+  "hedge": "https://www.stihlshop.co.nz/stihl-hl-km-145-hedge-trimmer-attachment.html",
+  "cult": "https://shop.stihl.ca/cdn/shop/files/bf-km_2048x1638_043d24b6-90fe-4fd3-a2fe-543642cee7c0.jpg?v=1742243060",
+  "edge": "https://www.radmoretucker.co.uk/shop/garden-machinery/kombi-tool-systems/kombi-attachments/stihl-fcb-km-curved-lawn-edger-kombi-attachment-4180-740-5002/",
+  "toro": "https://hillyridge.com/products/toro-21-high-wheel-push-mower-21311",
+  "grinder": "https://www.toolsmix.cl/cdn/shop/files/1_86ce5fa9-073e-492a-8735-f648436f8617.jpg?v=1763135280&width=3840",
+  "drill": "https://fastenersinc.net/product/milwaukee-2606-20-m18-compact-1-2-in-drill-driver",
+  "impact": "https://toolforce.ie/milwaukee-m18-gen-4-fuel-impact-driver-body-only-m18fid3-0/",
+  "circular": "https://www.toolnut.com/products/milwaukee-2833-20-m18-fuel-6-1-2-circular-saw",
+  "recip": "https://www.northerntool.com/products/milwaukee-m18-18v-sawzall-reciprocating-saw-tool-only-model-2621-20-48444?srsltid=AfmBOoqd5IoEXl_tq4OZlgzbPmXng3aTnLxnl2yS-3DOw_ht8Vm6P4Tm",
+  "maint": "https://www.homedepot.com/p/335978182",
+  "hard": "https://adendorff.co.za/safeload-heavy-duty-plastic-toolbox-ttoolb700",
+  "ladder": "https://www.totalsitesupplies.co.nz/products/industrial-tripod-ladders"
+};
+const equipment = a=>byKey.get(a.equipmentKey);
+const groupOf = a=>equipment(a)?.group || CATNAME[a.cat] || 'Other';
+const groups = [...new Set([...CATALOG.map(c=>c.group),...Object.values(CATNAME),'Other'])];
+const PHOTO_FILES = new Set(['chevy','ranger','ram','dump','kombi','trimmer','echo','honda','saw','backpack','barrow','hedger']);
+const referenceKey = a=>unitFamily(a.equipmentKey||'').replace(/^ladder[0-9]+$/,'ladder');
+const reference = a=>!a.hideReference && !a.photo && equipment(a) && Object.hasOwn(REFERENCE_URLS,referenceKey(a));
+const credit=a=>{
+  if(!reference(a))return '';
+  const url=REFERENCE_URLS[referenceKey(a)];
+  return '<p class="note attribution">Reference image from <a rel="noreferrer noopener" target="_blank" href="'+esc(url)+'">'+esc(new URL(url).hostname.replace(/^www\./,''))+'</a>. Exact appearance may differ.</p>';
+};
+const stockPic = a=>{const p=equipment(a)?.pic; return p && PHOTO_FILES.has(p) && !a.hideReference ? 'fleet/'+p+'.webp' : reference(a)?'fleet/ref-'+referenceKey(a)+'.webp':'';};
+const photoSrc = a=>a.photo && PHOTO[a.photo] || stockPic(a);
+const shared = a=>!reference(a) && !!stockPic(a) && !a.photo && unitFamily(a.equipmentKey)!==a.equipmentKey;
+const needsPic=a=>!photoSrc(a) || shared(a) || reference(a);
+const picture=a=>photoSrc(a)?`<img loading="lazy" decoding="async" src="${photoSrc(a)}" class="${reference(a)?'refPic':equipment(a)?.pic||''}" alt="${reference(a)?'Reference image':''}">`:icon(a.icon||'generic');
+const camera='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>';
 function tileHTML(a) {
-  const st = status(a), nt = nextTask(a), oo = openOrders(a).length, u = meterUnit(a);
-  const pic = a.photo && PHOTO[a.photo] ? '<img src="' + PHOTO[a.photo] + '" alt="">' : icon(a.icon);
-  const meta = [a.make, a.model].filter(Boolean).join(' ') || CATNAME[a.cat];
-  const meter = u && a.meter != null && (a.audited || a.meter > 0) ? fmtN(a.meter) + ' ' + u : '';
-  return '<button class="tile s-' + st + (a.retired ? ' dim' : '') + '" data-asset="' + a.id + '"><div class="band"></div><div class="pic">' + pic + (a.qty > 1 ? '<span class="qty">×' + a.qty + '</span>' : '') + (oo ? '<span class="wo">' + oo + ' open</span>' : '') + '</div><div class="body"><div class="nm">' + esc(a.name) + '</div><div class="meta">' + esc(meta) + (meter ? ' · ' + meter : '') + '</div><span class="chip s-' + st + '"><i></i>' + STATUSNAME[st] + '</span>' +
-    (oo ? '<div class="nx"><span>' + esc((openOrders(a).find(o=>o.safety)||openOrders(a)[0]).title) + '</span></div>' : !a.audited && !a.retired ? '<div class="nx"><span>Confirm details & last service</span></div>' : nt ? '<div class="nx"><span>' + esc(nt.t.name) + '</span><span>' + esc(nt.s.dueText) + '</span></div><div class="bar"><i style="width:' + Math.round((nt.s.level === 'unknown' ? 0 : nt.s.frac) * 100) + '%"></i></div>' : '') + '</div></button>';
+  const st=status(a), nt=nextTask(a), oo=openOrders(a), u=meterUnit(a);
+  const meter=u && a.meter!=null && (a.audited||a.meter>0)?fmtN(a.meter)+' '+u:'';
+  const sub=[a.model&&a.model!==equipment(a)?.model?[a.make,a.model].filter(Boolean).join(' '):equipment(a)?.use||[a.make,a.model].filter(Boolean).join(' ')||CATNAME[a.cat],meter||((a.location!=='Lockup')?a.location:'')].filter(Boolean).join(' · ');
+  const focus=oo.find(o=>o.safety)||oo[0];
+  const action=focus?focus.title:a.audited&&nt?nt.t.name+' · '+nt.s.dueText:'';
+  return `<div class="unit"><button class="tile s-${st}${a.retired?' dim':''}" data-asset="${a.id}">
+   <div class="pic${photoSrc(a)?' shot':''}">${picture(a)}${a.qty>1?'<span class="qty">×'+a.qty+'</span>':''}
+   ${oo.length?'<span class="wo">'+oo.length+' open</span>':''}${reference(a)?'<span class="reference">Reference</span>':shared(a)?'<span class="example">Shared photo</span>':''}</div>
+   <div class="body"><div class="nm">${esc(a.name)}</div><div class="meta">${esc(sub)}</div>
+   <span class="chip s-${st}"><i></i>${STATUSNAME[st]}</span>
+   ${action?'<div class="nx"><span>'+esc(action)+'</span></div>':''}</div></button>
+   <button class="lens" aria-label="Photos for ${esc(a.name)}" data-camera="${a.id}">${camera}${photoSrc(a)?'':'<span>Add photo</span>'}</button></div>`;
 }
-let search = '', category = '';
+let search='',category='',compact=false;
 function viewFleet() {
-  const active = live(S.assets).filter(a=>!a.retired);
-  const flagged = active.filter(a=>['down','release'].includes(status(a))).length;
-  const opened = live(S.orders).filter(o=>o.stage!=='done').length;
-  const low = live(S.stock).filter(i=>i.min!=null && i.onHand<=i.min).length;
-  const checks = checkedToday();
-  return '<div class="fleetHead"><div><p class="kicker">OUTSIDE CONCEPTS</p><h1>Fleet & equipment</h1></div><button class="btn ghost tvb" data-act="tv">TV view</button><button class="btn pri" data-act="addAsset">+ Add equipment</button></div>'+
-    '<div class="brief"><button data-go="checkin">'+uicon('check')+'<span><b>'+checks.length+' / '+active.filter(a=>['vehicle','trailer'].includes(a.cat)).length+'</b> vehicles checked today</span></button>'+
-    '<button data-go="board">'+uicon('alert')+'<span><b>'+opened+'</b> open work order'+(opened===1?'':'s')+(flagged?' · '+flagged+' held':'')+'</span></button>'+
-    '<button data-go="stock">'+uicon('box')+'<span><b>'+low+'</b> to restock</span></button></div>'+summaryHTML()+
-    '<div class="tools"><input type="search" id="findAsset" aria-label="Search equipment" placeholder="Search by name, VIN or location" value="'+esc(search)+'"><select aria-label="Equipment type" id="category"><option value="">All types</option>'+CATS.map(([v,n])=>'<option value="'+v+'" '+(v===category?'selected':'')+'>'+n+'</option>').join('')+'</select>'+
-    '<button class="btn" data-act="report">Report issue</button></div><div id="results">'+fleetResults()+'</div>';
+  const active=live(S.assets).filter(a=>!a.retired);
+  const flagged=active.filter(a=>['down','release'].includes(status(a))).length;
+  const opened=live(S.orders).filter(o=>o.stage!=='done').length;
+  const low=live(S.stock).filter(i=>i.min!=null&&i.onHand<=i.min).length;
+  const road=active.filter(a=>['vehicle','trailer'].includes(a.cat));
+  const units=active.reduce((n,a)=>n+(a.qty||1),0);
+  const options=[['','All equipment'],['missing','Needs a photo'],...groups.filter(n=>active.some(a=>groupOf(a)===n)).map(n=>['group:'+n,n]),...CATS.filter(([k,n])=>!active.every(a=>a.cat!==k||groupOf(a)===n))];
+  return `<div class="fleetHero">
+    <img src="fleet/fleet.webp" alt="Outside Concepts trucks and dump trailer" fetchpriority="high">
+    <div class="fleetHead"><div><p class="kicker">OUTSIDE CONCEPTS &nbsp; / &nbsp; ${units} UNITS</p><h1>Fleet & equipment</h1></div>
+    <div class="fleetActions"><button class="btn pri" data-act="addAsset">+ Add equipment</button><button class="btn ghost" data-act="walk">${camera} Photos</button><button class="btn ghost tvb" data-act="tv">TV view</button></div></div></div>
+    <div class="brief"><button data-go="checkin">${uicon('check')}<span><b>${checkedToday().length} / ${road.length}</b> checked today</span></button>
+    <button data-go="board">${uicon('alert')}<span><b>${opened}</b> open order${opened===1?'':'s'}${flagged?' · '+flagged+' held':''}</span></button>
+    <button data-go="stock">${uicon('box')}<span><b>${low}</b> to restock</span></button></div>
+    ${summaryHTML()}
+    <div class="tools"><input type="search" id="findAsset" aria-label="Search equipment" placeholder="Find a tool, truck or serial number" value="${esc(search)}">
+    <select aria-label="Equipment type" id="category">${options.map(([v,n])=>`<option value="${v}" ${v===category?'selected':''}>${esc(n)}</option>`).join('')}</select>
+    <button class="btn viewSwitch" data-act="layout" aria-label="${compact?'Show gallery':'Show list'}" title="${compact?'Show gallery':'Show list'}"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="22" height="22" fill="none"><path d="${compact?'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z':'M3 5h3m3 0h12M3 12h3m3 0h12M3 19h3m3 0h12'}"/></svg></button>
+    <button class="btn" data-act="report">Report issue</button></div><div id="results">${fleetResults()}</div>`;
 }
 function fleetResults(){
-  const rank = ['down','release','due','unverified','ready','retired'];
-  const all = live(S.assets).filter(a => (!a.retired || FILTER==='retired') && (!FILTER || status(a) === FILTER) &&
-    (!category || category===a.cat) && [a.name,a.serial,a.location,a.make,a.model].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
-    .sort((x,y)=>rank.indexOf(status(x))-rank.indexOf(status(y)) || x.name.localeCompare(y.name));
-  let h = FILTER || category || search ? '<div class="row filtered" role="status">'+(FILTER ? STATUSNAME[FILTER]+' · ' : '')+all.length+' matching <button class="btn sm ghost" data-act="clear">Clear filters</button></div>':'';
-
-  CATS.forEach(([k, n]) => {
-    const list = all.filter(a => a.cat === k && (!a.retired || FILTER === 'retired'));
-    if (!list.length) return;
-    const units = list.reduce((s, a) => s + (a.qty || 1), 0);
-    h += '<h2>' + n + ' <small>' + list.length + ' item' + (list.length === 1 ? '' : 's') + (units !== list.length ? ' · ' + units + ' units' : '') + '</small></h2><div class="tiles">' + list.map(tileHTML).join('') + '</div>';
-  });
-  if (!all.length) h += '<div class="empty">No equipment matches this view.</div>';
-  if (live(S.assets).some(a=>a.retired) && FILTER!=='retired') h+='<button class="btn ghost" data-filter="retired">View retired equipment</button>';
+  const rank=['down','release','due','unverified','ready','retired'];
+  const all=live(S.assets).filter(a=>(!a.retired||FILTER==='retired')&&(!FILTER||status(a)===FILTER)&&
+   (!category||category===a.cat||category==='group:'+groupOf(a)||category==='missing'&&needsPic(a))&&
+   norm([a.name,a.serial,a.location,a.make,a.model,groupOf(a),equipment(a)?.use].join(' ')).includes(norm(search)))
+   .sort((x,y)=>rank.indexOf(status(x))-rank.indexOf(status(y))||CATALOG.indexOf(equipment(x))-CATALOG.indexOf(equipment(y))||x.name.localeCompare(y.name,'en',{numeric:true}));
+  let h=FILTER||category||search?`<div class="row filtered" role="status">${FILTER?STATUSNAME[FILTER]+' · ':''}${all.length} matching <button class="btn sm ghost" data-act="clear">Clear filters</button></div>`:'';
+  for(const n of groups){
+    const list=all.filter(a=>groupOf(a)===n);if(!list.length)continue;
+    const units=list.reduce((s,a)=>s+(a.qty||1),0);
+    h+=`<h2>${esc(n)} <small>${units}</small></h2><div class="tiles ${compact?'lineup':'gallery'}">${list.map(tileHTML).join('')}</div>`;
+  }
+  if(!all.length)h+='<div class="empty">No equipment matches this view.</div>';
+  if(live(S.assets).some(a=>a.retired)&&FILTER!=='retired')h+='<button class="btn ghost" data-filter="retired">View retired equipment</button>';
   return h;
 }
+function relatedTools(a){
+  if(groupOf(a)!=='KombiSystem')return '';
+  const other=live(S.assets).filter(b=>!b.retired&&groupOf(b)==='KombiSystem'&&b.id!==a.id);
+  return `<div class="box"><h4>Other Kombi equipment</h4>${other.map(b=>`<button class="related" data-asset="${b.id}">${picture(b)}<b>${esc(b.name)}</b><span class="chip s-${status(b)}">${STATUSNAME[status(b)]}</span></button>`).join('')}</div>`;
+}
+function detailPhoto(a){
+  return `<button class="detailPhoto" data-camera="${a.id}">${picture(a)}<span>${camera} ${reference(a)?'Reference · Add own':shared(a)?'Shared photo · Add own':photoSrc(a)?'View or change':'Add photo'}</span></button>`;
+}
+function walkPhotos(){
+  const all=live(S.assets).filter(a=>!a.retired);
+  const todo=all.filter(needsPic);
+  sheet(`<h1>Equipment photos</h1><p class="lede">${all.length-todo.length} of ${all.length} records have individual photos. Take a picture or use one from your device.</p>
+    ${todo.length?`<button class="btn pri" data-walk="${todo[0].id}">${camera} Start with ${esc(todo[0].name)}</button>`:''}
+    ${[todo,all.filter(a=>!needsPic(a))].map((list,i)=>list.length?`<h2>${i?'Individual photos':'Needs an individual photo'} <small>${list.length}</small></h2>${list.map(a=>`<button class="related" data-walk="${a.id}">${picture(a)}<b>${esc(a.name)}</b><span>${reference(a)?'Reference':shared(a)?'Shared':photoSrc(a)?'View':'Add'}</span></button>`).join('')}`:'').join('')}`);
+}
+function nextPhoto(a){
+  const list=live(S.assets).filter(x=>!x.retired),pos=list.indexOf(a);
+  const next=[...list.slice(pos+1),...list.slice(0,pos)].find(needsPic);
+  if(next)photoSheet(next.id,true);else walkPhotos();
+}
+function photoSheet(id,walk=false){
+  const a=assetById(id);if(!a||a.del)return;
+  sheet(`<h1>${esc(a.name)}</h1><p class="lede">${esc(groupOf(a))} · ${esc(a.location||'Location unknown')}</p>
+  <div class="photoStage">${picture(a)}</div>${credit(a)}
+  <p class="note">${reference(a)?'Example only. Add your own photo for this unit.':shared(a)?'This group photo is shared. Add an individual shot with the unit number visible.':a.photo?'Your saved photo':photoSrc(a)?'Outside Concepts fleet photo':'Include the tool and its identifying label.'}</p>
+  <div class="row photoBtns"><button class="btn pri" data-choose="shotCam">${camera} Take photo</button><button class="btn" data-choose="shotFile">Choose photo</button></div>
+  <input hidden type="file" accept="image/*" capture="environment" id="shotCam"><input hidden type="file" accept="image/*" id="shotFile">
+  <div id="saveShot" hidden><button class="btn pri" id="recordShot">Save photo${walk?' & continue':''}</button></div>
+  <div class="row photoBtns">${walk?'<button class="btn" data-act="walk">All photos</button><button class="btn" data-skip="'+id+'">Skip</button>':'<button class="btn" data-asset="'+id+'">Equipment details</button>'}
+  ${a.photo||stockPic(a)||a.hideReference?'<button class="btn ghost" data-resetphoto="'+id+'">'+(a.photo?'Remove my photo':a.hideReference?'Show original':'Hide image')+'</button>':''}</div>`);
+  let chosen;
+  const stage=$('.photoStage'),saveBtn=$('#recordShot');
+  for(const el of [$('#shotCam'),$('#shotFile')])el.onchange=async()=>{
+    const file=el.files[0];if(!file)return;
+    chosen=file;saveBtn.disabled=true;const url=URL.createObjectURL(file);
+    try{
+      const img=new Image();img.src=url;await img.decode();
+      if(chosen!==file || !stage.isConnected)return;
+      stage.replaceChildren(img);$('#saveShot').hidden=false;saveBtn.disabled=false;
+    }catch{if(chosen===file){chosen=null;saveBtn.disabled=true;toast('Use a readable image file.');}}
+    finally{URL.revokeObjectURL(url);}
+  };
+  saveBtn.onclick=async()=>{
+    if(!chosen||changedElsewhere||saveBtn.disabled)return;
+    saveBtn.disabled=true;
+    try{
+      const photo=await savePhoto(chosen);
+      if(!saveBtn.isConnected||changedElsewhere||a!==assetById(id))return;
+      a.photo=photo;touch(a);log(id,'Photo updated');save('Photo saved');
+      if(walk)nextPhoto(a);else assetSheet(id);
+    }catch{toast('Could not save this photo. Try a smaller image.');saveBtn.disabled=false;}
+  };
+}
+
 document.addEventListener('input',e=>{
   if(e.target.id!=='findAsset' && e.target.id!=='category') return;
   search = $('#findAsset').value; category = $('#category').value;
@@ -252,7 +421,7 @@ function orderCard(o) {
   const a = assetById(o.assetId) || { name: '(removed)', icon: 'generic' };
   const age = Math.floor((Date.now() - new Date(o.at)) / 864e5);
   const cls = o.stage === 'done' ? 's-ready' : o.safety || ['tagged', 'repair'].includes(o.stage) ? 's-down' : o.stage === 'approval' ? 's-release' : o.stage === 'testing' ? 's-due' : 's-unverified';
-  return '<button class="card ' + cls + (age >= 7 && o.stage !== 'done' ? ' old' : '') + '" draggable="true" data-order="' + o.id + '"><span class="ic">' + icon(a.icon) + '</span><span><b>' + esc(a.name) + '</b><span class="t">' + (o.safety ? '<span class="sf">UNSAFE</span>' : '') + esc(o.title) + '</span><span class="m">' + (o.stage === 'done' ? 'Released ' + fmtDate(o.doneAt) : esc(o.by || '') + ' · ' + (age ? age + ' day' + (age === 1 ? '' : 's') + ' open' : 'today')) + '</span></span></button>';
+  return '<button class="card ' + cls + (age >= 7 && o.stage !== 'done' ? ' old' : '') + '" draggable="true" data-order="' + o.id + '"><span class="ic">' + picture(a) + '</span><span><b>' + esc(a.name) + '</b><span class="t">' + (o.safety ? '<span class="sf">UNSAFE</span>' : '') + esc(o.title) + '</span><span class="m">' + (o.stage === 'done' ? 'Released ' + fmtDate(o.doneAt) : esc(o.by || '') + ' · ' + (age ? age + ' day' + (age === 1 ? '' : 's') + ' open' : 'today')) + '</span></span></button>';
 }
 function viewBoard() {
   let h = '<div class="row"><div><h1>Operations board</h1><p class="lede">What’s happening with every asset. Drag a card to move it, or tap it to update. Release requires Derek’s PIN on this device.</p></div><div class="sp"></div><button class="btn warn" data-act="report">Report a problem</button><button class="btn ghost" data-act="tv">TV view</button></div>';
@@ -264,7 +433,7 @@ function boardHTML() {
   const cutoff = Date.now() - 14 * 864e5;
   return '<div class="board">' + STAGES.map(([k, n, cls, hint]) => {
     let cards;
-    if (k === 'service') cards = serviceCards().map(({ a, t, s }) => '<button class="card ' + (s.level === 'over' ? 's-down' : 's-due') + '" draggable="true" data-svc="' + a.id + '|' + t.id + '"><span class="ic">' + icon(a.icon) + '</span><span><b>' + esc(a.name) + '</b><span class="t">' + esc(t.name) + '</span><span class="m">' + esc(s.label + ' · ' + s.dueText) + '</span></span></button>');
+    if (k === 'service') cards = serviceCards().map(({ a, t, s }) => '<button class="card ' + (s.level === 'over' ? 's-down' : 's-due') + '" draggable="true" data-svc="' + a.id + '|' + t.id + '"><span class="ic">' + picture(a) + '</span><span><b>' + esc(a.name) + '</b><span class="t">' + esc(t.name) + '</span><span class="m">' + esc(s.label + ' · ' + s.dueText) + '</span></span></button>');
     else cards = orders.filter(o => o.stage === k && (k !== 'done' || new Date(o.doneAt || o.updatedAt) > cutoff)).sort((x, y) => (y.safety - x.safety) || x.at.localeCompare(y.at)).map(orderCard);
     return '<section class="col ' + cls + '" data-col="' + k + '"><h3>' + n + '<span class="ct">' + cards.length + '</span></h3><div class="hint">' + hint + '</div>' + cards.join('') + '</section>';
   }).join('') + '</div>';
@@ -281,7 +450,7 @@ function viewCheckin() {
   const todays = checkedToday();
   const vehicles = live(S.assets).filter(a => ['vehicle', 'trailer'].includes(a.cat) && !a.retired);
   if (vehicles.length) {
-    h += '<h2>Today’s truck checks <small>' + todays.length + ' of ' + vehicles.length + '</small></h2><div class="tiles">' + vehicles.map(a => { const c = todays.find(x => x.assetId === a.id); const held = ['down','release'].includes(status(a)); return '<button class="tile ' + (held ? 's-down' : c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '" data-act="truckcheck" data-id="' + a.id + '" style="min-height:0"><div class="band"></div><div class="body"><div class="nm">' + esc(a.name) + '</div><span class="chip ' + (held ? 's-down' : c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '"><i></i>' + (held ? 'Hold · do not use' : c ? (c.ok ? 'Checked by ' + esc(c.by) : 'Issue found · ' + esc(c.by)) : 'Not checked yet') + '</span></div></button>'; }).join('') + '</div>';
+    h += '<h2>Today’s truck checks <small>' + todays.length + ' of ' + vehicles.length + '</small></h2><div class="tiles">' + vehicles.map(a => { const c = todays.find(x => x.assetId === a.id); const held = ['down','release'].includes(status(a)); return '<button class="tile ' + (held ? 's-down' : c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '" data-act="truckcheck" data-id="' + a.id + '" style="min-height:0"><div class="pic">' + picture(a) + '</div><div class="body"><div class="nm">' + esc(a.name) + '</div><span class="chip ' + (held ? 's-down' : c ? (c.ok ? 's-ready' : 's-down') : 's-unverified') + '"><i></i>' + (held ? 'Hold · do not use' : c ? (c.ok ? 'Checked by ' + esc(c.by) : 'Issue found · ' + esc(c.by)) : 'Not checked yet') + '</span></div></button>'; }).join('') + '</div>';
   }
   return h;
 }
@@ -387,11 +556,12 @@ function sheetClose() { $('#main').inert=$('#top').inert=false;returnFocus?.focu
 function assetSheet(id) {
   const a = assetById(id); if (!a) return;
   const st = status(a), u = meterUnit(a);
-  const pic = a.photo && PHOTO[a.photo] ? '<img src="' + PHOTO[a.photo] + '" alt="" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin-top:10px">' : '<div class="s-' + st + '" style="color:var(--c);background:var(--cb);border-radius:12px;margin-top:10px;display:grid;place-items:center;height:150px">' + icon(a.icon).replace('<svg ', '<svg style="width:150px;height:110px" ') + '</div>';
+  const pic = detailPhoto(a)+credit(a);
   let h = '<h1>' + esc(a.name) + (a.qty > 1 ? ' ×' + a.qty : '') + '</h1><div class="row"><span class="chip s-' + st + '"><i></i>' + STATUSNAME[st] + '</span><span class="note">' + esc(CATNAME[a.cat]) + (a.location ? ' · ' + esc(a.location) : '') + '</span></div>' + pic;
   h += '<div class="row" style="margin-top:12px"><button class="btn warn" data-act="report" data-id="' + a.id + '">Report a problem</button>' + (u ? '<button class="btn" data-act="meter" data-id="' + a.id + '">Log ' + (u === 'km' ? 'km' : 'hours') + '</button>' : '') + (['vehicle', 'trailer'].includes(a.cat) ? '<button class="btn" data-act="truckcheck" data-id="' + a.id + '">Truck check</button>' : '') + '<button class="btn ghost" data-act="editAsset" data-id="' + a.id + '">Edit / audit</button></div>';
   h += '<div class="box"><h4>Details</h4><div class="grid2"><div><label>Make / model</label>' + esc([a.make, a.model].filter(Boolean).join(' ') || '—') + '</div><div><label>Serial / VIN</label>' + esc(a.serial || '—') + '</div>' + (u ? '<div><label>Current ' + (u === 'km' ? 'odometer' : 'hours') + '</label>' + fmtN(a.meter) + ' ' + u + '</div>' : '') + '<div><label>Audited</label>' + (a.audited ? 'Yes · ' + fmtDate(a.auditedAt) : 'Not yet') + '</div></div>' + (a.notes ? '<label>Notes</label><p>' + esc(a.notes) + '</p>' : '') + '</div>';
   h += '<div class="box"><h4>Service schedule</h4>' + (a.tasks.length ? a.tasks.map(t => { const s = taskState(a, t); const lvl = s.level === 'over' ? 's-down' : s.level === 'soon' || s.level === 'unknown' ? 's-due' : 's-ready'; const ev = [t.every.hours && t.every.hours + ' h', t.every.km && fmtN(t.every.km) + ' km', t.every.days && t.every.days + ' days'].filter(Boolean).join(' or '); return '<div class="task ' + lvl + '"><div><b>' + esc(t.name) + '</b><br><small>Every ' + esc(ev || '—') + ' · last ' + (t.lastDate ? fmtDate(t.lastDate) + (t.lastMeter != null && u ? ' at ' + fmtN(t.lastMeter) + ' ' + u : '') : 'never recorded') + ' · ' + esc(s.dueText) + '</small></div><button class="btn sm" data-done="' + a.id + '|' + t.id + '">Mark done</button><div class="bar"><i style="width:' + Math.round((s.level === 'unknown' ? 0 : s.frac) * 100) + '%"></i></div></div>'; }).join('') : '<p class="note">No scheduled service.</p>') + '</div>';
+  h += relatedTools(a);
   const hist = live(S.orders).filter(o => o.assetId === a.id).sort((x, y) => y.at.localeCompare(x.at));
   const logs = S.logs.filter(l => l.assetId === a.id).slice(-15).reverse();
   h += '<div class="box"><h4>Repairs & work orders</h4>' + (hist.length ? hist.map(o => '<div class="log"><b>' + esc(o.title) + '</b> · ' + STAGENAME[o.stage] + ' · ' + fmtDate(o.at) + ' <button class="btn sm ghost" data-order="' + o.id + '">Open</button></div>').join('') : '<p class="note">None.</p>') + '</div>';
@@ -408,10 +578,10 @@ function editAssetSheet(id, preset) {
   let h = '<h1>' + (isNew ? 'Add equipment' : 'Edit / audit') + '</h1><form id="assetForm" data-id="' + (isNew ? '' : a.id) + '">';
   h += '<label for="fName">Name</label><input id="fName" name="name" required value="' + esc(a.name) + '" placeholder="e.g. Stihl FS 91 trimmer #2">';
   h += '<label>Type</label><div class="opts" id="fCat">' + CATS.map(([k, n]) => '<button type="button" data-cat="' + k + '" aria-pressed="' + (a.cat === k) + '">' + n + '</button>').join('') + '</div>';
-  h += '<label>Picture</label><div class="pick" id="fIcon">' + ICON_LIST.map(([k, n]) => '<button type="button" data-icon="' + k + '" aria-pressed="' + (a.icon === k) + '">' + icon(k) + esc(n) + '</button>').join('') + '</div>';
+  h += '<details><summary>Fallback icon</summary><div class="pick" id="fIcon">' + ICON_LIST.map(([k, n]) => '<button type="button" data-icon="' + k + '" aria-pressed="' + (a.icon === k) + '">' + icon(k) + esc(n) + '</button>').join('') + '</div></details>';
   h += '<div class="grid3"><div><label for="fQty">Quantity</label><input id="fQty" name="qty" type="number" min="1" value="' + (a.qty || 1) + '"></div><div><label for="fMake">Make</label><input id="fMake" name="make" value="' + esc(a.make) + '"></div><div><label for="fModel">Model</label><input id="fModel" name="model" value="' + esc(a.model) + '"></div></div>';
   h += '<div class="grid3"><div><label for="fSerial">Serial / VIN</label><input id="fSerial" name="serial" value="' + esc(a.serial) + '"></div><div><label for="fLoc">Normal location</label><input id="fLoc" name="location" value="' + esc(a.location) + '"></div><div id="meterWrap"' + (u ? '' : ' hidden') + '><label for="fMeter">Current ' + (u === 'km' ? 'km' : 'hours') + '</label><input id="fMeter" name="meter" inputmode="decimal" value="' + (a.meter ?? '') + '"></div></div>';
-  h += '<label for="fPhoto">Photo</label><input id="fPhoto" type="file" accept="image/*" capture="environment">' + (a.photo && PHOTO[a.photo] ? '<img src="' + PHOTO[a.photo] + '" alt="" style="height:90px;margin-top:8px;border-radius:8px">' : '');
+  h += '<label for="fPhoto">Photo</label><input id="fPhoto" type="file" accept="image/*">' + (a.photo && PHOTO[a.photo] ? '<img src="' + PHOTO[a.photo] + '" alt="" style="height:90px;margin-top:8px;border-radius:8px">' : '');
   h += '<label for="fNotes">Notes</label><textarea id="fNotes" name="notes">' + esc(a.notes) + '</textarea>';
   h += '<div class="box"><h4>Service schedule</h4><p class="note">Intervals use whichever comes first. Last service sets the starting point — leave unknown dates and readings blank.</p><div id="taskRows">' + a.tasks.map(t => taskRow(t, u)).join('') + '</div><button type="button" class="btn sm" data-act="addTaskRow" style="margin-top:8px">+ Add service task</button></div>';
   h += '<div class="box"><label style="display:flex;gap:10px;align-items:center;margin:0;color:var(--ink);font-size:16px"><input type="checkbox" name="audited" style="width:24px;min-height:24px"' + (a.audited ? ' checked' : '') + '> Details checked in person (audited)</label>' + (isNew ? '' : '<label style="display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink);font-size:16px"><input type="checkbox" name="retired" style="width:24px;min-height:24px"' + (a.retired ? ' checked' : '') + '> Retired / sold</label>') + '</div>';
@@ -460,18 +630,18 @@ async function submitAsset(form) {
   sheetClose(); save(isNew ? 'Added ' + a.name : 'Saved');
 }
 async function savePhoto(file) {
-  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
-  const scale = Math.min(1, 640 / Math.max(img.width, img.height));
+  const img=new Image(), url=URL.createObjectURL(file); try{img.src=url; await img.decode();}finally{URL.revokeObjectURL(url);}
+  const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  const data = c.toDataURL('image/jpeg', 0.72), id = 'p' + uid();
+  const data = c.toDataURL('image/jpeg', 0.82), id = 'p' + uid();
   await DB.put('photos', id, { data, pushed: false });
   PHOTO[id] = data; return id;
 }
 
 function pickAssetHTML(filterFn, act) {
   const list = live(S.assets).filter(a => !a.retired && filterFn(a)).sort((x, y) => x.name.localeCompare(y.name));
-  return '<div class="pick">' + list.map(a => '<button data-' + act + '="' + a.id + '">' + icon(a.icon) + esc(a.name) + '</button>').join('') + '</div>';
+  return '<div class="pick">' + list.map(a => '<button data-' + act + '="' + a.id + '">' + picture(a) + esc(a.name) + '</button>').join('') + '</div>';
 }
 function selectReporter(action,id){
   sheet('<h1>Who’s checking in?</h1><div class="who">'+S.crew.map(n=>'<button data-person="'+esc(n)+'" data-next="'+action+'" data-id="'+(id||'')+'">'+esc(n)+'</button>').join('')+'</div>'+(S.crew.length?'':'<button class="btn" data-go="setup">Add crew in setup</button>'));
@@ -644,7 +814,7 @@ function renderTV(){
  const label=counts[0]+counts[1]+' on hold · '+counts[2]+' due · '+counts[3]+' to audit · '+counts[4]+' ready';
  m.innerHTML='<div class="screenHead"><h1>'+p.title+'</h1><div class="tvActions"><button data-tv="pause">'+(tvPaused?'Resume':'Pause')+'</button><button data-tv="next">Next</button><button data-act="tvExit">Exit TV</button></div></div>'+
  '<div class="screenCounts">'+label+'</div><div class="screenGrid" style="--cols:'+cols+';--rows:'+Math.min(rows,Math.ceil(p.items.length/cols)||1)+'">'+
- (p.items.length?p.items.map(([a,k,title,detail])=>'<article class="s-'+k+'"><div>'+icon(a.icon||'generic')+'<strong>'+esc(a.name||'Unassigned')+'</strong></div><b>'+esc(title)+'</b><p>'+esc(detail)+'</p></article>').join(''):'<p>No items to display.</p>')+
+ (p.items.length?p.items.map(([a,k,title,detail])=>'<article class="s-'+k+'"><div>'+picture(a)+'<strong>'+esc(a.name||'Unassigned')+'</strong></div><b>'+esc(title)+'</b><p>'+esc(detail)+'</p></article>').join(''):'<p>No items to display.</p>')+
  '</div><div class="tvfoot"><span>Lockup · '+(tvPage+1)+' / '+deck.length+'</span><span>'+esc($('#sync').textContent)+'</span><span>'+new Date().toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'})+'</span></div>';
  tvSchedule();
 }
@@ -665,6 +835,20 @@ document.addEventListener('click', async e => {
   if (d.act==='tvExit') { if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); return go(VIEW); }
   if (d.filter) { FILTER = FILTER === d.filter ? null : d.filter; return render(); }
   if (d.who) { WHO = d.who; WHO_AT = Date.now(); return render(); }
+  if (d.act==='layout'){compact=!compact;return render();}
+  if (d.act==='walk')return walkPhotos();
+  if (d.camera)return photoSheet(d.camera);
+  if (d.walk)return photoSheet(d.walk,true);
+  if (d.skip)return nextPhoto(assetById(d.skip));
+  if (d.choose)return document.getElementById(d.choose)?.click();
+  if (d.resetphoto) {
+    const a=assetById(d.resetphoto);
+    if(a.photo){
+      if(!confirm('Remove the saved photo from this record?'))return;
+      a.photo=null;
+    }else a.hideReference=!a.hideReference;
+    touch(a);log(a.id,'Photo selection updated');save('Photo updated');return assetSheet(a.id);
+  }
   if (d.asset) return assetSheet(d.asset);
   if (d.order) return orderSheet(d.order);
   if (d.svc) { const [a, t] = d.svc.split('|'); return serviceSheet(a, t); }
@@ -777,6 +961,7 @@ document.addEventListener('change',async e=>{
     if(!confirm('Replace local records with '+data.assets.length+' equipment records and '+photos.length+' photos? Sync will disconnect. A recovery copy stays on this device.'))return;
     const settings={...L,repo:null,token:null,lastSync:null,syncErr:null};
     data.starter=false;
+    applyRoster(data);
     await new Promise((resolve,reject)=>{
       const tx=DB.db.transaction(['kv','photos'],'readwrite'),kv=tx.objectStore('kv');
       tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
@@ -867,11 +1052,21 @@ async function syncNow(manual) {
       else throw new Error('GitHub error ' + meta.status);
       if(remote) validateState(remote);
       if(!$('#sheet').hidden || changedElsewhere || saveFailed || saving || S.updatedAt!==sentAt){scheduleSync();return;}
+      if(remote && !(remote.rosterVersion>=ROSTER_VERSION) && !S.starter){
+        // A remote copy can still use the random IDs from the previous version.
+        applyRoster(remote);
+        for(const old of remote.assets){
+          if(!old.equipmentKey || old.id==='oc26-'+old.equipmentKey) continue;
+          const local=S.assets.find(a=>a.id==='oc26-'+old.equipmentKey);
+          if(local&&!S.assets.some(a=>a.id===old.id))throw Error('Review this older backup before merging duplicate equipment.');
+        }
+      }
       if(S.starter && remote) {
         S=structuredClone(remote); S.materials ||= []; S.starter=false; sentAt=S.updatedAt; await DB.put('kv','state',S);
       }
       const merged = Object.assign({}, S, { assets: mergeArr(S.assets, remote && remote.assets), orders: mergeArr(S.orders, remote && remote.orders), stock: mergeArr(S.stock, remote && remote.stock), materials: mergeArr(S.materials, remote && remote.materials), checks: mergeArr(S.checks, remote && remote.checks), logs: mergeArr(S.logs, remote && remote.logs).sort((a, b) => a.at.localeCompare(b.at)).slice(-3000) });
       if(remote && (remote.updatedAt||'')>(S.updatedAt||'')) {merged.crew=remote.crew;merged.updatedAt=remote.updatedAt;}
+      applyRoster(merged);
       merged.syncedAt = now();
       const body = JSON.stringify(merged);
       const same = remote && JSON.stringify({...merged,syncedAt:null})===JSON.stringify({...remote,syncedAt:null});
@@ -903,13 +1098,14 @@ window.addEventListener('offline', renderSync);
 setInterval(() => { if (navigator.onLine) syncNow(false); }, 10 * 6e4);
 
 /* ---------- boot ---------- */
-const APPV = '2026.12.25-2';
+const APPV = '2026.12.26-1';
 (async function boot() {
   try {
     await DB.open();
     S = await DB.get('kv', 'state');
     L = (await DB.get('kv', 'local')) || {};
     if (!S) { S = blankState(); await DB.put('kv', 'state', S); }
+    else if (applyRoster(S)) await DB.put('kv','state',S);
     if (!S.materials) S.materials = [];
     for (const k of await DB.keys('photos')) { const p = await DB.get('photos', k); if (p) PHOTO[k] = p.data; }
     if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
