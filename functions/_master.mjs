@@ -3,7 +3,7 @@
 import base from '../quote/prices.json';
 const KEY={"kty":"EC","x":"o21p24yVIjWdjDNW4SUm75-AfS-SfWI2QWTRtkSZC4o","y":"q0u0rOayoADZMw-7yRX1hBw8IX4MB-KRsPNCksEgkM0","crv":"P-256"};
 export const foundation='39a5b8881f4e8741e45a2fbbd7bcd1bc772125db73e0c4692585bf55ddcb5132';
-const SELECT='SELECT serial,prices FROM oc_pricing_releases_v1 ORDER BY serial DESC LIMIT 1';
+const SELECT='SELECT serial,prices,issued FROM oc_pricing_releases_v1 ORDER BY serial DESC LIMIT 1';
 const SCHEMA='CREATE TABLE IF NOT EXISTS oc_pricing_releases_v1 (serial INTEGER PRIMARY KEY, prices TEXT NOT NULL, sealed TEXT NOT NULL, issued INTEGER NOT NULL)';
 export function applyPrices(changes,serial) {
   if(!Number.isSafeInteger(serial)||serial<1||serial>99999999||!Array.isArray(changes)||changes.length>1500)throw Error('revision');

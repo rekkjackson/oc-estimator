@@ -27,7 +27,12 @@ for(const x of [{aud:'https://example.invalid'},{issued:1},{patch:[['job_min',20
   assert.ok((await post(x)).status>=400);
 }
 assert.equal((await get('status')).connected,false);
-for(let i=0;i<2;i++)assert((await (await post({issued:Date.now()})).json()).connected);
+for(let i=0;i<2;i++){
+  const receipt=await (await post({issued:body.issued+i})).json();
+  assert.equal(receipt.connected,true);
+  assert.equal(receipt.issued,body.issued);
+  assert.equal((await get('status')).issued,body.issued);
+}
 assert.equal(sql.prepare('SELECT count(*) c FROM oc_pricing_releases_v1').get().c,1);
 assert.deepEqual(await get('quote'),base);
 assert.deepEqual(await get('atlas'),file);
