@@ -2,7 +2,7 @@
    Every Homeworks write is behind a CAS reservation + shared CRM write gate.
    Unknown outcomes never retry automatically. Existing identities are office-reviewed.
    The private lead repo contains no plaintext Checkout URL or provider session id. */
-import { instantPricing, exactRequest, paidWorkHold } from './_paid-work.mjs';
+import { instantPricing, pricingEnquiry, exactRequest, paidWorkHold } from './_paid-work.mjs';
 import { oauthConfigured } from './_card-oauth.mjs';
 import { emailReady, mailbox, relayAvailable } from './_card-email.mjs';
 import { cardProvider, tokenReady, PROVIDER_ORIGIN } from './_card-provider.mjs';
@@ -156,28 +156,51 @@ async function identityKeys(env,r) {
   const key=await crypto.subtle.importKey('raw',unb64u(env.CARD_ON_FILE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   return Promise.all(ids.map(async x=>b64u(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('ocq/intake/v1/'+JSON.stringify(x)))))));
 }
-// Only the "finish without a card" branch before verification is inert.
-// Other office holds, partial writes, and general enquiries remain blockers.
-function untouchedHold(m) {
+// Never infer a safe retry just from an absent customer number. Require the
+// original server-owned reservation and no evidence of provider activity.
+function untouchedReservation(m) {
   return m?.version===VERSION && m.crmOwner==='website' && m.officeHold===true &&
-    m.state==='office_review' && m.stage==='held' && m.safeNoCRMWrite===true &&
     m.emailVerificationRequested===true && m.noCharge===true && m.origin===PROVIDER_ORIGIN &&
     m.consentVersion===CONSENT && m.consentText===CONSENT_TEXT && keyOK(m.proofHash) &&
     !['customerId','propertyId','sealed','expiresAt','recovery','providerVerified','verifiedAt',
-      'gateNeedsReview','customerDeferredAt','accepted','charged'].some(k=>Object.hasOwn(m,k));
+      'gateNeedsReview','customerDeferredAt','accepted','charged','nextCheckAt'].some(k=>Object.hasOwn(m,k));
 }
-async function sameDeferredOrder(prior,current) {
+function untouchedHold(m) {
+  return untouchedReservation(m)&&m.state==='office_review'&&m.stage==='held'&&m.safeNoCRMWrite===true;
+}
+const inactive = r => !!(r.deleted||r.suppressed||r.withdrawn);
+// Compare identities only after verifying the *new* request. Never borrow
+// email verification, consent, prices, a session or an ID from a prior lead.
+async function priorDisposition(prior,current,now) {
   const m=prior.cardSetup, c=current?.cardSetup;
-  if(!untouchedHold(m)||m.reason!=='customer-deferred-before-setup'||
-     Object.hasOwn(m,'attempt')||Object.hasOwn(m,'emailVerifiedAt')||
-     !c?.emailVerifiedAt||!(Date.parse(m.updatedAt)<=Date.parse(c.emailVerifiedAt))||
-     prior.deleted||prior.suppressed||prior.withdrawn||prior.cardRetry||prior.property||
+  const a=prior.contact,b=current?.contact;
+  if(!c?.emailVerifiedAt||!(Date.parse(prior.receivedAt)<=Date.parse(c.emailVerifiedAt))||
+     inactive(prior)||prior.cardRetry||prior.property||prior.customerId||prior.propertyId||
+     prior.hiddenFieldFilled||prior.priceList!==current.priceList||!completeContact(a)||
+     mail(a.email)!==mail(b.email)||mail(a.name)!==mail(b.name)||street(a.address)!==street(b.address)||
+     pc(a.postal)!==pc(b.postal)||phoneDigits(a.phone)!==phoneDigits(b.phone))return 'block';
+  // An all-instant prices-only request never queues a customer or a visit.
+  // Photo, mixed, commercial and unverified requests still need reconciliation.
+  if(!Object.hasOwn(prior,'cardSetup')&&pricingEnquiry(prior))return 'inert';
+  if(!untouchedReservation(m)||!(Date.parse(m.updatedAt)<=Date.parse(c.emailVerifiedAt))||
+     !(Date.parse(m.consentAt)<=Date.parse(m.updatedAt))||
      prior.paidWorkHold?.status!=='card_required'||prior.paidWorkHold.dispatchAllowed!==false||
-     !validPrice(prior)||!constantEqual(m.snapshot,await snapshot(prior)))return false;
-  // The customer can choose a start date on retry. Require every other
-  // contact, service, pricing and eligibility field to match exactly.
-  return constantEqual(c.snapshot,await snapshot({...prior,ref:current.ref,
-    contact:{...prior.contact,timing:current.contact.timing}}));
+     prior.paidWorkHold.cardVerified!==false||prior.paidWorkHold.accepted!==false||
+     !validPrice(prior)||!constantEqual(m.snapshot,await snapshot(prior)))return 'block';
+  const unstarted=!Object.hasOwn(m,'attempt')&&!Object.hasOwn(m,'emailVerifiedAt');
+  if(unstarted && now-Date.parse(m.consentAt)>START_TTL &&
+     ((m.state==='reserved'&&m.stage==='awaiting-email'&&!m.reason&&!Object.hasOwn(m,'safeNoCRMWrite'))||
+      (untouchedHold(m)&&m.reason==='quote-or-consent-stale')))return 'inert';
+  if(!untouchedHold(m))return 'block';
+  if(m.reason==='customer-deferred-before-setup'&&unstarted&&
+     constantEqual(c.snapshot,await snapshot({...prior,ref:current.ref,
+       contact:{...a,timing:b.timing}})))return 'inert';
+  // A historical collision is not itself evidence that the conflict is
+  // resolved. Require an older, proven inert match and scan every other row.
+  if(m.reason==='prior-intake-match'&&/^[A-F0-9]{32}$/.test(m.attempt)&&
+     Date.parse(m.emailVerifiedAt)>=Date.parse(m.consentAt)&&
+     Date.parse(m.emailVerifiedAt)<=Date.parse(m.updatedAt))return 'collision';
+  return 'block';
 }
 async function intakeOverlap(env,store,gate,current,now,requireDeferred=false) {
   const tree=await store.tree();
@@ -190,7 +213,7 @@ async function intakeOverlap(env,store,gate,current,now,requireDeferred=false) {
   const mine=current?new Set(await identityKeys(env,current)):new Set();
   const cache=await db.prepare("SELECT json_group_object(id,data) AS entries FROM card_intake_cache WHERE expires>? AND id LIKE 'lead-%'").bind(now).first();
   const known=JSON.parse(cache.entries), unknown=[];
-  let deferred=false;
+  let firstInert=Infinity,firstCollision=Infinity;
   const matches=r=>r.until>now && r.keys.some(k=>mine.has(k));
   for(const b of rows) {
     const id=prefix+b.sha;
@@ -207,7 +230,7 @@ async function intakeOverlap(env,store,gate,current,now,requireDeferred=false) {
       const m=r.cardSetup;
       // A concurrent card start is serialized by the same CAS gate. A
       // reservation with time to spare cannot be processed by hourly intake.
-      const sibling=m?.version===VERSION && m.crmOwner==='website' && m.officeHold===true &&
+      const sibling=!inactive(r) && m?.version===VERSION && m.crmOwner==='website' && m.officeHold===true &&
         (m.state==='reserved'||m.state==='processing'||(m.state==='office_review'&&m.reason==='crm-write-gate-busy'&&m.safeNoCRMWrite===true));
       const protectedUntil=sibling?Date.parse(m.consentAt)+START_TTL:0;
       // A simultaneous verified attempt may progress from claim to busy hold
@@ -220,16 +243,17 @@ async function intakeOverlap(env,store,gate,current,now,requireDeferred=false) {
       await db.prepare('INSERT OR REPLACE INTO card_intake_cache(id,data,expires) VALUES(?,?,?)')
         .bind(prefix+b.sha,JSON.stringify(entry),protectedUntil>now?protectedUntil:now+40*day).run();
       if(!matches(entry))return false;
-      if(b.path===quotePath(r.ref,r.receivedAt.slice(0,7)) && await sameDeferredOrder(r,current)){
-        deferred=true;
-        return false;
-      }
-      return true;
+      if(b.path!==quotePath(r.ref,r.receivedAt.slice(0,7)))return true;
+      const state=await priorDisposition(r,current,now);
+      if(state==='inert')firstInert=Math.min(firstInert,received);
+      else if(state==='collision')firstCollision=Math.min(firstCollision,received);
+      else return true;
+      return false;
     }));
     if(group.includes(true))return true;
   }
   if(unknown.length>12)throw Error('intake-syncing');
-  return requireDeferred&&!deferred;
+  return (requireDeferred&&firstInert===Infinity)||(firstCollision!==Infinity&&firstInert>=firstCollision);
 }
 const associated = (ref,month) => enc.encode(`${VERSION}|${PROVIDER_ORIGIN}|${ref}|${month}`);
 async function secretKey(key){return crypto.subtle.importKey('raw',unb64u(key),{name:'AES-GCM'},false,['encrypt','decrypt']);}

@@ -348,6 +348,67 @@ async function heldSetup(){
   return p;
 }
 const resume=p=>setup(p,'start',{code:undefined});
+async function priorPricing(){
+  const old=payload({contact:{wh:'Just getting prices for now'}});delete old.cardConsent;
+  assert.equal((await quote(old)).status,200);
+  const r=stored(old.ref);
+  assert(!r.paidWorkHold&&!r.paymentPolicy&&!r.cardSetup);
+  return r;
+}
+async function abandoned(){
+  const original=Date.now, t=original()-31*60000;
+  try{
+    Date.now=()=>t;
+    const p=await ready(payload(),false);
+    return stored(p.ref);
+  }finally{Date.now=original;}
+}
+for(const make of [priorPricing,abandoned]){
+  for(const warm of [false,true])await test(make.name+' followed by a fresh verified order, cached='+warm,async()=>{
+    const old=await make(),before=clone(old);
+    if(warm)assert((await (await card.onRequestGet({env,request:new Request(SITE+'/api/card-setup')})).json()).enabled);
+    const p=await ready(payload({freq:'1w'}));
+    assert.equal((await resume(p)).body.state,'verify_email');
+    assert(!opCount('OnboardCustomer'));
+    assert.equal((await setup(p)).body.state,'checkout');
+    assert.deepEqual(stored(old.ref),before);
+    assert.equal(opCount('OnboardIdentity'),1);assert.equal(opCount('OnboardCustomer'),1);
+    assert.equal(opCount('OnboardProperty'),1);assert.equal(opCount('OnboardSetup'),1);
+    assert.equal(stored(p.ref).paidWorkHold.status,'card_required');
+    cardPresent=true;assert.equal((await setup(p,'check')).body.state,'card_saved');
+    assert.equal(stored(p.ref).paidWorkHold.dispatchAllowed,false);
+  });
+  for(const [label,change] of [
+    ['suppressed',r=>r.suppressed=true],['withdrawn',r=>r.withdrawn=true],['deleted',r=>r.deleted=true],
+    ['other contact',r=>r.contact.name+=' Other'],['changed email',r=>r.contact.email='other@example.test'],
+    ['different property',r=>r.contact.address='127 Fictional Street'],['different phone',r=>r.contact.phone='2505550188'],
+    ['mixed enquiry',r=>r.siteVisit=['drainage']],['photo enquiry',r=>r.quickCheck=['hedge']],
+    ['unverified',r=>r.botCheck='no token'],['mismatched price',r=>r.priceCheck='MISMATCH'],
+    ['prior activity',r=>(r.cardSetup??={}).customerId=123]
+  ])await test(make.name+' still blocks '+label,async()=>{
+    const r=await make();change(r);
+    const p=await ready();assert.equal((await setup(p)).body.state,'office_review');
+    assert.equal(stored(p.ref).cardSetup.reason,'prior-intake-match');assert(!calls.length);
+  });
+  await test(make.name+' cannot override a deleted Homeworks property',async()=>{
+    await make();scanExtra.p2=[{id:738,address:{street1:'123 Fictional Street',zip:'V9P 2M9'}}];
+    const p=await ready();assert.equal((await setup(p)).body.state,'office_review');
+    assert.equal(stored(p.ref).cardSetup.reason,'existing-or-ambiguous-identity');
+    assert.equal(opCount('OnboardIdentity'),1);assert(!opCount('OnboardCustomer'));
+  });
+}
+await test('an old intake collision alone cannot authorize a fresh order',async()=>{
+  const {old}=await priorHold();files.delete(recordPath(old.ref));
+  const p=payload({contact:{ph:''}});p.cardConsent.requestService=true;
+  await ready(p);assert.equal((await setup(p)).body.state,'office_review');assert(!calls.length);
+});
+await test('a third attempt can reconcile a prior collision only with the matching inert lead',async()=>{
+  const {old}=await priorHold();
+  const p=payload({contact:{ph:''}});p.cardConsent.requestService=true;
+  await ready(p);assert.equal((await setup(p)).body.state,'checkout');
+  assert.equal(stored(old.ref).cardSetup.reason,'customer-deferred-before-setup');
+  assert.equal(opCount('OnboardCustomer'),1);assert.equal(opCount('OnboardProperty'),1);
+});
 async function deferredPair(patch={}){
   const order=wh=>{
     const p=payload({contact:{ph:'',wh}});
@@ -357,6 +418,8 @@ async function deferredPair(patch={}){
   const first=await ready(order(''),false);
   assert.equal((await setup(first,'cancel')).body.state,'office_review');
   const old=stored(first.ref);
+  // Distinct receipt times are part of the retry evidence.
+  if(Date.now()<=Date.parse(old.receivedAt))await new Promise(resolve=>setTimeout(resolve,3));
   const p=order('Start of the season (mid-March)');
   Object.assign(p.contact,patch);
   await ready(p);

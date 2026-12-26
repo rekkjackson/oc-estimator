@@ -67,6 +67,13 @@ Use the Cloudflare form for intake. Static GitHub Pages cannot file leads.
 - Keep the free commercial site walk separate from the written proposal and approved payment terms.
 - Run `python ops/test/quote_retry_ui.py` with Playwright for the offline failure and retry checks.
 
+When a visitor returns, a fully priced local pricing-only enquiry or an expired, untouched email
+reservation can explain an earlier match. The new order still needs its own consent, verified email,
+matching identity and property, server pricing, and a fresh Homeworks check under the shared lock.
+An earlier collision by itself cannot clear the check. General enquiries, photo reviews, assessment
+requests, changed identities, suppressed records and uncertain writes still require review.
+Use the production Pages link in a top-level window so the original tab can verify the Stripe return.
+
 The hourly lead intake reads `leads/quotes/` and alerts office@, and lists unfinished quotes (`leads/partial/`) for follow-up.
 
 Photos: tiles with "Our work" use real Outside Concepts job photos (quote/img/, optimized from icons/examples/; decorative

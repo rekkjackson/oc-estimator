@@ -10,15 +10,24 @@ function matches(b, amount) {
 
 // Only the server's normalized and independently repriced lines enter this check.
 // Reconcile all amounts to cents, including included visits and the taxable minimum.
+// A pricing enquiry can explain an earlier identity match. It can never
+// satisfy the service intent check for a new reservation or release work.
+export function pricingEnquiry(r) {
+  return r?.contact?.timing==='Just getting prices for now' &&
+    !r.serviceRequested && !r.paidWorkHold && !r.paymentPolicy && instantAmounts(r);
+}
 export function instantPricing(r) {
+  if(!instantAmounts(r))return false;
+  const recurring=r.lines.some(l=>l?.id==='mow'||l?.id==='irrcare');
+  const timing=r.contact?.timing;
+  return (timing===''&&r.serviceRequested===true)||['As soon as possible','Within the next month',
+      recurring?'Start of the season (mid-March)':'Next season'].includes(timing);
+}
+function instantAmounts(r) {
   if(r?.kind!=='quote'||r.local!==true||r.priceCheck!=='ok'||r.botCheck!=='passed'||r.visit||
      ![r.siteVisit,r.outsideArea,r.quickCheck].every(a=>Array.isArray(a)&&!a.length)||
      !Array.isArray(r.lines)||!r.lines.length||r.lines.length>instantIds.size||
      !Array.isArray(r.adjustments)||r.adjustments.length>1)return false;
-  const recurring=r.lines.some(l=>l?.id==='mow'||l?.id==='irrcare');
-  const timing=r.contact?.timing;
-  if(!(timing===''&&r.serviceRequested===true)&&!['As soon as possible','Within the next month',
-      recurring?'Start of the season (mid-March)':'Next season'].includes(timing))return false;
   const seen=new Set();let visit=0,extra=0,year=0,once=0;
   for(const l of r.lines){
     if(!instantIds.has(l?.id)||seen.has(l.id)||l.answersNeed||l.needsMeasurement||
