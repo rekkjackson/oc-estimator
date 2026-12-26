@@ -373,7 +373,7 @@ body[data-hero="0"] .aud{display:none}
 /* v67 hosted card setup: same brand, native dialog with focus trapping and no card fields. */
 .card-review{width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 32px);margin:auto;border:0;padding:22px;overflow:auto;color:var(--ink);background:#fff}
 .card-review::backdrop{background:rgba(15,36,14,.70)}.card-review h2{font-size:28px;margin:12px 0 16px}.card-edit{min-height:44px;text-align:left}
-.card-review-service{display:flex;align-items:center;gap:10px;padding:12px;background:var(--sky);border-radius:10px}.card-review-service img{flex:none;width:76px;height:57px;object-fit:cover;border-radius:7px}.card-review-service>div:nth-child(2){flex:1;min-width:0}.card-review-service span{display:block;font-size:13px;color:var(--mut)}.card-review-service .price{font-size:22px}.card-review-service .price small{font-size:11px}
+.card-review-service{display:flex;align-items:center;gap:10px;padding:12px;background:var(--sky);border-radius:10px}.card-review-service img{flex:none;width:76px;height:57px;object-fit:cover;border-radius:7px}.card-review-service>div:not(.price){flex:1;min-width:0;overflow-wrap:anywhere}.card-review-service span{display:block;font-size:13px;color:var(--mut)}.card-review-service .price{font-size:22px;flex:none}.card-review-service .price small{font-size:11px;max-width:8em}
 .card-due{display:flex;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--line);font-size:19px}.card-review-contact{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.card-review .chk{line-height:1.45}.card-secure{background:var(--moss);border-color:var(--fir2);margin-bottom:12px}.card-review .btn{width:100%;margin-top:8px}.card-review .btn.ghost{font-size:15px}.card-return{max-width:510px;margin:30px auto;padding:22px}.card-return h1{font:700 30px/1.15 var(--head);margin:8px 0 10px}.card-return .btn{width:100%;margin-top:12px}.card-return .sum{margin-top:12px}.card-return .status-icon{font-size:30px;color:var(--fir2)}.card-return .help{overflow-wrap:anywhere}
 @media(max-width:390px){.card-review{padding:16px}.card-review-service img{width:56px;height:44px}.card-review-service{gap:8px}.card-review-service .price{font-size:19px}}
 
@@ -396,8 +396,7 @@ body[data-hero="0"] .aud{display:none}
 .fast-quote .card-review-service .price small{display:block;font-size:12px;color:var(--mut)}
 .fast-quote .card-review-service b{line-height:1.2;display:block}
 .fast-quote .card-review-service img{height:54px;width:60px}
-.fast-quote .card-review-service>div:nth-child(2){flex:1}
-.fast-quote .card-review-service>div:nth-child(2) span{margin-top:3px}
+.fast-quote .card-review-service>div:not(.price) span{margin-top:3px}
 .fast-quote .f{font-size:16px}
 @media(max-width:560px){
 .fast-quote{padding:14px}

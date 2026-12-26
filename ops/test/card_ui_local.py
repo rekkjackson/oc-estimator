@@ -138,6 +138,14 @@ with sync_playwright() as p:
   c,pg,errors=page(width);seed(pg,'mixed')
   pg.evaluate("add('hedge');render()")
   check('separate assessment and photo '+str(width),all(t in pg.inner_text('#req') for t in ['Free site visit','Patio','Photo review','Hedge trimming','For Lawn mowing only.','$107.84']) and not pg.is_checked('#card-consent') and pg.is_disabled('#card-continue') and pg.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+  # The thumbnail is optional. Without it the second child is the price, not the label.
+  pg.evaluate("document.querySelector('#sending img')?.remove()")
+  pg.add_style_tag(content=':root{--head:"DejaVu Sans",monospace;--body:"DejaVu Sans",monospace}')
+  check('price fits without image or web fonts '+str(width),pg.evaluate('''()=>{
+   const row=document.querySelector('#sending'),price=row.querySelector('.price');
+   return row.scrollWidth<=row.clientWidth && price.scrollWidth<=price.clientWidth+1 &&
+     price.getBoundingClientRect().right<=row.getBoundingClientRect().right && document.documentElement.scrollWidth<=innerWidth;
+  }'''))
   fill(pg);pg.check('#card-consent');pg.click('#card-continue');pg.wait_for_function('window.__nav.length===1')
   q=quotes(pg);check('one consent for mowing only '+str(width),len(q)==1 and q[0]['cardConsent']['pricedServices']==['mow'] and q[0]['book']==['patio'] and q[0]['check']==['hedge'] and not errors)
   c.close()
