@@ -637,4 +637,45 @@ await test('success with missing fresh card or changed property cannot release o
 await test('sync transport failure permits same-session recheck, not a second setup',async()=>{const p=await started();failAt='OnboardSync';assert.equal((await setup(p,'check')).body.state,'pending');failAt='';cardPresent=true;unblockCheck(p);assert.equal((await setup(p,'check')).body.state,'card_saved');assert.equal(opCount('OnboardSetup'),1);});
 await test('finish later does not claim provider cancellation; same setup can still verify',async()=>{const p=await started();assert.equal((await setup(p,'cancel')).body.state,'office_review');assert(stored(p.ref).cardSetup.customerDeferredAt);cardPresent=true;assert.equal((await setup(p,'check')).body.state,'card_saved');assert.equal(opCount('OnboardSetup'),1);});
 await test('strict Checkout URL validation',async()=>{assert(validHostedURL(hosted));for(const url of ['javascript:alert(1)','http://checkout.stripe.com/c/pay/test','https://checkout.stripe.com.evil.test/c/pay/x','https://evil@checkout.stripe.com/c/pay/x','https://checkout.stripe.com/other','https://checkout.stripe.com:444/c/pay/x'])assert(!validHostedURL(url),url);});
+function brokenMaster(){
+  let reads=0;
+  env.HW_AUTH_DB={prepare(){reads++;throw Error('simulated outage')}};
+  return ()=>reads;
+}
+for(const missing of [false,true])await test('Master '+(missing?'binding missing':'unreachable')+' keeps the lead without acting on the price',async()=>{
+  const p=instant(['mow']);
+  if(missing)delete env.HW_AUTH_DB;else brokenMaster();
+  const a=await quote(p),before=clone(stored(p.ref));
+  assert.equal(a.status,200);assert.match(before.priceCheck,/unverified/);
+  assert.equal(before.paidWorkHold.dispatchAllowed,false);
+  assert(!before.cardSetup&&!before.cardRetry&&!before.serverTotals&&!a.body.onboarding);
+  assert.equal(a.body.text,'skipped');assert.equal((await quote(p)).status,200);
+  assert.deepEqual(stored(p.ref),before);assert(!calls.length&&!envelope);
+});
+await test('Master outage keeps saved contact on hold and still allows withdrawal',async()=>{
+  const reads=brokenMaster(),p=payload({over:{kind:'partial',wantsCopy:true,copyEmail:'test@example.test',seq:1}});
+  assert.equal((await quote(p)).status,200);assert(stored(p.ref).held);assert.match(stored(p.ref).priceCheck,/unverified/);
+  assert((await quote({...p,wantsCopy:false,seq:2})).body.withdrawn);
+  assert(!stored(p.ref).copyEmail);assert.equal(reads(),1);assert(!calls.length&&!envelope);
+});
+await test('Commercial requests do not read Master, anonymous progress records the outage',async()=>{
+  const reads=brokenMaster(),p=payload({over:{kind:'commercial',property:{ad:'1 Test Lane',pc:'V9P 2M9'},wants:['Regular grounds maintenance']}});
+  assert.equal((await quote(p)).status,200);assert.equal(stored(p.ref).kind,'commercial');assert.equal(reads(),0);
+  const vid='Vabcdef1234';
+  assert((await quote({kind:'visit',vid,stage:'service',elapsedMs:6000})).body.ok);
+  assert.equal(stored(vid).priceList,'unverified');assert.equal(reads(),1);assert(!calls.length&&!envelope);
+});
+await test('First load enquiry has no price, calendar or card actions even if pricing recovers',async()=>{
+  const p=payload({over:{kind:'callback'}});
+  assert.equal((await quote(p)).status,200);const r=stored(p.ref);
+  assert(r.callbackOnly&&!r.lines.length&&!r.visit&&!r.cardSetup&&!r.paidWorkHold);assert.match(r.priceCheck,/unverified/);
+  assert(!calls.length&&!envelope);
+});
+await test('Master outage retains the requested visit without holding it twice',async()=>{
+  brokenMaster();
+  const visit=OCQ.visitWindows(P)[0], offer=P.offerings.find(o=>o.book&&!o.photo);
+  const p=payload({over:{lines:[{kind:'siteVisit',id:offer.id}],book:[offer.id],visit,cardConsent:null}});
+  for(let i=0;i<2;i++){const a=await quote(p);assert.equal(a.status,200);assert.equal(a.body.visitHeld,false);}
+  assert.equal(stored(p.ref).visit.held,false);assert(!files.has('leads/slots.json'));assert(!calls.length&&!envelope);
+});
 console.log(`${passed}/${passed+failed} actual handler checks passed; all provider and GitHub calls isolated`);process.exit(failed?1:0);

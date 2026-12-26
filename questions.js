@@ -24,7 +24,7 @@
       { id: 'growth', label: 'Growth since last trim', opts: [['reg', 'Regular', {}], ['over', 'Overgrown', { f: 1.4 }]], def: 'reg' },
     ] },
     mow: { svcs: [474902], qs: [
-      { id: 'grass', label: 'Grass length', opts: [['reg', 'Regular cut', {}], ['long', 'Long (first cut)', { f: 1.5 }]], def: 'reg' },
+      { id: 'grass', label: 'Cut type', opts: [['reg', 'Regular weekly cut', {}], ['biweekly','Every two weeks',{f:1.3}], ['long', 'Long (first weekly cut)', { f: 1.5 }]], def: 'reg' },
       { id: 'obst', label: 'Obstacles to trim around', opts: [['few', 'Few', {}], ['many', 'Many', { f: 1.2 }]], def: 'few' },
       { id: 'clip', label: 'Clippings', opts: [['mulch', 'Mulched', {}], ['bag', 'Bagged and removed', { f: 1.15 }]], def: 'mulch' },
     ] },
@@ -157,7 +157,12 @@
       if (q.sets) { if (qa[key] != null) { item.fo = item.fo || {}; item.fo[sid] = Object.assign(item.fo[sid] || {}, { [q.sets]: opt[0] }); } return; }
       if (q.item) { if (qa[key] != null && opt[0] !== 'auto') item[q.item] = opt[0]; else delete item[q.item]; }
       if (q.m) item.m[q.m] = +opt[0];
-      const fx = opt[2] || {};
+      const fx = {...(opt[2] || {})};
+      const factor = E.M?.fieldFactors?.[key+'.'+opt[0]];
+      if(Number.isFinite(factor)&&factor>0){
+        if(fx.f)fx.f=factor;
+        if(fx.tf)fx.tf=[fx.tf[0],factor];
+      }
       if (fx.f) item.qf[sid] = (item.qf[sid] || 1) * fx.f;
       if (fx.tf) { const [pre, f] = fx.tf; (s.tasks || []).forEach(t => { if (pre.some(p => t.startsWith(p))) { item.tf[sid] = item.tf[sid] || {}; item.tf[sid][t] = (item.tf[sid][t] || 1) * f; } }); }
       if (qa[key] == null) return; // defaults never override manual task/material choices

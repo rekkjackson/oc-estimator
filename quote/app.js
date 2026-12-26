@@ -205,7 +205,7 @@ const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w
 
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
-fetch('prices.json').then(r => r.json()).then(d => {
+fetch(['oc-quote.pages.dev','quote.outsideconcepts.ca'].includes(location.hostname)?'/api/master-release?view=quote':'prices.json',{cache:'no-store',signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)throw Error('price list unavailable');return r.json()}).then(d => {
   P = d; E = OCE.Engine(P);
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
@@ -231,7 +231,43 @@ fetch('prices.json').then(r => r.json()).then(d => {
   history.replaceState({ st: S.step, di: S.di }, '');
   render(); loadCardAvailability();
   if (clearRetiredReminder) { clearRetiredReminder = false; saveChoice(); }
-}).catch(() => { $('#app').innerHTML = `<div class="note">Prices didn't load. Please call <a href="tel:${TEL}">${PHONE}</a> or email <a href="mailto:${OFFICE}">${OFFICE}</a>.</div>`; });
+}).catch(showEnquiry);
+
+function showEnquiry() {
+  const root=$('#app');
+  const contact='<a href="tel:'+TEL+'">'+PHONE+'</a> or <a href="mailto:'+OFFICE+'">'+OFFICE+'</a>';
+  if(!API){root.innerHTML='<p>For pricing, contact '+contact+'.</p>';return;}
+  const ref=newRef();
+  root.innerHTML='<h1>Request a quote</h1><p>Instant pricing is temporarily unavailable. Leave your details and we’ll follow up.</p>'+
+    '<form id="enquiry"><label>Name<input required autocomplete="name" maxlength="120" name="nm"></label>'+
+    '<label>Phone or email<input required maxlength="160" name="reply"></label>'+
+    '<label>What would you like done?<textarea required maxlength="1800" name="nt"></textarea></label>'+
+    '<input type="text" hidden name="botcheck" autocomplete="off"><div id="tsbox"></div>'+
+    '<button type="submit" class="primary">Request a follow-up</button><p role="status"></p></form><p>Or contact '+contact+'.</p>';
+  const form=$('#enquiry'), status=form.querySelector('[role=status]'), submit=form.querySelector('button');
+  // The static copy is used only for the public spam check, never for a quote.
+  fetch('prices.json',{cache:'no-store'}).then(r=>r.json()).then(p=>{
+    if(form.isConnected){ P={online:{turnstileSiteKey:p.online?.turnstileSiteKey}}; tsInit(); }
+  }).catch(()=>{});
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    const field=n=>form.elements.namedItem(n).value.trim();
+    const reply=field('reply'), phone=phoneOK(reply), nm=field('nm'), nt=field('nt');
+    if(!nm||!nt||(!phone&&!EM_RE.test(reply))){status.textContent='Enter your name, a phone number or email, and a brief description.';return;}
+    submit.disabled=true;status.textContent='Sending…';
+    try{
+      const ts=P?.online?await tsToken():'';
+      const payload={kind:'callback',ref,contact:{nm,nt,...(phone?{ph:reply}:{em:reply})},ts,
+        botcheck:field('botcheck'),elapsedMs:Date.now()-T0,page:location.pathname};
+      const res=await fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
+      const receipt=await res.json();
+      if(!res.ok||!receipt.ok||receipt.ref!==ref)throw Error();
+      root.innerHTML='<h1>Request received</h1><p>We’ll follow up about your project. Your reference is '+esc(ref)+'.</p>';
+    }catch{status.textContent='We couldn’t confirm your request. Please try again or contact us below.';submit.disabled=false;}
+  };
+}
+
 
 function add(id, times) {
   S.dropped = (S.dropped || []).filter(x => x !== id);
@@ -798,10 +834,10 @@ function screenDetails(h, L) {
       return `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${l.check ? '' : `<em>${money(p.sell)}${each ? `<small>${each}</small>` : ''}</em>${s.tier === t ? '<i class="dl on">Your choice</i>' : d ? `<i class="dl">${d > 0 ? money(d) + ' more' : money(-d) + ' less'}${each}</i>` : ''}`}</button>`; }).join(''); })()}</div>`;
   if (a.tiers && !l.check) h += planCompare(o, s);
   if (a.freq) h += `<div class="q"><span class="l">How often?</span><div class="opts" role="group" aria-label="How often"><button data-freq="${o.id}" data-v="1w" aria-pressed="${l.freq !== '2w'}">Weekly · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '1w' }).sell)}</button><button data-freq="${o.id}" data-v="2w" aria-pressed="${l.freq === '2w'}">Every 2 weeks · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '2w' }).sell)}</button></div>
-    ${l.freq === '2w' ? `<p class="help">Every two weeks the grass is longer at each visit, so each visit is 1.3× the weekly price. No extra first-cut charge.</p>` : ''}</div>`;
+    ${l.freq === '2w' ? `<p class="help">Every two weeks the grass is longer at each visit, so each visit is ${o.biweekly}× the weekly price. No extra first-cut charge.</p>` : ''}</div>`;
   if (a.first) h += `<div class="q first"><span class="l">Is this the first cut of the season, or has it been more than two weeks?</span>
     <div class="opts" role="group" aria-label="First cut of the season"><button data-first="${o.id}" data-v="1" aria-pressed="${!(s.todo && s.todo.first) && !!l.first}">Yes, the grass is long</button><button data-first="${o.id}" data-v="0" aria-pressed="${!(s.todo && s.todo.first) && !l.first}">No, it's been cut recently</button></div>
-    <p class="help"><b>Regular visits ${money(l.sell)}.</b> For long grass, the first visit is ${money(l.firstSell || l.sell * 1.5)} (1.5×, once).</p></div>`;
+    <p class="help"><b>Regular visits ${money(l.sell)}.</b> For long grass, the first visit is ${money(l.firstSell || l.sell * o.firstCut)} (${o.firstCut}×, once).</p></div>`;
   if (!l.book && !l.check && o.per === 'visit') h += '<p class="help">Billed per visit.</p>';
   }
   h += `<div class="err small" id="dterr" role="alert"></div>` + included(o, s) + baBlock(baFor(o.id), 1, 'Our work');

@@ -1,6 +1,6 @@
 import { getOAuthToken, oauthConfigured, oauthOrigin } from '../_card-oauth.mjs';
 import { emailVerification } from '../_card-email.mjs';
-import PRICES from '../../quote/prices.json';
+import {currentPrices} from '../_master.mjs';
 import { cardEnabled, cardVisible, cardService, githubCardStore } from '../_card-onboarding.mjs';
 import { cardProvider, tokenReady } from '../_card-provider.mjs';
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','x-robots-tag':'noindex'}});
@@ -28,7 +28,7 @@ export async function onRequestPost({request,env}){
       const ip=request.headers.get('cf-connecting-ip')||'unknown',ck=new Request('https://rate.limit/card-onboarding/'+encodeURIComponent(ip));const old=await caches.default.match(ck),count=old?(Number(await old.text())||0)+1:1;await caches.default.put(ck,new Response(String(count),{headers:{'cache-control':'max-age=60'}}));if(count>20)return json({ok:false,state:'try_later'},429);
     }
     if(!await tokenReady(env))return json({ok:false,state:'try_later'},503);
-    const service=cardService({email:emailVerification(env,request),store:githubCardStore(env),hw:cardProvider(env),key:env.CARD_ON_FILE_KEY,priceList:PRICES.built});
+    const service=cardService({email:emailVerification(env,request),store:githubCardStore(env),hw:cardProvider(env),key:env.CARD_ON_FILE_KEY,priceList:(await currentPrices(env,request)).built});
     const out=await service(body);return json(out,out.ok?200:403);
   }catch{return json({ok:false,state:'try_later'},503);}
 }
