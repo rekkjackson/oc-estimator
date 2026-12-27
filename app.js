@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.26b';
+const APP_VERSION = '2026.12.26c';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -63,7 +63,7 @@ let CLIENT = false; // client is looking at the proposal: tabs and settings hidd
 let RET = null, saveTimer = null, CUST = null, CAL = null, LB = { examples: {}, reviews: {} }; // cached Homeworks customer list
 
 function blankJob() {
-  return { id: uid(), created: new Date().toISOString(), updated: new Date().toISOString(), title: '', status: 'draft',
+  return { id: uid(), priceBasis:freshBasis(), created: new Date().toISOString(), updated: new Date().toISOString(), title: '', status: 'draft',
     client: { name: '', email: '', phone: '', cell: '' }, prop: { street: '', city: 'Parksville', zip: '', notes: '' },
     wants: { text: '', tiles: [] }, notes: '',
     settings: Object.assign({ level: 1, crew: 2, minOn: true, hourly: 'flat' }, ls.get('oce-defaults', {})),
@@ -93,7 +93,7 @@ async function writeJob(j) {
   j.rev = old; const cur = r.stale, c = JSON.parse(JSON.stringify(j)); c.id = uid(); c.rev = 0; c.client.name = (c.client.name || 'Client') + ' (edited elsewhere)';
   ['hw', 'hwPending', 'issued', 'revising', 'override'].forEach(k => delete c[k]); if (c.status === 'sent' || c.status === 'verified') c.status = 'draft';
   await DB.put('jobs', c); known(c); jobs.push(c);
-  const i = jobs.indexOf(j); if (i >= 0) jobs[i] = cur; if (job === j) job = cur; known(cur);
+  const i = jobs.indexOf(j); if (i >= 0) jobs[i] = cur; if (job === j) job = cur; known(cur); if(!cur.priceBasis&&typeof priorBasis==='function'&&initialBasis)cur.priceBasis=priorBasis(initialBasis.prices,initialBasis.cal,cur.settings);
   toast('This estimate was changed somewhere else. Your version is kept beside it as "(edited elsewhere)".');
   if (typeof render === 'function') setTimeout(render, 0);
   return true;
@@ -135,7 +135,7 @@ async function recoveryBackup() {
     for (const j of jobs.concat([...PENDING.values()])) {
       if (!DELETED.has(j.id) && !all.some(x => x.id === j.id && JSON.stringify(x) === JSON.stringify(j))) all.push(j);
     }
-    const payload = {format:'oc-backup',v:1,recovery:true,partial,saved:new Date().toISOString(),app:APP_VERSION,jobs:all,photos,customers:CUST,calibration:CAL};
+    const payload = {format:'oc-backup',v:1,recovery:true,partial,saved:new Date().toISOString(),app:APP_VERSION,jobs:typeof backupInputs==="function"?backupInputs(all):all,photos,customers:CUST,calibration:CAL,pricebook:typeof PB==="function"?PB():{}};
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'})), a = document.createElement('a');
     a.href=url; a.download='oc-estimator-RECOVERY-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
     toast(partial?'Partial recovery file downloaded. Some stored data could not be read.':'Recovery file downloaded (including unsaved edits). Verify the file before closing.');
@@ -313,11 +313,67 @@ function tierWhat(it, t) {
   return n;
 }
 // calibration factors for a job: the same for its lines, crew sheet, delivery and travel (audit 05: they disagreed)
-const calFor = j => { if (!CAL || !j || j.settings.useCal === false) return null; const o = {}; for (const k in CAL.factors) o[k] = CAL.factors[k].f; return o; };
-const calMap = () => calFor(job);
-// prices you confirmed: your price list on this tablet, then this job's own confirmations on top
+// A tablet-wide list is an advisory reference only. Freeze existing effective inputs
+// once, outside the jobs store, so upgrading never edits or reprices saved records.
 const PB = () => ls.get('oce-pricebook', {});
-function mpFor(j) { const o = {}; const pb = PB(); for (const k in pb) o[k] = +pb[k].p; for (const k in ((j && j.mp) || {})) o[k] = +j.mp[k].p; return o; }
+const freshBasis = () => ({v:1,materials:{},factors:{},book:M?.built||'',legacy:false});
+function priorBasis(list,cal,settings) {
+  const b=freshBasis(); b.legacy=true;
+  for(const [k,x] of Object.entries(list||{})) if(E.MAT[k] && Number.isFinite(+x?.p) && +x.p>=0)
+    b.materials[k]={p:+x.p,d:String(x.d||'')};
+  for(const [k,x] of Object.entries(cal?.factors||{})) if(settings?.useCal!==false && Number.isFinite(x?.f)&&x.f>0) b.factors[k]=x.f;
+  return b;
+}
+let initialBasis, basisStorageIssue=false;
+async function preserveDraftInputs(){
+  const old=jobs.filter(j=>!j.priceBasis);
+  if(!old.length)return;
+  const slot='fieldBasis1';
+  try{
+    const stored=await DB.get('kv',slot);
+    initialBasis=stored?.v || {prices:PB(),cal:CAL};
+    if(!stored)await DB.put('kv',{id:slot,v:initialBasis});
+    basisStorageIssue=false;
+  }catch{basisStorageIssue=true;initialBasis ||= {prices:PB(),cal:CAL};}
+  for(const j of old)j.priceBasis=priorBasis(initialBasis.prices,initialBasis.cal,j.settings);
+}
+function basisOf(j){return j?.priceBasis || freshBasis()}
+function backupInputs(all){
+  return all.map(j=>j.priceBasis?j:{...j,priceBasis:priorBasis(initialBasis?.prices||PB(),initialBasis?initialBasis.cal:CAL,j.settings)});
+}
+const calFor=j=>{const o=basisOf(j).factors;return j?.settings?.useCal!==false && o && Object.keys(o).length ? o : null};
+const calMap=()=>calFor(job);
+function mpFor(j) {
+  const o={};
+  for(const [k,x] of Object.entries({...basisOf(j).materials,...j?.mp}))o[k]=+x.p;
+  return o;
+}
+function localInfo(j){
+  const b=basisOf(j),old=Object.keys(b.materials||{}).length||Object.keys(b.factors||{}).length;
+  const mismatched=b.book && b.book!==M.built;
+  if(!old&&!mismatched&&!basisStorageIssue&&!Object.keys(j.mp||{}).length)return '';
+  const master=TOT({...j,priceBasis:freshBasis(),mp:{},issued:null,status:'draft'},null,true),current=TOT(j);
+  return '<div class="flag"><b>Estimate price review</b><br>'+ (basisStorageIssue?'Local settings could not be preserved. Save a backup. ':'')+
+    (mismatched?'Created with '+esc(b.book)+'. ':'')+(old?'Earlier tablet inputs retained. ':'')+
+    (Object.keys(j.mp||{}).length?'Includes job-specific material inputs. ':'')+
+    'Estimate '+money(current.total)+' · same scope using current book without local price or calibration inputs '+money(master.total)+'. Both include GST.'+
+    (Object.keys(b.materials||{}).length?'<details><summary>Saved tablet rates</summary>'+Object.entries(b.materials).map(([k,v])=>esc(E.MAT[k]?.name||k)+' · '+money(v.p)+' / '+esc(E.MAT[k]?.unit||'unit')+' · '+esc(v.d||'date unknown')+'<br>').join('')+'</details>':'')+'</div>';
+}
+function acknowledgeBasis(j){
+ if(!j||!j.areas?.length)return true;
+ const b=basisOf(j);
+ if(!Object.keys(b.materials||{}).length&&!Object.keys(b.factors||{}).length&&!Object.keys(j.mp||{}).length&&(!b.book||b.book===M.built))return true;
+ const t=TOT(j);if(t.frozen)return true;
+ const ref=TOT({...j,priceBasis:freshBasis(),mp:{},issued:null,status:'draft'},null,true);
+ return window.confirm('Review local estimate inputs.\nThis estimate '+money(t.total)+' including GST.\nCurrent book for this scope '+money(ref.total)+' including GST.\nContinue using this estimate? No price release will be made.');
+}
+function allowJobPrice(id,next){
+  const old=TOT(job),copy={...job,mp:{...job.mp}};
+  if(next)copy.mp[id]=next;else delete copy.mp[id];
+  const revised=TOT(copy,null,true);
+  if(old.total===revised.total&&!old.frozen)return true;
+  return window.confirm('This edit affects this estimate only.\nCurrent total '+money(old.total)+'\nProposed total '+money(revised.total)+' including GST.\nApprove this draft change? No price release or order will be sent.');
+}
 const optsJ = (j, a) => ({ level: j.settings.level, hourly: j.settings.hourly, f: a.f, cal: calFor(j), mp: mpFor(j) });
 const opts = a => optsJ(job, a);
 // Plan fee (Derek, 2026-12-11, after the estimate history review: new customers quoted $10,000 or more closed 2 of 13).
@@ -384,7 +440,7 @@ function confidence(j) {
 }
 function confidence0(j) {
   const optsA = a => optsJ(j, a);
-  const ok = (j.tok || {}), mpJ = mpFor(j), pb = PB();
+  const ok = (j.tok || {}), mpJ = mpFor(j), pb = typeof basisOf==='function'?basisOf(j).materials||{}:PB();
   // dollar-weighted: labour hours at the base rate, materials at cost. 95% = every rate validated or checked, every price confirmed
   const LR = (M.rates && M.rates.Standard) || 80;
   let w = 0, h = 0, prov = 0, wd = 0, hd = 0;
@@ -408,7 +464,7 @@ function confidence0(j) {
       else if (p.ph) { const cal = (M.calibrated_services || []).includes(p.sid); const ts = (s.tasks || []).map(t2 => (E.T[t2] || {}).conf || 0.7); const qk = { 'sq ft': 'area', 'linear ft': 'len', count: 'count', zones: 'zones' }[s.unit]; add('svc:' + p.sid, s.name, p.ph, p.mode === 'tm' ? CONF_CHECKED : s.conf != null ? s.conf : cal ? 0.85 : ts.length ? ts.reduce((x, y) => x + y, 0) / ts.length : 0.7, p.rateReview?.q ?? (qk ? +((it.m || {})[qk]) || 0 : 0), p.rateReview?.unit || (s.unit === 'linear ft' ? 'lin ft' : s.unit), p.rateReview || {}); }
       (p.mats || []).forEach(m => { const mt = E.MAT[m.id]; if (!mt) return;
         const own = (j.mp || {})[m.id], entry = own || pb[m.id], outlier = materialOutlier(mt, mpJ[m.id]), reviewed = outlier && !!own && materialReviewOK(mt, own);
-        const confirmed = mpJ[m.id] != null && (!outlier || reviewed);
+        const confirmed = !!own && mpJ[m.id] != null && (!outlier || reviewed);
         if ((m.cost || 0) > 0 && !/INCLUDED/i.test(mt.status || '')) { const mc = outlier && !reviewed ? 0.7 : matConf(mt, confirmed); wd += m.cost * mc; hd += m.cost; }
         if (!(UNSURE.test(mt.status || '') || mt.landed == null || entry)) return;
         const e = mats[m.id] = mats[m.id] || { id: m.id, name: mt.name, unit: mt.unit, book: mt.landed, src: matSource(mt.status), status: mt.status, ord: 0, cost: 0, where: new Set(), confirmed, outlier, reviewed, review: reviewed ? own.review : null, price: mpJ[m.id] != null ? mpJ[m.id] : mt.landed, mine: own ? 'job' : pb[m.id] ? 'list' : '' };
@@ -525,7 +581,8 @@ async function restoreBackup(b) {
     const sg = sigOf(strip(src)), mine = jobs.find(x => x.id === src.id);
     if ((mine && sigOf(strip(mine)) === sg) || jobs.concat(stage.jobs).some(x => x.importOf && x.importOf.id === src.id && x.importOf.sig === sg)) { out.same++; continue; }
     const j = JSON.parse(JSON.stringify(src)), copy = !!mine || stage.jobs.some(x => x.id === src.id);
-    if (copy) { j.id = uid(); j.client.name = (j.client.name || 'Client') + ' (from backup)';
+    if(!j.priceBasis&&typeof priorBasis==='function')j.priceBasis=priorBasis(b.pricebook||{},b.calibration,j.settings);
+    if (copy) { delete j.supplyApproval;delete j.privateChoice;delete j.orderInputs; j.id = uid(); j.client.name = (j.client.name || 'Client') + ' (from backup)';
       ['hw', 'hwPending', 'issued', 'revising', 'override', 'tok'].forEach(k => delete j[k]); delete j.client.hwId; delete j.prop.hwPropId; if (j.status === 'sent' || j.status === 'verified') j.status = 'draft'; }
     j.importOf = { id: src.id, sig: sg }; j.rev = 0;
     for (const a of j.areas) {
@@ -545,6 +602,7 @@ async function restoreBackup(b) {
   for (const j of stage.jobs) { await DB.put('jobs', j); known(j); jobs.push(j); }
   await relinkPlants();
   if (b.customers && !CUST) { CUST = b.customers; await DB.put('kv', { id: 'customers', v: CUST }); }
+  if(typeof PB==='function' && typeof priorBasis==='function' && b.pricebook && !Object.keys(PB()).length)ls.set('oce-pricebook',priorBasis(b.pricebook,null,{}).materials);
   if (b.calibration && !CAL) { CAL = b.calibration; await DB.put('kv', { id: 'calib', v: CAL }); }
   return out;
 }
@@ -809,7 +867,8 @@ let JOBQ = '', DESIGN_IMPORTING = false, DESIGN_IMPORT_MESSAGE = '';
 function designImportMessage(msg) { DESIGN_IMPORT_MESSAGE = msg; const el = $('#designImportStatus'); if(el){el.textContent=msg;el.hidden=!msg;} }
 function vJobs() {
   const list = jobs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
-  return `<h1>Estimates</h1>
+  return `<h1>Estimates</h1><div data-book-status>${priceStatus()}</div>
+  ${jobs.length&&!(Date.now()-Date.parse(ls.get('oce-lastbackup',''))<604800000)?'<div class="flag">Save a backup of estimates and photos from this tablet. Keep it private.</div>':''}
   <div class="bar" style="margin-bottom:12px"><button data-act="newJob">New estimate</button><span class="btn o file">Import design measurements<input type="file" accept="application/json,.json" id="designIn" ${DESIGN_IMPORTING?'disabled':''}></span><button class="o" data-act="demoJob">Try a demo estimate</button>${jobs.length ? '<button class="o" data-act="jcOpen">Clean up</button>' : ''}</div>
   <p id="designImportStatus" role="status" class="mut" ${DESIGN_IMPORT_MESSAGE?'':'hidden'}>${esc(DESIGN_IMPORT_MESSAGE)}</p>
   ${list.length > 6 ? `<input type="search" id="jobFind" placeholder="Find a client or address" value="${esc(JOBQ)}" style="margin-bottom:10px">` : ''}
@@ -2024,7 +2083,7 @@ function crewSheet(j) {
     });
   });
   const ord = Object.values(order).filter(x => x.q > 0);
-  if (ord.length) blocks.push({ h: 1, t: 'Materials to order (whole job)', li: ord.map(x => `${x.name}: ${num(x.q, 2)} ${x.unit}`) });
+  if (ord.length) blocks.push({ h: 1, t: 'Material quantities · confirm costs in ATLAS before purchase', li: ord.map(x => `${x.name}: ${num(x.q, 2)} ${x.unit}`) });
   const lg = (tot.logi || []).filter(x => x.on && x.key !== 'travel' && !/fuel/i.test(x.label) && (x.sell > 0 || x.q > 0));
   if (lg.length) blocks.push({ h: 1, t: 'Deliveries and disposal', li: lg.map(x => `${x.label}: ${num(x.q, 2)} ${x.unit}`) });
   const head = { h: 1, t: 'Crew sheet', sub: [j.client.name, addrLine(j.prop, false)].filter(Boolean).join(' · '), li: [`${num(tot.ph, 1)} person-hours · about ${num(tot.crewDays, 1)} days for a crew of ${j.settings.crew}`].concat(j.prop.notes ? ['Property: ' + j.prop.notes] : []) };
@@ -2154,14 +2213,107 @@ function buildPayload() {
   };
 }
 
-// Job-only supplier confirmations. These do not set costs or trigger orders.
+// Planning evidence lives only on this device. Never pass it to pricing, proposals or Homeworks.
+let FIELD_PLAN=null;
+function bookSerial(){return Number(/-R(\d+)$/.exec(M.built)?.[1]||0)}
+function planningFor(){return FIELD_PLAN?.built===M.built && FIELD_PLAN?.edition===bookSerial()?FIELD_PLAN:null}
+function validatePlan(p){
+ const good=n=>Number.isFinite(n)&&n>0&&n<=1e6;
+ if(p?.format!=='oc-private-plan'||p.version!==1||!/^\d{4}-\d{2}-\d{2}$/.test(p.asOf)||!Number.isFinite(Date.parse(p.checked))||!p.rates||!p.packs||!Array.isArray(p.care)||!good(p.specs?.swap)||!good(p.specs?.prep))throw Error('Invalid planning data.');
+ for(const [id,x] of Object.entries(p.packs))if(!good(x.size)||typeof x.unit!=='string')throw Error('Invalid pack size.');
+ for(const [id,x] of Object.entries(p.rates))if(!good(x.price)||typeof x.unit!=='string'||typeof x.source!=='string')throw Error('Invalid supplier reference.');
+ for(const x of p.care)if(!Number.isSafeInteger(x.property)||!Number.isSafeInteger(x.series)||!Number.isSafeInteger(x.n)||x.n<3||x.n>8||x.cap!=null&&!good(x.cap)||!good(x.routine)||!['L','B'].includes(x.group)||!Array.isArray(x.monthly)||x.monthly.length!==12||x.monthly.some(f=>!Number.isFinite(f)||f<0||f>2))throw Error('Invalid service reference.');
+ if(p.built!==M.built||p.edition!==bookSerial())throw Error('Planning file is for a different price release. Check for updates first.');
+ return p;
+}
+async function importPlanning(file){
+ if(file.size>400000)throw Error('Choose the encrypted planning file from Master Connections.');
+ const env=JSON.parse(await file.text());
+ if(env.format!=='oc-private-plan-envelope'||!env.packet||!Number.isSafeInteger(env.packet.it)||env.packet.it<100000||env.packet.it>2000000)throw Error('Choose the encrypted planning file.');
+ const k=await DB.get('kv','pass');
+ if(!k?.v)throw Error('Unlock the price book on this tablet first.');
+ const plan=validatePlan(await openEnvelope(env.packet,k.v));
+ if(planningFor()&&(plan.asOf<FIELD_PLAN.asOf||Date.parse(plan.checked)<Date.parse(FIELD_PLAN.checked)))throw Error('A newer planning file is already loaded.');
+ await DB.put('kv',{id:'planEnvelope',v:env.packet});
+ FIELD_PLAN=plan;
+ toast('Private planning updated. Customer prices unchanged.');
+}
+async function restorePlanning(){
+ FIELD_PLAN=null;
+ try{
+  const [env,k]=await Promise.all([DB.get('kv','planEnvelope'),DB.get('kv','pass')]);
+  if(env?.v&&k?.v)FIELD_PLAN=validatePlan(await openEnvelope(env.v,k.v));
+ }catch{FIELD_PLAN=null}
+}
+function planSettings(){
+ const p=planningFor();
+ return '<div class="card"><h2>Private planning</h2><p class="mut">'+(p?'Master snapshot '+esc(p.asOf)+(Date.now()-Date.parse(p.checked)>30*86400000?' · reload from the Master':'')+' · '+Object.keys(p.rates).length+' dated costs · '+Object.keys(p.packs).length+' pack sizes · '+p.care.length+' service histories.':'Using book estimates. Open Master Connections, unlock field calculations and save the encrypted planning file.')+'</p><div class="bar"><a class="btn s o" href="https://oc-estimating-master.rekkjackson.chatgpt.site/#connections" target="_blank" rel="noopener noreferrer">Master Connections</a><label class="btn s file">Load planning file<input type="file" id="planIn" accept=".json,application/json"></label></div><p class="mut sm">Internal costs and labour only. Reload after a supplier update or a new price release.</p></div>';
+}
+function planningSummary(j,t,rows){
+ const p=planningFor(),notes=[],unknown=[],lines=t.areas.flatMap(a=>a.items.flatMap(x=>x.r.parts));
+ let cost=t.cost,hours=t.ph,purchases=0;
+ for(const r of rows){
+   const hist=p?.rates?.[r.mid];
+   const use=!!hist&&hist.unit===r.unit&&!r.entered&&!j.mp?.[r.mid]&&hist.price>0;
+   const rate=use?hist.price:r.rate;
+   if(!(rate>0)&&!r.waived){unknown.push(r.label);continue}
+   cost+=r.qty*(rate-(r.sourceRate||0));purchases+=r.buy*rate;
+   if(use)notes.push(r.label+' · '+money(rate)+' / '+r.unit+' · '+hist.source+' · confirm supplier terms');
+   if(r.entered)notes.push(r.label+' · '+(r.waived?'included':money(rate)+' / '+r.unit)+' · job cost only');
+ }
+ const one=lines.length===1?lines[0]:null;
+ const standard=one&&!one.extraHours&&!one.rateReview?.adjustment&&!(one.tasks||[]).some(x=>x.adjustment)&&!j.areas.some(a=>a.items.some(i=>i.extra?.length));
+ const swap=!!p&&standard&&one?.sid===474958&&one.unitQty===1&&!one.rateReview?.adjustment;
+ const lawn=!!p&&[474918,474919,474920,474921].every(id=>lines.filter(x=>x.sid===id&&x.unitQty===2000).length===1)&&lines.length===4;
+ const service=one&&([474904,474905,474906].includes(one.sid)?'B':one.sid===474902?'L':'');
+ const matches=p&&standard&&service?p.care.filter(x=>x.group===service&&x.property===j.prop?.hwPropId):[];
+ const ref=matches.length===1?matches[0]:null;
+ let delta=0,choice='';
+ if(swap){choice='Simple controller swap · '+num(p.specs.swap,2)+' h';delta=p.specs.swap-one.ph}
+ if(lawn){choice='Include separate surface cleanup · '+num(p.specs.prep,2)+' h';delta=p.specs.prep}
+ if(ref){
+   const m=+(j.planMonth||orderDay().slice(5,7));
+   const seasonal=ref.routine*ref.monthly[m-1],adjusted=Math.min(ref.cap||Infinity,ref.routine+seasonal);
+   choice='Use '+ref.n+' comparable visits · '+num(adjusted,2)+' h';delta=adjusted-one.ph;
+   notes.push('Series '+ref.series+' through '+ref.last+' · routine '+num(ref.routine,2)+' h + seasonal '+num(seasonal,2)+' h'+(ref.cap?' · cap '+ref.cap+' h':'')+'. Additional tasks stay separate.');
+ }
+ const key=choice?JSON.stringify([p.checked,j.prop?.hwPropId,choice,j.planMonth||orderDay().slice(5,7),j.areas.map(a=>[a.f,a.items]),one?.ph,t.ph]):'';
+ const active=!!key&&key===j.privateChoice;
+ if(active){cost+=delta*M.plan_cost;hours+=delta}
+ return {cost,hours,purchases,notes,unknown,choice,key,active,ref};
+}
+function privateCard(j,t){
+ if(CLIENT||!t||!t.areas)return '';
+ if(t.frozen)return '<div class="card"><h2>Issued estimate</h2>Original total preserved. New planning inputs are available on revisions.</div>';
+ try{
+  const p=planningFor(),rows=orderRows(j),v=planningSummary(j,t,rows),partial=v.unknown.length||blockCount(t)||!Number.isFinite(v.cost)||!Number.isFinite(v.hours)||rows.some(r=>r.badInput)||t.areas.some(a=>a.items.some(x=>x.r.assess||x.r.parts.some(y=>y.assess)));
+  const q=v.purchases;
+  const stale=p&&(Date.now()-Date.parse(p.checked)>30*86400000);
+  const metric=(k,v)=>'<div class="kv"><span>'+k+'</span><strong>'+v+'</strong></div>';
+  const mix=t.once>0&&t.visit>0;
+  const month= +(j.planMonth||orderDay().slice(5,7));
+  return localInfo(j)+'<div class="card"><h2>Private job forecast</h2><div class="mut sm">'+(p?'Master planning · '+esc(p.asOf)+(stale?' · refresh history':''):'Book inputs · load the private planning file in Settings')+'</div>'+
+    metric('Customer price before GST',money(t.pre))+metric('Planned labour',num(v.hours,2)+' person-hours')+
+    metric(partial?'Known costs only':'Expected direct cost',Number.isFinite(v.cost)?money(v.cost):'Check inputs')+
+    metric('Difference from book cost',partial?'Pending cost check':money(v.cost-t.cost))+
+    metric('Gross profit before overhead',partial?'Pending cost check':money(t.pre-v.cost))+
+    (rows.length?metric('Purchases before GST',v.unknown.length?'Quote needed':money(q)):'')+
+    (v.unknown.length?'<div class="flag">Missing costs · '+esc(v.unknown.join(', '))+'</div>':'')+
+    (mix?'<div class="mut sm">Includes one recurring visit and one-time work. Separate invoices can round GST differently.</div>':'')+
+    (v.ref?'<label>Planned month<select id="fieldMonth">'+Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'" '+(month===i+1?'selected':'')+'>'+new Date(2026,i,1).toLocaleString('en-CA',{month:'long'})+'</option>').join('')+'</select></label>':'')+
+    (v.choice?'<button class="s o" data-act="privateChoice">'+(v.active?'Undo · ':'')+esc(v.choice)+'</button>':'')+
+    v.notes.map(n=>'<p class="mut sm">'+esc(n)+'</p>').join('')+'<p class="mut sm">Planning only. Costs use material consumption. Purchase quantities include packs and stock. Dated costs are planning allowances until a job cost is entered. Confirm allowances before buying.</p></div>';
+ }catch{return '<div class="flag">Private forecast unavailable. Review costs before quoting.</div>'}
+}
+
+// Job-only supplier confirmations. Nothing in this section changes a selling line.
 const orderDay=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Vancouver'});
 function orderRows(j){
   const all=new Map();
   for(const a of j.areas||[])for(const it of a.items||[]){
     const result=E.priceItem(it,E.chosenTier(it),optsJ(j,a),PIDX);
     for(const part of result.parts||[])for(const m of part.mats||[]){
-      if(m.slot==='rental'||m.id==='LOG-002'||/INCLUDED/i.test(E.MAT[m.id]?.status||''))continue;
+      if(m.id==='LOG-002'||/INCLUDED/i.test(E.MAT[m.id]?.status||''))continue;
       const n=Number(m.ord??m.q);
       if(n===0&&!m.flag)continue;
       const label=[m.name||m.id||'Material',m.pot,m.size].filter(Boolean).join(' · ');
@@ -2169,18 +2321,47 @@ function orderRows(j){
       const price=m.landed??(n>0&&Number.isFinite(m.cost)?m.cost/n:null);
       const rate=Number.isFinite(price)&&price>0?+price.toFixed(7):null;
       const id=JSON.stringify([m.id,label,unit,rate]);
-      const row=all.get(id)||{id,label,unit,rate,qty:0,spec:[]};
+      const row=all.get(id)||{id,mid:m.id,label,unit,rate,qty:0,spec:[],rental:m.slot==='rental'};
       row.qty+=n;
-      row.spec.push([a.id,it.id,part.sid,n,m.flag||'',!!m.orderIn]);
+      row.spec.push([a.id,it.id,part.sid,n,m.flag||'',!!m.orderIn,E.chosenTier(it),m.q,it.m,it.cfg,it.sel,it.extra]);
       all.set(id,row);
     }
   }
-  return [...all.values()];
+  for(const x of TOT(j,null,true).logi||[]){
+    if(!x.on||!(x.q>0)||x.hrs||x.key==='travel')continue;
+    const id='logi:'+x.key;
+    const cost=Number(x.cost);
+    all.set(id,{id,mid:x.id,label:x.label,unit:x.unit,qty:x.q,rate:cost>0?cost/x.q:null,logistic:true,spec:[[id,x.id,x.why,x.q,'',x.sell]]});
+  }
+  return [...all.values()].map(r=>{
+    const rate=r.rate;
+    const key=JSON.stringify([r.id,r.spec,r.qty,j.client?.hwId,j.prop?.street,j.prop?.city,j.prop?.unit,j.prop?.hwPropId,M.built]);
+    const value=j.orderInputs?.[key];
+    const valid=n=>Number.isFinite(n)&&n>=0&&n<=1e6;
+    const saved=value&&valid(value.price)&&valid(value.stock)&&valid(value.pack)&&(value.price>0||r.logistic&&value.waived&&typeof value.why==='string'&&value.why.trim())?value:null;
+    r.inputKey=key;
+    r.stock=saved?.stock||0;
+    r.waived=!!(saved?.waived&&r.logistic&&saved?.why?.trim());
+    r.why=saved?.why||'';
+    if(r.waived)r.rate=0;
+    else if(saved?.price>0)r.rate=saved.price;
+    r.entered=!!saved;
+    r.badInput=!!value&&!saved;
+    r.sourceRate=rate;
+    const pack=typeof planningFor==='function'?planningFor()?.packs?.[r.mid]:null;
+    const size=pack?.unit===r.unit?pack.size:r.mid==='TUR-008'&&r.unit==='kg'?9:0;
+    r.pack=saved?.loose?0:saved?.pack||size||0;
+    const net=Math.max(0,r.qty-r.stock);
+    r.units=r.pack?Math.ceil(net/r.pack-1e-9):null;
+    r.buy=r.pack?r.units*r.pack:net;
+    r.left=Math.max(0,r.buy+r.stock-r.qty);
+    return r;
+  });
 }
 function reviewOrder(j,rows,day){
-  const key=JSON.stringify([j.id,j.client?.name,j.prop?.street,j.prop?.unit,j.prop?.city,M.built,rows]);
+  const key=JSON.stringify([j.id,j.client?.hwId,j.client?.name,j.prop?.street,j.prop?.unit,j.prop?.city,j.prop?.zip,j.prop?.hwPropId,M.built,rows]);
   const check=j.supplyApproval;
-  const invalid=rows.some(r=>!r.unit||!r.rate||!Number.isFinite(r.qty)||r.qty<=0||r.spec.some(x=>x[4]));
+  const invalid=rows.some(r=>r.badInput||!r.unit||(!r.waived&&!(Number.isFinite(r.rate)&&r.rate>0))||!Number.isFinite(r.qty)||r.qty<=0||!Number.isFinite(r.buy)||r.stock<0||r.spec.some(x=>x[4]));
   const approved=!!(!invalid&&rows.length&&check?.key===key&&check.source?.trim()&&check.date<=day&&check.until>=day);
   return {key,approved,invalid};
 }
@@ -2189,19 +2370,56 @@ function orderCard(j,compact=false){
   try{rows=orderRows(j);}catch{return '<div class="flag">Material costs unavailable. Review the estimate before a firm quote or purchase.</div>';}
   if(!rows.length)return '';
   const check=reviewOrder(j,rows,orderDay());
-  if(compact)return check.approved?'':'<div class="flag">Material costs are estimated. Review supplier prices before issuing a firm quote. Purchase confirmation is still required.</div>';
+  const missing=rows.filter(r=>!r.rate&&!r.waived).map(r=>r.label);
+  const warn=missing.length?'Quote required for '+esc(missing.join(', '))+'. ':'';
+  if(compact)return check.approved?'':'<div class="flag">'+warn+'Material costs are estimated. Review supplier prices before issuing a firm quote. Purchase confirmation is still required.</div>';
   const note=check.approved?'<b>Supplier confirmation recorded</b><div class="mut">'+esc(j.supplyApproval.source)+' · valid through '+esc(j.supplyApproval.until)+'</div>':
-    '<div class="flag"><b>Check material costs before a firm quote</b><br>Keep estimating with these allowances. Confirm the supplier prices before purchasing.</div>';
-  const detail=rows.map(r=>'<div class="it"><div class="n">'+esc(r.label)+'<div class="mut sm">'+esc(num(r.qty,3))+' '+esc(r.unit)+' · '+(r.rate?esc(new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD',maximumFractionDigits:5}).format(r.rate))+' / '+esc(r.unit):'Missing price')+'</div></div></div>').join('');
+    '<div class="flag"><b>Check material costs before a firm quote</b><br>'+warn+'Keep estimating. Confirm costs before purchasing.</div>';
+  const detail=rows.map((r,i)=>{
+    const units=esc(r.unit);
+    const rate=r.rate?esc(new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD',maximumFractionDigits:5}).format(r.rate))+' / '+units:r.waived?'Included · '+esc(r.why):'Quote required';
+    const pack=r.pack?'Buy '+r.units+' × '+esc(num(r.pack,3))+' '+units+' · '+num(r.left,3)+' '+units+' left':'Buy '+num(r.buy,3)+' '+units;
+    return '<div class="it"><div class="n"><b>'+esc(r.label)+'</b><div class="mut sm">'+num(r.qty,3)+' '+units+' · '+rate+'</div><div class="sm">'+(r.logistic||r.rental?'':pack+(r.stock?' · '+num(r.stock,3)+' on hand':'')+' · ')+(r.rate?money(r.buy*r.rate)+' purchase cost':'')+'</div>'+
+     (check.approved?'':'<button class="s o" data-act="orderEdit" data-i="'+i+'">'+(r.rental||r.logistic?'Review cost':'Cost, pack and stock')+'</button>')+'</div></div>';
+  }).join('');
   const hold=check.invalid||confidence(j).outliers.length||blockCount(TOT(j));
-  const confirm=hold?'<div class="flag">Resolve missing inputs and unusual unit prices first.</div>':
+  const confirm=hold?'<div class="flag">Resolve missing costs, measurements and unusual prices before confirming.</div>':
    '<label>Supplier and quote reference for all lines<input id="orderSource" maxlength="240" autocomplete="off" placeholder="Supplier, quote number or contact"></label>'+
    '<label>Valid through<input id="orderUntil" type="date" min="'+orderDay()+'"></label>'+
    '<div class="bar"><button class="s" data-act="orderOK">Confirm costs for purchase</button></div>';
-  return '<div class="card"><h2>Material check</h2>'+note+'<details><summary>Review '+rows.length+' material '+(rows.length===1?'line':'lines')+'</summary>'+detail+
-    '<p class="mut sm">Check quantities, unit costs, availability and delivery with your suppliers. If a cost differs, review it in Pricing confidence first. This check stays on this job. No order is sent and no customer price changes.</p>'+
+  return '<div class="card"><h2>Material check</h2>'+note+'<details'+(missing.length?' open':'')+'><summary>Review '+rows.length+' material line'+(rows.length===1?'':'s')+'</summary>'+detail+
+    '<p class="mut sm">Verify units, pack sizes, stock, rental terms and delivery. Purchase costs stay private. No order is sent and no customer price changes.</p>'+
     (check.approved?'<button class="s o" data-act="orderClear">Withdraw confirmation</button>':confirm)+'</details></div>';
 }
+async function orderEdit(i){
+  const j=job,r=orderRows(j)[i]; if(!r)return;
+  const raw=window.prompt(r.label+' · supplier cost per '+r.unit+' before GST.'+(r.logistic?' Enter 0 only for included or waived charges.':'')+' This is private and will not change the customer total.',String(r.rate??''));
+  if(raw===null)return;
+  const valid=(v,min)=>v.trim()!==''&&Number.isFinite(+v)&&+v>=min&&+v<=1e6;
+  if(!valid(raw,0)||(+raw===0&&!r.logistic))return toast('Enter a positive unit cost.');
+  const v={price:+raw,stock:0,pack:0};
+  if(!v.price){
+    const why=window.prompt('Who confirmed this charge is included or waived?');
+    if(!why||why.trim().length<3)return toast('Enter a reference for the included cost.');
+    v.waived=true;v.why=why.trim().slice(0,180);
+  }else if(r.sourceRate>0&&(v.price>2*r.sourceRate||v.price<r.sourceRate/2)){
+    if(!window.confirm('Check units. '+money(v.price)+' per '+r.unit+' versus '+money(r.sourceRate)+' in the book. Confirm the unit cost?'))return;
+  }
+  if(!r.logistic&&!r.rental){
+    const pack=window.prompt('Units per pack in '+r.unit+'. Use 0 for loose quantities.',String(r.pack));
+    if(pack===null)return;
+    const stock=window.prompt('Available on hand in '+r.unit+' for this job only.',String(r.stock));
+    if(stock===null)return;
+    if(!valid(pack,0)||!valid(stock,0)||(+pack>0&&+pack<0.0001))return toast('Check pack size and stock.');
+    v.pack=+pack;v.stock=+stock;v.loose=!v.pack;
+  }
+  if(job!==j||r.inputKey!==orderRows(j)[i]?.inputKey)return toast('Scope changed. Check this line again.');
+  const prev=j.orderInputs,approval=j.supplyApproval;
+  j.orderInputs={...prev,[r.inputKey]:v}; delete j.supplyApproval;touch();
+  if(!await flushSave()){j.orderInputs=prev;j.supplyApproval=approval;touch();toast('Could not save the purchase check.');}
+  if(job===j){rerenderKeepScroll();const details=$('details:has([data-act="orderEdit"])');if(details)details.open=true;}
+}
+
 async function confirmOrder(clear){
   const j=job,day=orderDay(),rows=orderRows(j),check=reviewOrder(j,rows,day);
   if(!clear){
@@ -2226,7 +2444,7 @@ function vSend() {
     [job.areas.some(a => a.items.length) || job.plan === 'charge', 'At least one item'], [!nBlock, nBlock ? `${nBlock} missing ${nBlock > 1 ? 'entries' : 'entry'}` : 'All measurements entered'],
   ];
   const nPhotos = job.areas.reduce((a, x) => a + x.photos.length, 0);
-  return `<h1>Review and send</h1>${nBlock ? `<div class="flag big">${nBlock} missing ${nBlock > 1 ? 'entries' : 'entry'}. Tap one below to go straight to it.</div>` : ''}
+  return `<h1>Review and send</h1><div data-book-status>${priceStatus()}</div>${nBlock ? `<div class="flag big">${nBlock} missing ${nBlock > 1 ? 'entries' : 'entry'}. Tap one below to go straight to it.</div>` : ''}
   <div class="grid"><div class="card"><h2>Checklist</h2>${checks.map(([ok, l]) => `<div class="it"><div class="n">${esc(l)}</div><span class="tag ${ok ? '' : 'w'}">${ok ? 'OK' : 'Check'}</span></div>`).join('')}
     ${issuesHtml(t)}${(t.issues || []).some(x => !BLOCK.test(x.msg)) ? `<details class="notes"><summary class="mut sm">Notes (${(t.issues || []).filter(x => !BLOCK.test(x.msg)).length})</summary>${issuesHtml({ issues: t.issues.filter(x => !BLOCK.test(x.msg)) }, true)}</details>` : ''}</div>
   ${totalsCard(t)}</div>
@@ -2234,6 +2452,7 @@ function vSend() {
     <div class="mut sm" style="margin-top:6px">For a new customer whose project is likely over $10,000 or needs a drawn plan or phases. The visit stays free: give a price range first. <b>Charge</b> it on its own estimate for the plan and proposal. <b>Credit</b> it on the project estimate once it is paid.</div></div>
   <div class="card"><h2>Winter rate</h2><div class="seg">${[['', 'Off'], ['on', `${Math.round(WINTER_PCT * 100)}% off`]].map(([v, l]) => `<button class="${(job.winter ? 'on' : '') === v ? 'on' : ''}" data-act="winter" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="mut sm" style="margin-top:6px">For slow-season work: ${Math.round(WINTER_PCT * 100)}% off the work, disposal and travel, in exchange for flexible scheduling between November and March, on dry days that suit the crew. Shows on the client's estimate as its own line, with the terms.</div></div>
+  ${privateCard(job,t)}
   ${orderCard(job)}
   <div class="card"><h2>Send to Homeworks</h2>
     <label>Estimate title<input data-title value="${esc(job.title || autoTitle(job))}" placeholder="Landscape estimate"></label>
@@ -2292,7 +2511,7 @@ function vConf() {
     <label>Reason for sending under 95%<textarea data-ovr rows="2" placeholder="e.g. Client needs a ballpark today; prices to be confirmed with Sharecost before booking">${esc(OVR_TXT)}</textarea></label>
     <div class="bar"><button class="s o" data-act="sendOverride" ${c.outliers.length ? 'disabled' : ''}>Send anyway</button></div></div>` : ''}
   <div class="card"><div class="confhead"><div class="big ${pc >= 95 ? 'g' : pc >= 85 ? 'y' : 'r'}">${pc}%</div><div><div class="meter lg"><span style="width:${pc}%" class="${pc >= 95 ? 'g' : pc >= 85 ? 'y' : 'r'}"></span>${pj > pc ? `<i style="left:${pj}%"></i>` : ''}</div>
-    <div class="mut sm" style="margin-top:6px">${c.open ? `${c.open} thing${c.open > 1 ? 's' : ''} to check.${pj > pc ? ` Checking these and confirming the prices takes this to about ${pj}%.` : ''}${atStake ? ` ${money0(atStake)} of materials are on prices you have not confirmed.` : ''}` : 'Every rate and price on this estimate has been checked or confirmed.'}</div></div></div>
+    <div class="mut sm" style="margin-top:6px">${c.open ? `${c.open} thing${c.open > 1 ? 's' : ''} to check.${pj > pc ? ` Checking these and confirming the prices takes this to about ${pj}%.` : ''}${atStake ? ` ${money0(atStake)} of materials are on prices you have not confirmed.` : ''}` : 'Rate review complete. Check purchase status separately above.'}</div></div></div>
     <div class="mut sm">Based on ${num(c.hours, 1)} person-hours. Labour rates under 95% are not yet validated against job history: check each one on site. Every rate checked and every price confirmed takes a job to 95% or more. Material prices marked below come from allowances, published lists or web estimates rather than a supplier quote.</div></div>
 
   ${(() => {
@@ -2325,9 +2544,9 @@ function vConf() {
       <div class="mut sm">${num(x.ord, 2)} ${esc(x.unit)} · ${x.book != null ? 'book ' + money(x.book) + '/' + esc(x.unit) : 'no book price'}${x.confirmed ? ' · using ' + money(x.price) + '/' + esc(x.unit) : ''} · ${money0(x.cost)} cost · ${esc(x.where.join(', '))}</div></div>
       ${x.outlier ? `<div class="flag">${x.reviewed ? 'Unusual unit price reviewed for this estimate only.' : 'Unit price needs review: ' + money(x.price) + '/' + esc(x.unit) + ' vs book ' + money(x.book) + '/' + esc(x.unit) + '. Check whether this is a pack, roll or total price.'}</div>` : ''}
       <div class="mpin"><input type="number" inputmode="decimal" step="0.01" min="0" placeholder="${x.book != null ? (+x.book).toFixed(2) : 'price'}" data-mpv="${esc(x.id)}" value="${x.mine ? (+x.price).toFixed(2) : ''}" aria-label="Supplier price per ${esc(x.unit)}"><span class="mut sm">/${esc(x.unit)}</span>
-      <button class="s" data-act="mpSet" data-id="${esc(x.id)}">Confirm</button>${x.mine === 'job' ? `<button class="s o" data-act="mpSave" data-id="${esc(x.id)}" ${x.outlier ? 'disabled' : ''}>Save to price list</button><button class="s o" data-act="mpClear" data-id="${esc(x.id)}">Clear</button>` : x.mine === 'list' ? `<button class="s o" data-act="mpForget" data-id="${esc(x.id)}">Remove from list</button>` : ''}</div></div>`).join('') : '<div class="mut">None. Every material on this estimate has a firm price.</div>'}
-  <div class="mut sm" style="margin-top:6px">Confirm puts the supplier's price on this estimate only, and the total updates. Save to price list uses it on every estimate on this tablet. Enter the supplier price per displayed unit, not per pack, roll or total order. Leave empty and tap Confirm only if the book unit price is verified. Prices outside half to twice the book price need a reason and stay estimate-only.</div></div>
-  ${(() => { const pb = PB(), ks = Object.keys(pb); return ks.length ? `<div class="card"><h2>Your price list</h2>${ks.map(k => { const mt = E.MAT[k] || { name: k, unit: '' }; return `<div class="kv"><span>${esc(mt.name)} <span class="mut sm">${esc(pb[k].d || '')}</span></span><span>${money(pb[k].p)}/${esc(mt.unit)} <button class="s o" data-act="mpForget" data-id="${esc(k)}">Remove</button></span></div>`; }).join('')}<div class="mut sm">Also listed in the internal notes sent to Homeworks, so the workbook can be updated.</div></div>` : ''; })()}`;
+      <button class="s" data-act="mpSet" data-id="${esc(x.id)}">Confirm</button>${x.mine === 'job' ? `<button class="s o" data-act="mpSave" data-id="${esc(x.id)}" ${x.outlier ? 'disabled' : ''}>Save to price list</button><button class="s o" data-act="mpClear" data-id="${esc(x.id)}">Clear</button>` : x.mine === 'list' ? `<span class="mut sm">Retained from earlier tablet settings</span>` : ''}</div></div>`).join('') : '<div class="mut">No further book rates to review. Confirm purchase costs separately.</div>'}
+  <div class="mut sm" style="margin-top:6px">Confirm puts the supplier's price on this estimate only, and the total updates. Save to price list keeps a reference on this tablet. New estimates use the released book. Enter the supplier price per displayed unit, not per pack, roll or total order. Leave empty and tap Confirm only if the book unit price is verified. Prices outside half to twice the book price need a reason and stay estimate-only.</div></div>
+  ${(() => { const pb = PB(), ks = Object.keys(pb); return ks.length ? `<div class="card"><h2>Your price list</h2>${ks.map(k => { const mt = E.MAT[k] || { name: k, unit: '' }; return `<div class="kv"><span>${esc(mt.name)} <span class="mut sm">${esc(pb[k].d || '')}</span></span><span>${money(pb[k].p)}/${esc(mt.unit)} <button class="s o" data-act="mpForget" data-id="${esc(k)}">Remove</button></span></div>`; }).join('')}<div class="mut sm">For reference only. These entries cannot update a price release.</div></div>` : ''; })()}`;
 }
 // service area: a fixed list (travel fees come from it); "Other" types a community outside the usual area
 const TOWNS = ['Nanoose Bay', 'Fairwinds', 'Parksville', 'Qualicum Beach', 'Lantzville', 'Nanaimo', 'Errington', 'Coombs'];
@@ -2348,9 +2567,9 @@ function vSettings() {
   <div class="card"><h2>Client view</h2><div class="mut">Opening Present hides the tabs and settings so the client only sees the proposal. Tap Done in the corner and enter this PIN to get back.</div>
     <label>PIN (4 digits)<input data-exitpin inputmode="numeric" maxlength="4" pattern="[0-9]{4}" value="${esc(exitPin())}"></label></div>
   ${Object.keys(PP.credits || {}).length ? `<div class="card"><h2>Photo credits</h2><div class="mut sm">Photos from outside sources and their licences. Not shown to clients.</div>${photoCredits(Object.keys(PP.credits))}</div>` : ''}
-  <div class="card"><h2>Calibration from real jobs</h2><div class="mut">${CAL ? `${Object.keys(CAL.factors).length} services calibrated from Homeworks hours, saved ${esc(new Date(CAL.saved).toLocaleString('en-CA'))}. Budgeted hours (and the price of hour-built work) are scaled by each factor.` : 'No calibration yet. Run the calibration report on the Send page in Claude, save the file, and load it here.'}</div>
-    ${CAL ? `<table class="tbl" style="margin-top:8px"><thead><tr><th>Service</th><th class="num">Jobs</th><th class="num">Factor</th></tr></thead><tbody>${Object.entries(CAL.factors).map(([k, v]) => `<tr><td>${esc((E.S[k] || {}).name || k)}</td><td class="num">${v.n}</td><td class="num">×${num(v.f, 2)}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${job && CAL ? `<label style="margin-top:12px">Use calibration on this estimate</label>${seg('useCal', [[true, 'On'], [false, 'Off']])}` : ''}
+  <div class="card"><h2>Calibration from real jobs</h2><div class="mut">${CAL ? `${Object.keys(CAL.factors).length} services calibrated from Homeworks hours, saved ${esc(new Date(CAL.saved).toLocaleString('en-CA'))}. For reference only. New estimates use the released book.` : 'No calibration yet. Run the calibration report on the Send page in Claude, save the file, and load it here.'}</div>
+    ${CAL ? `<table class="tbl" style="margin-top:8px"><thead><tr><th>Service</th><th class="num">Jobs</th><th class="num">Factor</th></tr></thead><tbody>${Object.entries(CAL.factors).map(([k, v]) => `<tr><td>${esc((E.S[k] || {}).name || k)}</td><td class="num">${esc(v.n)}</td><td class="num">×${num(v.f, 2)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${job && Object.keys(basisOf(job).factors||{}).length ? "Earlier calibration retained for this estimate." : ""}
     <div class="bar"><span class="btn o file">Load calibration file<input type="file" accept="application/json,.json" id="calIn"></span></div></div>
   <div class="card"><h2>Homeworks customers</h2><div class="mut">${CUST ? `${CUST.list.length} customers, saved ${esc(new Date(CUST.saved).toLocaleString('en-CA'))}.` : 'No customer list on this tablet yet.'} With Homeworks connected, the list refreshes by itself on the Client screen (every 10 minutes). Offline, it uses the last copy.</div>
     <div class="bar"><button class="o" data-act="custRefresh">Refresh from Homeworks now</button><span class="btn o file">Load customer list file<input type="file" accept="application/json,.json" id="custIn"></span></div></div>
@@ -2369,7 +2588,7 @@ function vSettings() {
     <label>Client reviews <span class="mut sm">(one per line: quote | first name | town)</span><textarea data-co="reviews" rows="4" placeholder="They left the yard cleaner than they found it. | Sandra | Qualicum Beach">${esc(CO().reviews || '')}</textarea></label></div>
   <div class="card"><h2>Satellite map</h2><div class="mut">${M.map_key ? 'Company Esri key is built into the price data.' : 'No company key in the price data.'}</div><label style="margin-top:8px">Override key (optional)<input id="mapKey" value="${esc(ls.get('oce-mapkey', ''))}" autocomplete="off" spellcheck="false" placeholder="Leave blank to use the company key"></label></div>
   <div class="card"><h2>App update</h2><div class="mut sm">App ${APP_VERSION}. If the app will not update, save your work, close other ATLAS tabs and use the recovery page. It only refreshes app files, not estimates.</div><div class="bar"><button class="s o" data-act="appCheckUpdate">Check for app update</button><a class="btn s o" href="update.html">Update recovery</a></div></div>
-  <div class="card"><h2>Price data</h2><div class="mut">Master ${esc(M.version)} built ${esc(M.built)} · ${M.services.length} services · ${M.tasks.length} tasks · ${M.materials.length} materials · ${M.rentals.length} rentals. Green Thumb ${esc(PL.stock_date)}, ${PL.rows.length} rows${PL.flag ? ' · ' + esc(PL.flag) : ''}. App ${APP_VERSION}.</div>
+  ${planSettings()}<div class="card"><h2>Price data</h2><div data-book-status>${priceStatus()}</div><p><span id="photoReady">${esc(photoState())}</span> <button class="s o" data-act="warmPhotos">Retry photos</button></p><div class="mut">Master ${esc(M.version)} built ${esc(M.built)} · ${M.services.length} services · ${M.tasks.length} tasks · ${M.materials.length} materials · ${M.rentals.length} rentals. Green Thumb ${esc(PL.stock_date)}, ${PL.rows.length} rows${PL.flag ? ' · ' + esc(PL.flag) : ''}. App ${APP_VERSION}.</div>
     <div class="bar"><button class="o" data-act="refreshData">Check for updates</button><button class="o" data-act="designInventory">Export design material inventory</button></div><div class="mut sm">The design inventory includes Master material and service references only, with no prices, credentials or client records. Updates need a connection; saved pricing works offline.</div></div>`;
 }
 
@@ -2610,7 +2829,7 @@ function render() {
   catch (err) { console.error(err); $('#main').innerHTML = `<div class="card"><h2>Something went wrong on this screen</h2><div class="flag">${esc(err && err.message || err)}</div><div class="mut">Your estimate is saved. Go back and try again; if it repeats, send me a screenshot.</div><div class="bar"><button data-act="go" data-v="site">Back to site</button><button class="o" data-act="go" data-v="jobs">Estimates</button></div></div>`; }
   if (view !== 'present' && CLIENT) { CLIENT = false; ls.set('oce-client', null); }
   document.body.classList.toggle('client', CLIENT);
-  nav(); updateHeader(); hydratePhotos(); fitCheckSoon();
+  nav(); updateHeader(); hydratePhotos(); fitCheckSoon(); dataIssueBar();
   if (sheet) renderSheet(); else $('#sheet').hidden = true;
 }
 const LOCK_ON = () => location.hash !== '#selftest' || ls.get('oce-locktest', false);
@@ -2659,6 +2878,7 @@ function setPath(obj, path, v) { const k = path.split('.'); let o = obj; while (
 
 // ================= EVENTS =================
 async function doSendHW() {
+      if(!acknowledgeBasis(job))return;
       if (!(await flushSave())) { toast('Save failed. Resolve local storage or save a recovery file before transferring to Homeworks.'); return; }
       // the Claude page holds the Homeworks login: save the file, then open the page with it
       if (blockCount(TOT(job))) { view = 'send'; render(); toast('Fix the missing entries first'); return; }
@@ -2680,7 +2900,7 @@ document.addEventListener('click', async e => {
   if (CLIENT && view === 'present' && !['cvAll', 'cvPick', 'cvSel', 'cvAdd', 'print', 'pinOpen', 'pinKey', 'pinDel', 'pinCancel'].includes(a)) return; // the client can pick options and finishes, nothing else
   const A = area(), it = itemOf();
   switch (a) {
-    case 'go': if(d.v==='present'&&job?.designImport&&OCDesignImport.unresolved(job)){view='site';render();toast('Review all imported design items first');break} if(d.v==='present'&&job&&orderCard(job,true)&&!window.confirm('Material costs are still estimates. Confirm supplier terms before making a firm offer. Continue to presentation?'))break; view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) { CLIENT = true; ls.set('oce-client', job && job.id); } window.scrollTo(0, 0); render(); break;
+    case 'go': if(d.v==='present'&&!acknowledgeBasis(job))break; if(d.v==='present'&&job?.designImport&&OCDesignImport.unresolved(job)){view='site';render();toast('Review all imported design items first');break} if(d.v==='present'&&job&&orderCard(job,true)&&!window.confirm('Material costs are still estimates. Confirm supplier terms before making a firm offer. Continue to presentation?'))break; view = d.v; RET = null; sheet = null; if (d.v === 'present' && LOCK_ON()) { CLIENT = true; ls.set('oce-client', job && job.id); } window.scrollTo(0, 0); render(); break;
     case 'cityList': job.prop.cityOther = false; job.prop.city = ''; save(); render(); break;
     case 'pinOpen': sheet = { type: 'pin', v: '' }; render(); break;
     case 'pinKey': if (sheet && sheet.type === 'pin' && sheet.v.length < 4) { sheet.v += d.k; if (sheet.v.length === 4) { if (sheet.v === exitPin()) { CLIENT = false; ls.set('oce-client', null); sheet = null; view = 'site'; window.scrollTo(0, 0); render(); toast('Back in estimator view'); } else { sheet.v = ''; renderSheet(); toast('Wrong PIN'); } } else renderSheet(); } break;
@@ -2723,7 +2943,7 @@ document.addEventListener('click', async e => {
     case 'dupJob': { const src = jobs.find(j => j.id === d.id); const c = JSON.parse(JSON.stringify(src)); c.id = uid(); c.created = c.updated = new Date().toISOString(); c.status = 'draft'; c.client.name = (c.client.name || 'Client') + ' (copy)'; c.areas.forEach(x => { x.photos = []; x.hidePhotos = []; });
       // a copy is a new estimate: nothing sent, no override, no Homeworks customer or property until it is matched again (audit 07)
       ['hw', 'hwPending', 'issued', 'revising', 'override', 'title'].forEach(k => delete c[k]); delete c.client.hwId; delete c.prop.hwPropId;
-      delete c.tok; delete c.rateReviews; if (!(await createSavedJob(c))) break; toast('Copied without photos. Match the customer again before sending.'); render(); break; }
+      delete c.tok; delete c.rateReviews; delete c.supplyApproval; delete c.orderInputs; delete c.privateChoice; delete c.mp; c.priceBasis=freshBasis(); if (!(await createSavedJob(c))) break; toast('Copied without photos. Match the customer again before sending.'); render(); break; }
     case 'delJob': { if (!window.confirm('Delete this estimate from the tablet?')) return; const id = job.id; job = null; view = 'jobs'; await removeJobs([id]); render(); break; }
     case 'appCheckUpdate': { if (!navigator.onLine || !navigator.serviceWorker) { toast('App update needs an internet connection'); break; } try { const reg = await navigator.serviceWorker.getRegistration(); if (!reg) { toast('Open Update recovery'); break; } await reg.update(); if (reg.waiting) showUpdate(); else toast(reg.installing ? 'Downloading update: wait for the update banner' : 'No newer app update found. Use Update recovery if needed.'); } catch (err) { toast('Update check failed: ' + err.message + '. Use Update recovery.'); } break; }
     case 'retrySave': { const ok = await flushSave(); toast(ok ? 'Saved' : 'Still not saved: free some space on the tablet or keep the app open'); break; }
@@ -2813,6 +3033,9 @@ document.addEventListener('click', async e => {
       const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
       const a = document.createElement('a'); a.href=url; a.download='oc-master-rate-review.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000); break;
     }
+    case 'warmPhotos':warmPhotos();break;
+    case 'orderEdit':await orderEdit(+d.i);break;
+    case 'privateChoice':{const v=planningSummary(job,TOT(job),orderRows(job));job.privateChoice=v.active?'':v.key;touch();rerenderKeepScroll();break}
     case 'orderOK': await confirmOrder(false); break;
     case 'orderClear': await confirmOrder(true); break;
     case 'mpSet': { const inp = document.querySelector(`[data-mpv="${CSS.escape(d.id)}"]`), mt = E.MAT[d.id] || {}; const raw = inp && inp.value !== '' ? Number(inp.value) : mt.landed;
@@ -2828,10 +3051,10 @@ Convert any pack/roll price to the displayed unit first. If the unit price is co
         if (!reason || reason.trim().length < 8) { toast('Price not confirmed. Check the unit or enter a meaningful reason.'); break; }
         entry.review = { price: v, book: +mt.landed, unit: mt.unit, reason: reason.trim() };
       }
-      job.mp = job.mp || {}; job.mp[d.id] = entry; save(); toast(`${mt.name}: ${money(v)}/${mt.unit} confirmed for this job`); rerenderKeepScroll(); break; }
-    case 'mpSave': { const pb = PB(), x = (job.mp || {})[d.id]; if (x && materialOutlier(E.MAT[d.id] || {}, x.p)) { toast('Unusual prices stay estimate-only; review the Master separately.'); break; } if (x) { pb[d.id] = { p: x.p, d: x.d }; ls.set('oce-pricebook', pb); toast('Saved to your price list'); } rerenderKeepScroll(); break; }
-    case 'mpClear': { if (job.mp) delete job.mp[d.id]; save(); rerenderKeepScroll(); break; }
-    case 'mpForget': { const pb = PB(); delete pb[d.id]; ls.set('oce-pricebook', pb); if (job) save(); rerenderKeepScroll(); break; }
+      if(!allowJobPrice(d.id,entry))break; job.mp = job.mp || {}; job.mp[d.id] = entry; save(); toast(`${mt.name}: ${money(v)}/${mt.unit} confirmed for this job`); rerenderKeepScroll(); break; }
+    case 'mpSave': { const pb = PB(), x = (job.mp || {})[d.id]; if (x && materialOutlier(E.MAT[d.id] || {}, x.p)) { toast('Unusual prices stay estimate-only; review the Master separately.'); break; } if (x) { pb[d.id] = { p: x.p, d: x.d }; ls.set('oce-pricebook', pb); toast('Saved for reference only'); } rerenderKeepScroll(); break; }
+    case 'mpClear': { if(!allowJobPrice(d.id,null))break; if (job.mp) delete job.mp[d.id]; save(); rerenderKeepScroll(); break; }
+    case 'mpForget': { const pb = PB(); delete pb[d.id]; ls.set('oce-pricebook', pb); rerenderKeepScroll(); break; }
     case 'openItem': RET = null; itemId = d.id; tierTab = null; view = 'item'; window.scrollTo(0, 0); render(); break;
     case 'fixIssue': {
       const a = job.areas.find(y => y.id === d.a); if (a) areaId = a.id;
@@ -2959,7 +3182,7 @@ Convert any pack/roll price to the displayed unit first. If the unit price is co
       GATE = false; GATE_PASS = true; OVR_TXT = ''; await doSendHW(); break;
     }
     case 'sendHW': await doSendHW(); break;
-    case 'share': case 'download': {
+    case 'share': case 'download': { if(!acknowledgeBasis(job))break;
       if (a === 'share' && !isReady(TOT(job))) { view = 'send'; render(); toast('Fix the missing entries first'); break; }
       try {
         const f = await jobFile();
@@ -2974,7 +3197,7 @@ Convert any pack/roll price to the displayed unit first. If the unit price is co
       try {
         if (!(await flushSave())) { await recoveryBackup(); break; }
         const photos = await DB.all('photos'), all = await DB.all('jobs');
-        const data = JSON.stringify({ format: 'oc-backup', v: 1, saved: new Date().toISOString(), app: APP_VERSION, jobs: all, photos, customers: CUST, calibration: CAL });
+        const data = JSON.stringify({ format: 'oc-backup', v: 1, saved: new Date().toISOString(), app: APP_VERSION, jobs: backupInputs(all), photos, customers: CUST, calibration: CAL, pricebook: PB() });
         const f = new File([data], `oc-estimator-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
         if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: 'Estimator backup' });
         else { const u = URL.createObjectURL(f); const el = document.createElement('a'); el.href = u; el.download = f.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
@@ -2990,8 +3213,11 @@ Convert any pack/roll price to the displayed unit first. If the unit price is co
     case 'winter': job.winter = d.v === 'on'; save(); rerenderKeepScroll(); break;
     case 'saveDefaults': ls.set('oce-defaults', Object.assign({}, job ? job.settings : {})); toast('Saved as defaults'); break;
     case 'designInventory': {try{const data=OCDesignImport.masterInventory(M),f=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(f),a=document.createElement('a');a.href=url;a.download='oc-master-design-inventory.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Material and service inventory exported (no pricing).')}catch(e){toast(e.message)}break}
-    case 'refreshData': { const k = await DB.get('kv', 'pass').catch(() => null); if (!k || !k.v) { lockScreen('Enter the company passcode to update price data.'); return; }
-      try { await loadData(true); ls.set('oce-datasync', Date.now()); DATA_ISSUE = null; dataIssueBar(); toast('Price data checked: built ' + (M.built_at || M.built)); } catch (err) { if (err.code === 'pass') { lockScreen('The saved passcode did not open the latest price data. Enter the passcode.'); return; } toast('No connection. Using the saved copy.'); } render(); break; }
+    case 'refreshData': {
+      if(DATA_ISSUE==='pass'||DATA_ISSUE==='nopass'){if(await flushSave())lockScreen('Enter the company passcode to update price data.'); return}
+      if(await backgroundRefresh())toast('Price data checked · '+M.built);
+      else toast('Price check incomplete. Using the saved copy.');
+      break;}
   }
 });
 document.addEventListener('change', async e => {
@@ -3015,8 +3241,13 @@ document.addEventListener('change', async e => {
     catch (err) { toast(err.message && err.code === 'backup' ? err.message : 'That file is not an estimator backup'); }
     rerenderKeepScroll(); return;
   }
+  if(t.id==='planIn' && t.files?.[0]){
+    try{await importPlanning(t.files[0])}catch(err){toast(err instanceof SyntaxError?'Invalid planning file.':err.message||'Could not load planning file.')}
+    t.value='';rerenderKeepScroll();return;
+  }
+  if(t.id==='fieldMonth'&&job){job.planMonth=+t.value;delete job.privateChoice;touch();rerenderKeepScroll();return}
   if (t.id === 'calIn' && t.files && t.files[0]) {
-    try { const j = JSON.parse(await t.files[0].text()); if (j.format !== 'oc-calibration' || !j.factors) throw 0; CAL = { saved: j.saved, factors: j.factors }; await DB.put('kv', { id: 'calib', v: CAL }); toast(`Calibration loaded for ${Object.keys(j.factors).length} services`); }
+    try { const j = JSON.parse(await t.files[0].text()); if (j.format !== 'oc-calibration' || !j.factors||!Object.values(j.factors).every(x=>Number.isFinite(x?.f)&&x.f>0&&Number.isFinite(x.n))) throw 0; CAL = { saved: j.saved, factors: j.factors }; await DB.put('kv', { id: 'calib', v: CAL }); toast(`Calibration loaded for ${Object.keys(j.factors).length} services`); }
     catch (err) { toast('That file is not a calibration file from the Send page'); }
     rerenderKeepScroll(); return;
   }
@@ -3126,6 +3357,9 @@ async function decryptFile(url, pass, fresh) {
     else if(payload.serial!==0||payload.foundation!=='39a5b8881f4e8741e45a2fbbd7bcd1bc772125db73e0c4692585bf55ddcb5132')throw Error('Unknown edition');
   }
   const env = remote || await fetch(url, fresh ? { cache: 'reload' } : {}).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); if (fresh && r.headers.get('x-oce-fallback')) { const er = new Error('offline: saved copy'); er.code = 'offline'; throw er; } return r.json(); });
+  return openEnvelope(env,pass);
+}
+async function openEnvelope(env,pass){
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(env.salt), iterations: env.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   let gz;
@@ -3133,23 +3367,46 @@ async function decryptFile(url, pass, fresh) {
   const txt = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   return JSON.parse(txt);
 }
-async function loadData(fresh, passIn) {
-  let pass = passIn || null;
-  if (!pass) { const k = await DB.get('kv', 'pass').catch(() => null); pass = k && k.v; }
-  if (!fresh && !passIn) {
-    const m = await DB.get('kv', 'master').catch(() => null), p = await DB.get('kv', 'plants').catch(() => null);
-    if (m && p) { M = withCustom(m.v); PL = p.v; E = OCE.Engine(M); buildPlants(); return true; }
-  }
-  if (!pass) return false;
-  // both files are downloaded and checked before either replaces the working copy, then stored together in one write
-  const [m, p] = await Promise.all([decryptFile('data/master.enc', pass, fresh), decryptFile('data/plants.enc', pass, fresh)]);
-  if (!m || !Array.isArray(m.services) || !m.services.length || !m.rates || !p || (Array.isArray(p) ? !p.length : !Object.keys(p).length)) { const er = new Error('incomplete price data'); er.code = 'data'; throw er; }
-  try { OCE.Engine(withCustom(JSON.parse(JSON.stringify(m)))); } catch (err) { const er = new Error('price data would not load: ' + err.message); er.code = 'data'; throw er; }
-  await DB.putMany('kv', [{ id: 'pass', v: pass }, { id: 'master', v: m }, { id: 'plants', v: p }]);
-  M = withCustom(m); PL = p; E = OCE.Engine(M); buildPlants();
-  cacheTemplateImages();
-  return true;
+let RAW_BOOK='',refreshPending=null,DATA_ISSUE=null;
+function checkPair(m,p){
+ if(!m||!Array.isArray(m.services)||!m.services.length||!m.rates||!m.built||!Array.isArray(p?.cols)||!Array.isArray(p.rows)||!p.rows.length)throw Object.assign(Error('Incomplete price data'),{code:'data'});
+ if(M?.built&&bookSerial()>Number(/-R(\d+)$/.exec(m.built)?.[1]||0))throw Object.assign(Error('Older edition'),{code:'data'});
+ const b=withCustom(structuredClone(m)),engine=OCE.Engine(b);
+ if(!p.rows.every(r=>Array.isArray(r)&&typeof r[p.cols.indexOf('variety')]==='string'))throw Object.assign(Error('Invalid plant list'),{code:'data'});
+ return {b,engine};
 }
+function activatePair(m,p,test){
+ RAW_BOOK=JSON.stringify(m);M=test.b;PL=p;E=test.engine;buildPlants();CONF_MEMO.k=null;
+}
+async function fetchPair(pass,fresh){
+ const [m,p]=await Promise.all([decryptFile('data/master.enc',pass,fresh),decryptFile('data/plants.enc',pass,fresh)]);
+ const test=checkPair(m,p);
+ const changed=JSON.stringify(m)!==RAW_BOOK||JSON.stringify(p)!==JSON.stringify(PL);
+ const at=Date.now();
+ if(changed){
+  await DB.putMany('kv',[{id:'pass',v:pass},{id:'master',v:m},{id:'plants',v:p},{id:'verifiedAt',v:at}]);
+  activatePair(m,p,test);cacheTemplateImages();
+ }else{
+  const saved=await DB.get('kv','pass');
+  if(saved?.v!==pass)await DB.put('kv',{id:'pass',v:pass});
+ }
+ ls.set('oce-datasync',at);ls.set('oce-check-issue','');DATA_ISSUE=null;
+ return changed;
+}
+async function loadData(fresh,passIn){
+ let pass=passIn||null;
+ if(!pass){const k=await DB.get('kv','pass').catch(()=>null);pass=k?.v}
+ if(!fresh&&!passIn){
+  const [m,p]=await Promise.all(['master','plants'].map(id=>DB.get('kv',id).catch(()=>null)));
+  if(m&&p){
+    try{activatePair(m.v,p.v,checkPair(m.v,p.v));return true}catch{}
+  }
+ }
+ if(!pass)return false;
+ if(refreshPending)await refreshPending;
+ await fetchPair(pass,fresh);return true;
+}
+
 async function cacheTemplateImages() {
   try { const c = await caches.open('oce-img'); const imgs = [...new Set(M.services.map(s => s.img).filter(Boolean).concat(OCC.IMG_URLS || []))]; for (const k of await c.keys()) if (!k.url.includes('/icons/examples/') && !imgs.includes(k.url)) c.delete(k); const stale = Date.now() - (+ls.get('oce-imgsync', 0) || 0) > 12 * 3600 * 1000; if (navigator.onLine && stale) ls.set('oce-imgsync', Date.now()); for (const u of imgs) { if (!stale && await c.match(u)) continue; if (!navigator.onLine) continue; fetch(u, { mode: 'no-cors', cache: 'no-cache' }).then(r => c.put(u, r)).catch(() => { }); } } catch (e) { }
 }
@@ -3167,44 +3424,65 @@ function lockScreen(msg) {
 }
 // price data refresh. A failed decrypt is never taken as proof the passcode changed (the site can briefly serve an
 // old file after a release), so the saved passcode is kept and the problem is shown until it is fixed.
-let DATA_ISSUE = null;
-async function backgroundRefresh() {
-  if (!navigator.onLine) return;
-  const k = await DB.get('kv', 'pass').catch(() => null);
-  if (!k || !k.v) { DATA_ISSUE = 'nopass'; dataIssueBar(); return; }
-  try {
-    const [m, p] = await Promise.all([decryptFile('data/master.enc', k.v, true), decryptFile('data/plants.enc', k.v, true)]);
-    // a fresh pair that is incomplete or will not load is never promoted over the working copy (repair register 14)
-    if (!m || !Array.isArray(m.services) || !m.services.length || !m.rates || !p) throw Object.assign(new Error('incomplete price data'), { code: 'data' });
-    try { OCE.Engine(withCustom(JSON.parse(JSON.stringify(m)))); } catch (err) { throw Object.assign(new Error('price data would not load'), { code: 'data' }); }
-    DATA_ISSUE = null; dataIssueBar(); ls.set('oce-datasync', Date.now());
-    const changed = JSON.stringify(m) !== JSON.stringify(M) || JSON.stringify(p) !== JSON.stringify(PL); // any change in the stock list counts, not only its date or length
-    if (!changed) { if (view === 'jobs' && !sheet) rerenderKeepScroll(); return; }
-    await DB.putMany('kv', [{ id: 'master', v: m }, { id: 'plants', v: p }]);
-    M = withCustom(m); PL = p; E = OCE.Engine(M); buildPlants();
-    await relinkPlants(); // saved plants follow their pot into the new stock list
-    cacheTemplateImages();
-    if (!sheet) rerenderKeepScroll();
-    toast(`Price data updated (built ${M.built_at || M.built})`);
-  } catch (e) { if (e.code === 'pass') { DATA_ISSUE = 'pass'; dataIssueBar(); } }
+function priceStatus(){
+ const at=+ls.get('oce-datasync',0);
+ const issue=!navigator.onLine?'Offline · using saved rates':DATA_ISSUE==='pass'?'Check the saved passcode':DATA_ISSUE==='nopass'?'Unlock to check prices':DATA_ISSUE==='data'?'Incomplete or older update rejected':DATA_ISSUE==='store'?'Could not save update':DATA_ISSUE?'Price check failed · using saved rates':!at||Date.now()-at>86400000?'Price check overdue':'Price book checked';
+ const stamp=at?new Date(at).toLocaleString('en-CA',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'never';
+ return '<div class="'+(issue==='Price book checked'?'mut sm':'flag')+'" role="status"><b>'+esc(issue)+'</b> · '+esc(M.built)+' · release '+bookSerial()+' · last success '+esc(stamp)+' <button class="s o" data-act="refreshData">Check now</button></div>';
 }
-function dataIssueBar() {
-  const old = $('#dataBar'); if (old) old.remove();
-  if (!DATA_ISSUE) return;
-  const d = document.createElement('div'); d.id = 'dataBar'; d.className = 'updbar';
-  d.innerHTML = `<span>${DATA_ISSUE === 'pass' ? 'Price data could not update with the saved passcode.' : 'Price data is not updating on this tablet.'} Prices and banners may be out of date.</span><button class="s" id="dataFix">Enter passcode</button>`;
-  document.body.appendChild(d);
-  $('#dataFix').onclick = () => { d.remove(); lockScreen('Enter the company passcode to update price data.'); };
+function dataIssueBar(){
+ const old=$('#dataBar');if(old)old.remove();
+ if(!M||CLIENT||view==='present'||view==='settings'||view==='jobs'||view==='send'||!DATA_ISSUE&&navigator.onLine&&Date.now()-ls.get('oce-datasync',0)<=86400000)return;
+ const d=document.createElement('div');d.id='dataBar';d.innerHTML=priceStatus();$('#main')?.prepend(d);
 }
+function updateRatesStatus(){
+ document.querySelectorAll('[data-book-status]').forEach(el=>el.innerHTML=priceStatus());dataIssueBar();
+}
+function markPriceIssue(e){
+ DATA_ISSUE=e?.code==='pass'?'pass':e?.code==='nopass'?'nopass':e?.code==='data'?'data':/Quota|Storage|Transaction|AbortError/.test(e?.name||'')?'store':'network';
+ ls.set('oce-check-issue',DATA_ISSUE);updateRatesStatus();
+}
+async function backgroundRefresh(){
+ if(refreshPending)return refreshPending;
+ if(!navigator.onLine){updateRatesStatus();return false}
+ refreshPending=(async()=>{
+  try{
+   const k=await DB.get('kv','pass');
+   if(!k?.v)throw Object.assign(Error('No passcode'),{code:'nopass'});
+   const changed=await fetchPair(k.v,true);
+   if(changed){
+    await restorePlanning();await relinkPlants();
+    if(!sheet&&!CLIENT&&view!=='present')rerenderKeepScroll();
+    if(!CLIENT)toast('Price book checked · '+M.built);
+   }
+   updateRatesStatus();return true;
+  }catch(e){markPriceIssue(e);return false}
+ })();
+ try{return await refreshPending}finally{refreshPending=null}
+}
+window.addEventListener('offline',()=>{if(M)updateRatesStatus()});
+window.addEventListener('online',()=>{if(M){backgroundRefresh();warmPhotos()}});
+function warmPhotos(){
+ if(navigator.onLine&&navigator.serviceWorker?.controller)navigator.serviceWorker.controller.postMessage('photos');
+}
+if(typeof navigator!=="undefined"&&navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=>{
+ if(e.data?.type!=='atlas-photos'||CLIENT)return;
+ ls.set('oce-photo-ready',e.data);const el=$('#photoReady');if(el)el.textContent=photoState();
+});
+function photoState(){const r=ls.get('oce-photo-ready',null);return r?.release===APP_VERSION?r.done+' of '+r.total+' example photos saved offline':'Example photos download separately on Wi-Fi or mobile data.'}
+
 async function afterData() {
-  try { LB = await fetch('data/lookbook.json').then(r => r.json()); } catch (e) { LB = { examples: {}, reviews: {} }; }
-  try { PP = Object.assign({ pics: {}, themes: {}, pairs: [] }, await fetch('data/plantpics.json').then(r => r.json())); } catch (e) { PP = { pics: {}, themes: {}, pairs: [] }; }
-  try { PAL = await fetch('data/palette.json').then(r => r.json()); linkPalette(); } catch (e) { PAL = null; }
-  // offline: fetch every example photo once so they show without signal (the service worker stores them)
-  try { if (navigator.onLine) [...new Set(Object.values(LB.examples || {}).flat().map(x => x.img).filter(Boolean))].forEach(u => fetch(u).catch(() => { })); } catch (e) { }
+  const dataFile=(name,fallback)=>fetch('data/'+name+'.json').then(r=>r.json()).catch(()=>fallback);
+  [LB,PP,PAL]=await Promise.all([dataFile('lookbook',{examples:{},reviews:{}}),dataFile('plantpics',{}),dataFile('palette',null)]);
+  PP=Object.assign({pics:{},themes:{},pairs:[]},PP);
+  try{linkPalette()}catch{PAL=null}
+  warmPhotos();
   try { const c = await DB.get('kv', 'customers'); CUST = c ? c.v : null; } catch (e) { CUST = null; }
   try { const c = await DB.get('kv', 'calib'); CAL = c ? c.v : null; } catch (e) { CAL = null; }
   try { jobs = await DB.all('jobs'); jobs.forEach(known); } catch (e) { jobs = []; toast('Storage unavailable: estimates will not be saved'); }
+  await preserveDraftInputs();
+  await restorePlanning();
+  DATA_ISSUE=ls.get('oce-check-issue','');
   // Dec 2026: a cleanup's "Leaves and debris" answer now replaces the area's Condition instead of adding ×1.5 on top; re-apply saved answers once
   jobs.forEach(j => (j.areas || []).forEach(a => (a.items || []).forEach(it => { if (it.qa && it.qa['cleanup.debris'] != null && !it.fo) { try { OCQ.apply(it, E); } catch (e) { } } })));
   const cur = ls.get('oce-current', null); job = jobs.find(j => j.id === cur) || null;
@@ -3218,6 +3496,7 @@ window.addEventListener('error', e => { try { toast('Error: ' + (e.message || 'u
 window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e.reason && e.reason.message) || 'unknown')); } catch (x) { } });
 (async function boot() {
   if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.ready.then(warmPhotos).catch(()=>{});
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       // a new version: apply straight away unless someone is typing, otherwise offer it
       const offer = () => { if (!reg.waiting || !navigator.serviceWorker.controller) return; if (safeToReload()) applyUpdate(reg); else showUpdate(); };
@@ -3227,7 +3506,7 @@ window.addEventListener('unhandledrejection', e => { try { toast('Error: ' + ((e
       // Android resumes the app from the background without reloading: check every time it comes back
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().then(offer).catch(() => { }); if (M) backgroundRefresh(); } });
     }).catch(() => { });
-    let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (window.__oceUpdating && !reloaded) { reloaded = true; location.reload(); } });
+    let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { warmPhotos(); if (window.__oceUpdating && !reloaded) { reloaded = true; location.reload(); } });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
   // back from the Homeworks sign-in page: finish it before anything else, show the result once the app is open

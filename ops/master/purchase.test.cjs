@@ -5,7 +5,7 @@ const code=app.slice(app.indexOf('// Job-only supplier confirmations.'),app.inde
 const line={id:'FERT',name:'Product',unit:'kg',ord:2,landed:4,cost:8};
 const job={id:1,client:{name:'Sample'},prop:{street:'Mystreet'},issued:{number:'D1',tot:{pre:77}},areas:[{id:'Test',items:[{id:'1'},{id:'2'}]}]};
 let writes=0,allow=true,source='Account supplier quote 123',until='2099-01-01',storage=true,outliers=[];
-const ctx={job,M:{built:'baseline'},E:{priceItem:()=>({parts:[{sid:1,mats:[line]}]}),MAT:{},chosenTier:()=>1},optsJ:()=>({}),PIDX:{},esc:String,num:Number,
+const ctx={job,M:{built:'baseline'},E:{priceItem:()=>({parts:[{sid:1,mats:[line]}]}),MAT:{},chosenTier:()=>1},optsJ:()=>({}),PIDX:{},esc:String,num:Number,money:Number,
  confidence:()=>({outliers}),blockCount:()=>0,TOT:()=>({}),touch:()=>writes++,flushSave:async()=>storage,rerenderKeepScroll(){},toast(){},
  window:{confirm:()=>allow},$:s=>({value:s==='#orderSource'?source:until})};
 const ui=vm.runInNewContext(code+'\n;({orderRows,reviewOrder,orderCard,confirmOrder})',ctx);
