@@ -41,6 +41,49 @@ def go(pg, v):
     pg.wait_for_timeout(500)
 
 
+# Unconfirmed job materials require an explicit staff decision before Present.
+# Scope the handler to a single press. Never approve a different dialog or
+# record supplier confirmation to get a proposal test past this warning.
+MATERIAL_NOTICE = ('Material costs are still estimates. Confirm supplier terms before making a firm offer. '
+                   'Continue to presentation?')
+
+
+def present_with_materials(pg, *, touch=False, check_cancel=False):
+    button = pg.locator('[data-act=go][data-v=present]').first
+
+    def press(proceed):
+        seen = []
+
+        def answer(dialog):
+            seen.append((dialog.type, dialog.message))
+            if proceed and seen == [('confirm', MATERIAL_NOTICE)]:
+                dialog.accept()
+            else:
+                dialog.dismiss()
+
+        pg.on('dialog', answer)
+        try:
+            if touch:
+                button.tap()
+            else:
+                button.click()
+        finally:
+            pg.remove_listener('dialog', answer)
+        check('Present asks for the material decision exactly once', seen == [('confirm', MATERIAL_NOTICE)],
+              'Unexpected or missing dialog (count %d)' % len(seen))
+
+    if check_cancel:
+        press(False)
+        check('Cancel stays in staff view with the proposal closed',
+              not pg.locator('body.client, #main .cv').count() and button.is_visible())
+
+    press(True)
+    pg.locator('body.client #main .cv').wait_for(state='visible', timeout=10000)
+    check('client proposal excludes private planning and purchasing controls',
+          not pg.locator('#main #orderSource, #main #orderUntil').count()
+          and 'Private job forecast' not in pg.inner_text('#main'))
+
+
 def new_area(pg):
     go(pg, 'site')
     pg.locator('[data-act=addArea]').first.click()
@@ -105,7 +148,10 @@ def services(p):
         check(f'{k} no script errors', len(errs) == n0, '; '.join(errs[n0:]))
         back_to_area(pg)
     for v in ('send', 'present'):
-        go(pg, v)
+        if v == 'present':
+            present_with_materials(pg)
+        else:
+            go(pg, v)
         pg.wait_for_timeout(1500)
         check(f'{v} screen with every service', not pg.locator('text=Something went wrong').count() and overflow(pg) <= 0)
     b.close()
@@ -147,7 +193,7 @@ def client(p):
         b, pg, errs = open_app(p, W, H, True)
         pg.locator('[data-act=go][data-v=site]').first.tap()
         pg.wait_for_timeout(400)
-        pg.locator('[data-act=go][data-v=present]').first.tap()
+        present_with_materials(pg, touch=True, check_cancel=True)
         pg.wait_for_timeout(1500)
         check(f'client mode on at {W}', pg.evaluate("document.body.classList.contains('client')") and not pg.locator('[data-act=go][data-v=site]').first.is_visible())
         tot = lambda: pg.locator('.cv-total .money').first.text_content()
@@ -406,7 +452,7 @@ def functions(p):
     check('removing it clears the line', not pg.evaluate("[...document.querySelectorAll('.tbl tbody tr')].some(x => /Testus orderinus/.test(x.textContent))"))
     T('.ttcard[data-g=flowering][data-o=choisya]')
     T('.thcard[data-v=formal]'); T('[data-act=pq][data-k=deer][data-v=heavy]'); T('[data-act=pq][data-k=irr][data-v=no]')
-    T('[data-act=go][data-v=present]'); pg.wait_for_timeout(500)
+    present_with_materials(pg, touch=True)
     brief = pg.locator('.pbrief').first.inner_text() if pg.locator('.pbrief').count() else ''
     check('customer view shows the garden style and what the plants were chosen for', 'Garden style:' in brief and 'heavy deer pressure' in brief, brief)
     cvt = pg.locator('#main').inner_text()
@@ -468,7 +514,7 @@ def planfee(p):
     check('plan credit: one credit line at -300', len(cl) == 1 and cl[0]['price'] == -300 and cl[0]['include'] and len(after['lines']) == len(before['lines']) + 1, cl)
     check('plan credit: term on the estimate', 'already paid is credited' in after['terms'], after['terms'][-200:])
     check('plan credit: shown on the totals card', 'Plan fee credit' in pg.inner_text('#main'))
-    go(pg, 'present'); pg.wait_for_timeout(500)
+    present_with_materials(pg)
     check('plan credit: client view says it is credited', 'design and proposal fee is credited in this price' in pg.inner_text('body'), pg.inner_text('body')[-900:])
     check('plan fee (project estimate) no script errors', not errs, '; '.join(errs))
     b.close()
@@ -720,7 +766,7 @@ def design_proposal(p):
         pg.click('[data-act=designArtApprove]')
         pg.wait_for_selector('[data-act=designArtOff]',timeout=10000)
         if before is not None: check('design: artwork attach preserves items',before==pg.evaluate('JSON.stringify(window.__oc.job.areas)'))
-        go(pg,'present')
+        present_with_materials(pg)
         pg.wait_for_selector('.cv .design-art img',timeout=10000)
         check('design: plan present in proposal',pg.locator('.cv .design-art img').count()==1)
         check('design: measured scope shown','192 sq ft' in pg.locator('.cv').inner_text())
