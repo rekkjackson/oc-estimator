@@ -1,7 +1,7 @@
 /* Outside Concepts field estimator v2 */
 (function () {
 'use strict';
-const APP_VERSION = '2026.12.26c';
+const APP_VERSION = '2026.12.27a';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n || 0);
@@ -816,7 +816,7 @@ const SENDING = new Set();
 // a transfer belongs to the estimate and panel it started from: switching estimates, closing the panel or deleting the
 // estimate while it runs never moves its result onto anything else (repair register 04)
 async function hwGo() {
-  const H = HWS; if (!H || H.busy) return;
+  const H = HWS; if (!H || H.busy || H.res?.ok) return;
   const J = jobs.find(x => x.id === H.jobId);
   if (!J) { toast('That estimate is no longer on the tablet'); return; }
   if (H.choice == null) { toast('Pick the customer for this estimate'); return; }
@@ -829,9 +829,17 @@ async function hwGo() {
   const key = payKey(H.jf), prev = J.hwPending ? JSON.parse(JSON.stringify(J.hwPending.progress || {})) : {};
   const draftOpen = prev.draft || (prev.pending && prev.pending.step === 'draft');
   if (J.hwPending && J.hwPending.key !== key && draftOpen) {
-    H.res = { ok: false, hold: true, code: 'closed', message: `An earlier try made${prev.draft ? ' draft #' + prev.draft.number : ' a draft'} for a different version of this estimate. Delete it in Homeworks, then start a new revision.` }; hwShow(H); return;
+    H.res = { ok: false, hold: true, code: 'closed', message: `An earlier transfer${prev.draft ? ' to draft #' + prev.draft.number : ''} used a different version of this estimate. Check Homeworks for an existing draft before starting a new revision.` }; hwShow(H); return;
   }
   let cust = H.choice, prop = H.prop;
+  // The tablet customer fields and the destination chosen in the panel can differ.
+  // Never redirect a pending transfer, even if a search now proposes a different match.
+  const dest = prev.destination;
+  if (dest && !((cust === dest.customerId || cust === prev.customerId) &&
+                (prop === dest.propertyChoice || prop === prev.propertyId))) {
+    H.res = { ok:false, hold:true, code:'target', message:'The previous transfer used a different customer or property. Close this panel and select the original destination to resume.' };
+    hwShow(H); return;
+  }
   if (prev.customerId) { if (cust !== prev.customerId) H.log.push([`Using the customer the earlier try made (#${prev.customerId}), not the one preselected`, true]); cust = prev.customerId; }
   else if (prev.pending && prev.pending.step === 'customer') cust = 'new';
   if (prev.propertyId) prop = prev.propertyId; else if (prev.pending && prev.pending.step === 'property') prop = 'new';
@@ -849,9 +857,8 @@ async function hwGo() {
     if (res.ok) {
       // created, then checked or not. Sending it to the client and the client accepting happen in Homeworks, later.
       J.hw = { id: res.id, number: res.number, at, complete: true, verified: !!res.verified, problems: res.problems || [] };
-      // the estimate is now linked to the customer and property the draft is on, so the next send never makes them again
-      if (typeof res.customerId === 'number') J.client.hwId = res.customerId;
-      if (typeof res.propertyId === 'number') { J.prop.hwPropId = res.propertyId; J.prop.hwAddr = { street1: J.prop.street || '', street2: J.prop.unit || '', city: J.prop.city || '' }; }
+      // Keep the current local scope if the estimate was edited during transfer.
+      if (res.verified && J.updated === started) linkVerifiedDraft(J, res);
       J.status = res.verified ? 'verified' : 'drafted';
       if (res.verified) {
         delete J.hwPending;
@@ -2027,11 +2034,17 @@ function notesHtml(blocks) {
 function notesText(blocks) {
   return blocks.map(b => [(b.h ? b.t.toUpperCase() : b.t) + (b.sub ? ' · ' + b.sub : '')].concat((b.li || []).flatMap(x => typeof x === 'string' ? ['  - ' + x] : ['  - ' + x.t].concat(x.k.map(y => '      ' + y)))).join('\n')).join('\n\n');
 }
+// These are job quantities. Stock, packs and supplier approvals stay in ATLAS.
+function materialBasis(m) {
+  const need = num(m.q, 3), basis = num(m.ord, 3);
+  const extra = need === basis ? '' : ' · priced for ' + basis + ' ' + m.unit;
+  return 'need ' + need + ' ' + m.unit + extra + ' · check stock and packs in ATLAS before buying';
+}
 function partNote(p) {
   const s = E.S[p.sid] || { name: p.sid, unit: '' };
   return { t: `${s.name} (${p.sid}) · ${p.mode}${p.unitQty ? ' · ' + num(p.unitQty, 2) + ' ' + s.unit : ''}${p.cal ? ' · calibrated ×' + num(p.cal, 2) : ''}${p.factor && p.factor !== 1 ? ' · factor ×' + num(p.factor, 2) : ''} · ${num(p.ph, 2)} h · labour ${money(p.lab)} · materials ${money(p.mat)}`,
     k: p.tasks.map(x => `Task ${x.id}: ${num(x.q, 2)} ${x.unit} → ${num(x.effectiveH ?? x.h, 2)} h @ ${money(x.rate)}${x.factor !== 1 ? ' ×' + num(x.factor, 2) : ''}`)
-      .concat(p.mats.map(m => `Material ${m.id} ${m.name}: need ${num(m.q, 2)}, order ${num(m.ord, 2)} ${m.unit}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`)) };
+      .concat(p.mats.map(m => `Material ${m.id} ${m.name}: ${materialBasis(m)}${m.cost != null ? ' · cost ' + money(m.cost) + ' · sell ' + money(m.sell) : ' · NO PRICE'}`)) };
 }
 const NEXT_UP = { F: 'S', S: 'P' };
 // crew sheet: tasks and materials for the chosen options, no prices; pasted into the job's visit notes once the estimate is accepted
@@ -2070,7 +2083,7 @@ function crewSheet(j) {
           (p.mats || []).filter(m => m.ord > 0).forEach(m => { addOrd(m.id || m.name, m.name, m.unit, m.ord); ms.push(`${m.name}: ${num(m.ord, 2)} ${m.unit}`); });
         });
         if (tk.length) b.li.push({ t: 'Tasks', k: tk });
-        if (ms.length) b.li.push({ t: 'Materials', k: ms });
+        if (ms.length) b.li.push({ t: 'Materials before stock deductions', k: ms });
         const qs = OCQ.summary(it, E); if (qs.length) b.li.push('Site: ' + qs.join('; '));
       }
       const ck = Object.entries(it.chk || {}).flatMap(([sid, l]) => { const s2 = E.S[sid]; return s2 ? l.map(i => s2.record[i]).filter(Boolean) : []; });
@@ -2083,7 +2096,7 @@ function crewSheet(j) {
     });
   });
   const ord = Object.values(order).filter(x => x.q > 0);
-  if (ord.length) blocks.push({ h: 1, t: 'Material quantities · confirm costs in ATLAS before purchase', li: ord.map(x => `${x.name}: ${num(x.q, 2)} ${x.unit}`) });
+  if (ord.length) blocks.push({ h: 1, t: 'Job quantities before stock deductions · confirm packs and costs in ATLAS before buying', li: ord.map(x => `${x.name}: ${num(x.q, 2)} ${x.unit}`) });
   const lg = (tot.logi || []).filter(x => x.on && x.key !== 'travel' && !/fuel/i.test(x.label) && (x.sell > 0 || x.q > 0));
   if (lg.length) blocks.push({ h: 1, t: 'Deliveries and disposal', li: lg.map(x => `${x.label}: ${num(x.q, 2)} ${x.unit}`) });
   const head = { h: 1, t: 'Crew sheet', sub: [j.client.name, addrLine(j.prop, false)].filter(Boolean).join(' · '), li: [`${num(tot.ph, 1)} person-hours · about ${num(tot.crewDays, 1)} days for a crew of ${j.settings.crew}`].concat(j.prop.notes ? ['Property: ' + j.prop.notes] : []) };
@@ -2308,6 +2321,59 @@ function privateCard(j,t){
 
 // Job-only supplier confirmations. Nothing in this section changes a selling line.
 const orderDay=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Vancouver'});
+function orderInputKey(j,r) {
+  return JSON.stringify([r.id,r.spec,r.qty,j.client?.hwId,j.prop?.street,j.prop?.city,j.prop?.unit,j.prop?.hwPropId,M.built]);
+}
+// Link an unchanged job once. Move only exact, valid private inputs from its old
+// scope. Never carry approvals, revive stale entries, or transfer stock between sites.
+function linkVerifiedDraft(j,res) {
+  const cid=res.customerId, pid=res.propertyId ?? null;
+  if (!Number.isSafeInteger(cid) || cid<=0 || (pid!==null && (!Number.isSafeInteger(pid)||pid<=0))) return;
+  const oldCid=j.client.hwId??null, oldPid=j.prop.hwPropId??null;
+  if (oldCid===cid && oldPid===pid) return;
+  const sameSite=(oldCid===null||oldCid===cid) && (oldPid===null||oldPid===pid);
+  const next={...j,client:{...j.client,hwId:cid},prop:{...j.prop,hwPropId:pid}};
+  const moved={...j.orderInputs};
+  if (j.orderInputs) {
+    try {
+      for (const row of orderRows(j)) {
+        const to=orderInputKey(next,row);
+        delete moved[to];
+        if (sameSite && row.entered && !row.badInput && j.orderInputs[row.inputKey]) {
+          moved[to]=j.orderInputs[row.inputKey];
+          delete moved[row.inputKey];
+        }
+      }
+    } catch {
+      toast('Draft verified. Check private stock and costs in ATLAS before buying.');
+      return;
+    }
+  }
+  j.client.hwId=cid;
+  if (pid!==null) {
+    j.prop.hwPropId=pid;
+    j.prop.hwAddr={street1:j.prop.street||'',street2:j.prop.unit||'',city:j.prop.city||''};
+  } else { delete j.prop.hwPropId; delete j.prop.hwAddr; }
+  delete j.supplyApproval;
+  if (j.orderInputs) j.orderInputs=moved;
+}
+// A 26c transfer linked the IDs after saving private stock. For a frozen,
+// verified first link, reconstruct just that exact old key. Never edit a saved
+// job during readback or look up by material alone.
+function priorOrderScope(j) {
+  const x=j.issued, h=j.hw, c=x?.customer, p=j.prop;
+  if (!j.orderInputs || j.revising || j.hwPending || j.status!=='verified' ||
+      !h?.complete || !h.verified || !x?.number || x.number!==h.number || x.at!==h.at ||
+      !c || !x.estimate?.internalNotes?.includes('Outside Concepts estimator 2026.12.26c ') ||
+      !Number.isSafeInteger(j.client?.hwId) || !Number.isSafeInteger(p?.hwPropId) ||
+      !p.hwAddr || c.propertyId!=null || (c.homeworksId!=null && c.homeworksId!==j.client.hwId) ||
+      c.fullName!==(j.client.name||'').trim() || !c.address ||
+      c.address.street1!==(p.street||'').trim() || c.address.street2!==(p.unit||'').trim() ||
+      c.address.city!==(p.city||'').trim() || c.address.zip!==(p.zip||'').trim() ||
+      p.hwAddr.street1!==(p.street||'') || p.hwAddr.street2!==(p.unit||'') ||
+      p.hwAddr.city!==(p.city||'') || x.key!==payKey(x)) return null;
+  return {client:{hwId:c.homeworksId},prop:{...p,hwPropId:null}};
+}
 function orderRows(j){
   const all=new Map();
   for(const a of j.areas||[])for(const it of a.items||[]){
@@ -2333,10 +2399,14 @@ function orderRows(j){
     const cost=Number(x.cost);
     all.set(id,{id,mid:x.id,label:x.label,unit:x.unit,qty:x.q,rate:cost>0?cost/x.q:null,logistic:true,spec:[[id,x.id,x.why,x.q,'',x.sell]]});
   }
+  const prior=priorOrderScope(j);
   return [...all.values()].map(r=>{
     const rate=r.rate;
-    const key=JSON.stringify([r.id,r.spec,r.qty,j.client?.hwId,j.prop?.street,j.prop?.city,j.prop?.unit,j.prop?.hwPropId,M.built]);
-    const value=j.orderInputs?.[key];
+    const key=orderInputKey(j,r);
+    const current=j.orderInputs?.[key];
+    const previous=prior && current===undefined && !r.logistic && !r.rental
+      ? j.orderInputs[orderInputKey(prior,r)] : null;
+    const value=previous?.stock>0 ? previous : current;
     const valid=n=>Number.isFinite(n)&&n>=0&&n<=1e6;
     const saved=value&&valid(value.price)&&valid(value.stock)&&valid(value.pack)&&(value.price>0||r.logistic&&value.waived&&typeof value.why==='string'&&value.why.trim())?value:null;
     r.inputKey=key;
@@ -2346,6 +2416,7 @@ function orderRows(j){
     if(r.waived)r.rate=0;
     else if(saved?.price>0)r.rate=saved.price;
     r.entered=!!saved;
+    if (saved && saved===previous) r.recoveredStock=true;
     r.badInput=!!value&&!saved;
     r.sourceRate=rate;
     const pack=typeof planningFor==='function'?planningFor()?.packs?.[r.mid]:null;
@@ -2380,6 +2451,7 @@ function orderCard(j,compact=false){
     const rate=r.rate?esc(new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD',maximumFractionDigits:5}).format(r.rate))+' / '+units:r.waived?'Included · '+esc(r.why):'Quote required';
     const pack=r.pack?'Buy '+r.units+' × '+esc(num(r.pack,3))+' '+units+' · '+num(r.left,3)+' '+units+' left':'Buy '+num(r.buy,3)+' '+units;
     return '<div class="it"><div class="n"><b>'+esc(r.label)+'</b><div class="mut sm">'+num(r.qty,3)+' '+units+' · '+rate+'</div><div class="sm">'+(r.logistic||r.rental?'':pack+(r.stock?' · '+num(r.stock,3)+' on hand':'')+' · ')+(r.rate?money(r.buy*r.rate)+' purchase cost':'')+'</div>'+
+     (r.recoveredStock && !check.approved?'<div class="mut sm">Stock restored from this estimate before linking. Verify availability before buying.</div>':'')+
      (check.approved?'':'<button class="s o" data-act="orderEdit" data-i="'+i+'">'+(r.rental||r.logistic?'Review cost':'Cost, pack and stock')+'</button>')+'</div></div>';
   }).join('');
   const hold=check.invalid||confidence(j).outliers.length||blockCount(TOT(j));

@@ -56,7 +56,7 @@ function server(fault, lose, blind) {
       let ls = d.lines.map(l => ({ id: l.id, sortOrder: l.sortOrder, isIncluded: l.isIncluded, name: l.name, price: String(l.price), quantity: String(l.quantity), budgetedHours: String(l.budgetedHours), description: l.description, itemId: l.itemId ?? null, propertyId: l.propertyId ?? null, taxPercent1: String(l.taxPercent1) }));
       if (fault === 'missing') ls = ls.slice(0, ls.length - 1);
       if (fault && fault.startsWith('null:')) { const k = fault.slice(5); ls = ls.map(l => Object.assign({}, l, { [k]: null })); }
-      return { estimates: [{ id, number: d.number, status: d.status, isSent: d.isSent, isDeleted: d.isDeleted, lineItems: ls }] };
+      return { estimates: [{ id, number: d.number, status: d.status, isSent: d.isSent, isDeleted: d.isDeleted, isArchived: d.isArchived ?? false, customerId: d.customerId, lineItems: ls }] };
     }
     if (doc.startsWith('query Q') && doc.includes('subtotal')) {
       const id = num(/equals: (\d+)/), d = est(id); lost('final');
@@ -101,6 +101,10 @@ async function sendUntil(S, jf, tries = 4) { let r; for (let k = 0; k < tries; k
     'null:price', 'null:name', 'null:quantity', 'null:budgetedHours', 'null:isIncluded', 'null:description', 'null:taxPercent1',
     'nullfin:status', 'nullfin:number', 'nullfin:subtotal', 'nullfin:tax', 'nullfin:total', 'nullfin:customerId', 'nullfin:terms']) {
     const S = server(fault), r = await run(S, fileOf());
+    if (fault === "property") {
+      check("changed property stops before toggling options", !r.ok && !r.verified && r.hold && r.code === "conflict" && Object.values(S.drafts)[0].lines.every(l=>l.isIncluded),r);
+      continue;
+    }
     check(`${fault}: not verified`, r.ok && !r.verified && r.problems.length > 0, r);
   }
   // a lost reply after the work was done, at every step: one record chain, verified
@@ -238,13 +242,16 @@ async function sendUntil(S, jf, tries = 4) { let r; for (let k = 0; k < tries; k
     check('121: no phone given: name and email decide as before', H.autoPick({ fullName: 'Jamie Example', email: 'jamie@example.invalid', address: addr }, got) === 71);
   }
 
-  // every field the app asks Homeworks for exists (checked against the live schema, 2026-12-19). Property has deletedStatus, not status.
+  // Fields used by the app (including the 2026-12-27 pre-write check). Property has deletedStatus, not status.
   const FIELDS = { Customer: 'id fullName email phone cell status address properties isDeleted createdAt', Property: 'id name deletedStatus address isDeleted createdAt customerId notes',
-    Estimate: 'id number status isSent isDeleted subtotal tax total lineItems customerId title terms tags createdAt internalNotes', EstimateLineItem: 'id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1' };
+    Estimate: 'id number status isSent isArchived isDeleted subtotal tax total lineItems customerId title terms tags createdAt internalNotes', EstimateLineItem: 'id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1' };
   const ok = (t, list) => list.every(f => FIELDS[t].split(' ').includes(f));
   const cf = hw.match(/const CF = '([^']+)'/)[1], pf = cf.match(/properties \{ ([^{}]+?) address/)[1].trim().split(/\s+/), cust = cf.replace(/\{[^{}]*\}/g, '').replace(/\{[^{}]*\}/g, '').trim().split(/\s+/).filter(x => x);
   check('customer search asks only for real customer fields', ok('Customer', cust), cust);
   check('customer search asks only for real property fields', ok('Property', pf), pf);
+  const beforeWrite = hw.match(/\) \{ (id status [^{}]+) lineItems/);
+  check('pre-write fields exist', beforeWrite && ok('Estimate', beforeWrite[1].split(/\s+/)));
+  check('pre-write checks include identity and open state',beforeWrite && ['id','customerId','isArchived','isDeleted','status','isSent'].every(f=>beforeWrite[1].split(/\s+/).includes(f)));
   const all = hw.match(/customers\(take: 20000[^']+/)[0], lpf = all.match(/properties \{ ([^{}]+?) address/)[1].trim().split(/\s+/);
   check('customer list asks only for real property fields', ok('Property', lpf), lpf);
   [...hw.matchAll(/lineItems \{ ([^}]+) \}/g)].forEach(m => check('line fields exist', ok('EstimateLineItem', m[1].trim().split(/\s+/)), m[1]));

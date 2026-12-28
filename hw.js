@@ -210,6 +210,14 @@
       P[field] = out; P.pending = null; await save();
       return out;
     }
+    // Check the selected destination before any create, including lost-reply retries.
+    const dest=P.destination;
+    if (dest && !((customerId===dest.customerId || customerId===P.customerId) &&
+                  (propertyChoice===dest.propertyChoice || propertyChoice===P.propertyId)))
+      return hold('Use the original customer and property to resume this transfer.', 'target');
+    if (!dest && (P.draft || P.pending?.step==='draft'))
+      return hold('This transfer started on an older version. Check the draft in Homeworks before starting a new revision.', 'closed', {draft:P.draft});
+    if (!dest) P.destination={customerId,propertyChoice};
     try {
       if (customerId === 'new') {
         if (P.customerId) { customerId = P.customerId; log('Using the customer made on the earlier try'); }
@@ -230,10 +238,8 @@
         }
       }
       if (P.draft) {
-        const ex = ((await gql(`query Q { estimates(take: 1, where: { id: { equals: ${Number(P.draft.id)} } }) { id number status isSent isDeleted lineItems { id sortOrder } } }`)).estimates || [])[0];
-        const state = !ex ? 'no longer in Homeworks' : ex.isDeleted ? 'deleted' : ex.isSent || ex.status === 'PENDING' ? 'already sent to the client' : ex.status !== 'DRAFT' ? 'marked ' + String(ex.status).toLowerCase() : null;
-        if (state) return hold(`Draft #${P.draft.number} from the earlier try is ${state}. Start a new revision to send this estimate again.`, 'closed', { draft: P.draft });
-        est = { id: P.draft.id, number: ex.number != null ? ex.number : P.draft.number }; log(`Continuing draft #${est.number} from the earlier try`);
+        est = P.draft;
+        log(`Checking draft #${est.number} from the earlier try`);
       } else {
         est = await step('draft', 'draft',
           async op => ((await gql(`query RE($op: String!) { estimates(take: 5, where: { customerId: { equals: ${Number(customerId)} }, internalNotes: { contains: $op }, isDeleted: false }) { id number status isSent } }`, { op: 'ATLAS ref ' + op })).estimates || []).map(x => ({ id: x.id, number: x.number })),
@@ -253,7 +259,16 @@
         if (words(cd.description) !== words(mine)) { changed.push(l.name); return own; }
         return cd.description.replace(/<h3>\s*Your estimate\s*<\/h3>[\s\S]*$/i, '').trim() + l.est;
       });
-      const read = async () => ((await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id lineItems { id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1 } } }`)).estimates[0] || {}).lineItems || [];
+      // The same pre-write check applies to a saved ID and a draft recovered by
+      // reference. Never interpret a missing draft or missing lines as an empty draft.
+      const read = async () => {
+        const d=(await gql(`query Q { estimates(take: 1, where: { id: { equals: ${est.id} } }) { id status isSent isArchived isDeleted customerId lineItems { id sortOrder isIncluded name price quantity budgetedHours description itemId propertyId taxPercent1 } } }`)).estimates?.[0];
+        if (!d || d.id!==est.id || d.isDeleted!==false || d.isSent!==false || d.isArchived!==false || d.status!=='DRAFT')
+          throw Object.assign(Error(`Draft #${est.number} is missing, closed or unavailable. Check Homeworks before starting a new revision.`),{code:'closed'});
+        if (d.customerId!==customerId || !Array.isArray(d.lineItems) || d.lineItems.some(it=>it.propertyId===undefined || (it.propertyId||null)!==(propertyId||null)))
+          throw Object.assign(Error(`Check the customer, property and lines of draft #${est.number} in Homeworks before continuing.`),{code:'conflict'});
+        return d.lineItems;
+      };
       // lines: only the ones not there yet, by position, so a retry never doubles a line
       let items = await read();
       const pos = new Map(items.map(x => [x.sortOrder, x]));
@@ -313,7 +328,9 @@
       problems.forEach(x => log(x, true));
       const number = fin.number != null ? fin.number : est.number;
       return { ok: true, created: true, verified: !problems.length, match: !problems.length, problems, id: est.id, number, subtotal: fin.subtotal == null ? null : +fin.subtotal, tax: fin.tax == null ? null : +fin.tax, total: fin.total == null ? null : +fin.total, want: wantC / 100, wantTax: taxC / 100, customerId, propertyId };
-    } catch (err) { return ['ambiguous', 'unresolved', 'checkpoint'].includes(err.code) ? hold(err.message, err.code, { partial: est, step: err.step }) : { ok: false, partial: est, message: err.message, code: err.code }; }
+    } catch (err) {
+      if (err.code==='closed' || err.code==='conflict') return hold(err.message,err.code,{draft:est});
+      return ['ambiguous', 'unresolved', 'checkpoint'].includes(err.code) ? hold(err.message, err.code, { partial: est, step: err.step }) : { ok: false, partial: est, message: err.message, code: err.code }; }
   }
 
   // ---------- draft cleanup ----------
