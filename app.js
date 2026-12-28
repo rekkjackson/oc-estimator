@@ -351,10 +351,11 @@ function mpFor(j) {
 function localInfo(j){
   const b=basisOf(j),old=Object.keys(b.materials||{}).length||Object.keys(b.factors||{}).length;
   const mismatched=b.book && b.book!==M.built;
-  if(!old&&!mismatched&&!basisStorageIssue&&!Object.keys(j.mp||{}).length)return '';
+  if(!old&&!mismatched&&!basisStorageIssue&&!b.incomplete&&!Object.keys(j.mp||{}).length)return '';
   const master=TOT({...j,priceBasis:freshBasis(),mp:{},issued:null,status:'draft'},null,true),current=TOT(j);
   return '<div class="flag"><b>Estimate price review</b><br>'+ (basisStorageIssue?'Local settings could not be preserved. Save a backup. ':'')+
-    (mismatched?'Created with '+esc(b.book)+'. ':'')+(old?'Earlier tablet inputs retained. ':'')+
+    (b.incomplete?'Older backup lacks original price or calibration inputs. Compare with the original estimate before quoting. ':'')+
+     (mismatched?'Created with '+esc(b.book)+'. ':'')+(old?'Earlier tablet inputs retained. ':'')+
     (Object.keys(j.mp||{}).length?'Includes job-specific material inputs. ':'')+
     'Estimate '+money(current.total)+' · same scope using current book without local price or calibration inputs '+money(master.total)+'. Both include GST.'+
     (Object.keys(b.materials||{}).length?'<details><summary>Saved tablet rates</summary>'+Object.entries(b.materials).map(([k,v])=>esc(E.MAT[k]?.name||k)+' · '+money(v.p)+' / '+esc(E.MAT[k]?.unit||'unit')+' · '+esc(v.d||'date unknown')+'<br>').join('')+'</details>':'')+'</div>';
@@ -362,10 +363,10 @@ function localInfo(j){
 function acknowledgeBasis(j){
  if(!j||!j.areas?.length)return true;
  const b=basisOf(j);
- if(!Object.keys(b.materials||{}).length&&!Object.keys(b.factors||{}).length&&!Object.keys(j.mp||{}).length&&(!b.book||b.book===M.built))return true;
+ if(!b.incomplete&&!Object.keys(b.materials||{}).length&&!Object.keys(b.factors||{}).length&&!Object.keys(j.mp||{}).length&&(!b.book||b.book===M.built))return true;
  const t=TOT(j);if(t.frozen)return true;
  const ref=TOT({...j,priceBasis:freshBasis(),mp:{},issued:null,status:'draft'},null,true);
- return window.confirm('Review local estimate inputs.\nThis estimate '+money(t.total)+' including GST.\nCurrent book for this scope '+money(ref.total)+' including GST.\nContinue using this estimate? No price release will be made.');
+ return window.confirm((b.incomplete?'Older backup lacks original pricing inputs. Verify the original estimate before sending.\n':'')+'Review local estimate inputs.\nThis estimate '+money(t.total)+' including GST.\nCurrent book for this scope '+money(ref.total)+' including GST.\nContinue using this estimate? No price release will be made.');
 }
 function allowJobPrice(id,next){
   const old=TOT(job),copy={...job,mp:{...job.mp}};
@@ -575,13 +576,17 @@ async function restoreBackup(b) {
   await flushSave();
   const okImg = p => p && p.id != null && typeof p.dataUrl === 'string' && p.dataUrl.startsWith('data:image');
   const bph = new Map((b.photos || []).filter(okImg).map(p => [p.id, p])), have = new Map((await DB.all('photos')).map(p => [p.id, p]));
-  const stage = { jobs: [], photos: [] }, out = { nj: 0, nc: 0, np: 0, same: 0, missing: 0 };
+  const stage = { jobs: [], photos: [] }, out = { nj: 0, nc: 0, np: 0, same: 0, missing: 0, incompleteBasis: 0 };
   const strip = x => { const y = JSON.parse(JSON.stringify(x)); delete y.rev; delete y.importOf; return y; };
   for (const src of b.jobs) {
     const sg = sigOf(strip(src)), mine = jobs.find(x => x.id === src.id);
     if ((mine && sigOf(strip(mine)) === sg) || jobs.concat(stage.jobs).some(x => x.importOf && x.importOf.id === src.id && x.importOf.sig === sg)) { out.same++; continue; }
     const j = JSON.parse(JSON.stringify(src)), copy = !!mine || stage.jobs.some(x => x.id === src.id);
-    if(!j.priceBasis&&typeof priorBasis==='function')j.priceBasis=priorBasis(b.pricebook||{},b.calibration,j.settings);
+    if(!j.priceBasis&&typeof priorBasis==='function'){
+      j.priceBasis=priorBasis(b.pricebook||{},b.calibration,j.settings);
+      if(!b.pricebook||typeof b.pricebook!=='object'||!Object.prototype.hasOwnProperty.call(b,'calibration'))j.priceBasis.incomplete=true;
+    }
+    if(j.priceBasis?.incomplete)out.incompleteBasis++;
     if (copy) { delete j.supplyApproval;delete j.privateChoice;delete j.orderInputs; j.id = uid(); j.client.name = (j.client.name || 'Client') + ' (from backup)';
       ['hw', 'hwPending', 'issued', 'revising', 'override', 'tok'].forEach(k => delete j[k]); delete j.client.hwId; delete j.prop.hwPropId; if (j.status === 'sent' || j.status === 'verified') j.status = 'draft'; }
     j.importOf = { id: src.id, sig: sg }; j.rev = 0;
@@ -2393,7 +2398,12 @@ function orderCard(j,compact=false){
 }
 async function orderEdit(i){
   const j=job,r=orderRows(j)[i]; if(!r)return;
-  const raw=window.prompt(r.label+' · supplier cost per '+r.unit+' before GST.'+(r.logistic?' Enter 0 only for included or waived charges.':'')+' This is private and will not change the customer total.',String(r.rate??''));
+  const hist=planningFor()?.rates?.[r.mid];
+  // Stock/pack-only edits must retain the price already used by the private forecast.
+  // Never treat a dated receipt as confirmation of a missing supplier quote.
+  const dated=!!hist&&hist.unit===r.unit&&!r.entered&&!j.mp?.[r.mid]&&hist.price>0&&r.rate>0;
+  const defaultCost=dated?hist.price:r.rate;
+  const raw=window.prompt(r.label+' · supplier cost per '+r.unit+' before GST.'+(r.logistic?' Enter 0 only for included or waived charges.':'')+(dated?' Dated Master allowance; confirm current terms before purchase.':'')+' This is private and will not change the customer total.',String(defaultCost??''));
   if(raw===null)return;
   const valid=(v,min)=>v.trim()!==''&&Number.isFinite(+v)&&+v>=min&&+v<=1e6;
   if(!valid(raw,0)||(+raw===0&&!r.logistic))return toast('Enter a positive unit cost.');
@@ -3237,7 +3247,7 @@ document.addEventListener('change', async e => {
   }
   if (t.id === 'restoreIn' && t.files && t.files[0]) {
     try { const r = await restoreBackup(JSON.parse(await t.files[0].text()));
-      toast(`Restored ${r.nj} estimates and ${r.np} photos${r.nc ? `; ${r.nc} that differ from the tablet's copy added as "(from backup)"` : ''}${r.same ? `; ${r.same} already here` : ''}${r.missing ? `; ${r.missing} photos missing from the file were left out` : ''}`); }
+      toast(`Restored ${r.nj} estimates and ${r.np} photos${r.nc ? `; ${r.nc} that differ from the tablet's copy added as "(from backup)"` : ''}${r.same ? `; ${r.same} already here` : ''}${r.missing ? `; ${r.missing} photos missing from the file were left out` : ''}${r.incompleteBasis ? `; ${r.incompleteBasis} older estimate(s) lack original pricing inputs — review before quoting` : ''}`); }
     catch (err) { toast(err.message && err.code === 'backup' ? err.message : 'That file is not an estimator backup'); }
     rerenderKeepScroll(); return;
   }
