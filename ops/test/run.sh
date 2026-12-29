@@ -39,6 +39,7 @@ card_flow() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outf
 step "v68 card onboarding (isolated native handler tests)" card_flow
 step "v67 OAuth state, encrypted token storage and refresh" node ops/quote/test_card_oauth.mjs
 step "quote security headers and landing images" node ops/quote/test_headers.mjs
+step "material editor and private stock regression" node tests/qa-material-editor.cjs
 step "planting logic (made-up stock list, no passcode needed)" node ops/test/planting.js
 step "Homeworks transfer: read-back, retries, property match (no passcode needed)" node ops/test/transfer.js
 step "Design Studio handoff (no passcode needed)" node ops/test/design-import.js
