@@ -1,9 +1,9 @@
 /* Outside Concepts — website instant quote, step by step (one question per screen on a phone):
      1 need → 2 where → 3 details (one service at a time) → 4 your price → 5 book → 6 your details → done.
    Maintenance services are priced by the field estimator's own engine on prices.json (built from the estimating master):
-   list price plus GST, nothing added. Cleanups, garden care and photo-priced work show a typical range (P.ranges, rounded at
-   build time) and are confirmed at a free site visit or from photos. Projects show "most start around" (startsAt in
-   offerings.json, from past estimates). Each screen is a history entry, so the phone's Back button steps back; choices are
+   list price plus GST and applicable minimums. Review services have no displayed budget until their full-job prices
+   are verified; scope is confirmed at a site visit or from photos. Each screen is a history entry, so the phone's
+   Back button steps back; choices are
    kept in this tab so a reload or a follow-up link picks up where the visitor left off. */
 'use strict';
 // On Cloudflare Pages (quote.outsideconcepts.ca / *.pages.dev) requests go to /api/quote, which files them for the office.
@@ -154,7 +154,7 @@ const ON = () => P.online || {};
 const projOK = () => { const pc = pcNorm(S.pc); return !pc || (ON().projectFSA || []).includes(pc.slice(0, 3)) || (ON().projectCodes || []).includes(pc); };
 // site visit: free everywhere we take projects while online.assessFree is on (growth year, Derek 2026-12-11).
 // Switch it off in ops/quote/offerings.json to go back to: free in the local area, the assessFee credited elsewhere.
-const freeVisit = () => !!ON().assessFree || (mode() === 'local' && !!ON().assessFreeLocal);
+const freeVisit = () => projOK() && (!!ON().assessFree || (mode() === 'local' && !!ON().assessFreeLocal));
 const freeHere = () => mode() === 'local' ? 'In your area the site visit is free.' : 'The site visit is free.';
 const visitShort = () => freeVisit() ? 'Free site visit' : fee() + ' assessment, credited';
 const springOn = () => ON().spring && new Date().toISOString().slice(0, 10) < ON().spring.until;
@@ -304,9 +304,8 @@ const rangeTxt = r => r[1] <= r[0] * 1.1 ? 'about ' + money0(r[1]) : money0(r[0]
 const FROM = {};
 // the small line under a service tile: what kind of price they will get
 function fromPrice(o) {
-  if (o.startsAt) return 'Most start around ' + money0(o.startsAt);
-  const R = P.ranges && P.ranges[o.id];
-  if (R && (o.book || o.photo)) return 'Typical ' + money0(R[0][0]) + ' and up' + (o.per === 'visit' ? '/visit' : '');
+  if (!projOK()) return 'Service area review';
+  if (o.id === 'edging') return 'Choose natural recutting or new installation';
   if (o.photo) return 'Priced from photos';
   if (o.book) return freeVisit() && projOK() ? 'Free site visit' : 'Book a site visit';
   if (mode() === 'far') return 'Priced from photos';
@@ -324,16 +323,18 @@ function fromPrice(o) {
 // or to a site visit (a hedge over 8 ft, a hard cut back, a grade change). Both sides of a hedge double its length for the range.
 function lines() { const far = mode() === 'far', cov = OCQ.covered(P, S.sel); return S.sel.map(s => { const o = off(s.id); const l = OCQ.line(E, o, s.tier, s.q, S.f, { first: s.first, freq: s.freq, times: s.times }); l.o = o; l.s = s;
   l.ans = OCQ.answers(P, o, S.ans); l.fx = OCQ.effect(P, o, l.ans);
-  if (far && !isBook(o)) l.check = true; if (isBook(o) && !projOK()) l.outside = true;
+  if (far && !isBook(o)) l.check = true;
+  // No service is promised outside the approved area. Keep the enquiry; don't offer money or a visit.
+  if (!projOK()) { l.outside = true; l.book = true; l.check = false; }
   if (!l.book && !l.check && l.fx.check) { l.check = true; l.byAns = 'check'; }
-  if (l.fx.visit && !isBook(o)) { l.book = true; l.check = false; l.byAns = 'visit'; if (!projOK()) l.outside = true; }
-  if (!l.outside && (l.book || l.check) && !(l.byAns === 'visit')) l.range = OCQ.rangeFor(P, o, s.unsure ? null : Math.round(s.q * l.fx.mult), o.twice ? s.times : 1);
+  if (!l.outside && l.fx.visit && !isBook(o)) { l.book = true; l.check = false; l.byAns = 'visit'; }
+  if (!l.outside && (l.book || l.check) && !(l.byAns === 'visit')) l.range = OCQ.rangeFor(P, o, s.unsure ? null : Math.round(s.q * l.fx.mult), o.twice ? s.times : 1, s.pref);
   // priced from photos or at a visit, with a level the customer only leans toward: the level is their preference or none.
   // The default level the page calculates with (s.tier) is never shown or sent as theirs.
   if ((l.book || l.check) && prefLevel(o)) { l.tierName = o.tiers[s.pref] ? OCQ.TIER_NAME[s.pref] : ''; l.noPref = !o.tiers[s.pref]; }
   // OC-08: a visit the chosen yearly plan includes stays selected (with its zones) and is shown as included, never charged.
   // Worked out from the plan as it is now, so a different level or removing the plan brings the visit back as it was.
-  if (cov[s.id]) { const pl = S.sel.find(x => x.id === cov[s.id]); l.included = cov[s.id]; l.planName = (OCQ.TIER_NAME[pl.tier] ? OCQ.TIER_NAME[pl.tier] + ' ' : '') + off(pl.id).name.replace(/ \(yearly\)$/, '').toLowerCase(); }
+  if (!l.outside && cov[s.id]) { const pl = S.sel.find(x => x.id === cov[s.id]); l.included = cov[s.id]; l.planName = (OCQ.TIER_NAME[pl.tier] ? OCQ.TIER_NAME[pl.tier] + ' ' : '') + off(pl.id).name.replace(/ \(yearly\)$/, '').toLowerCase(); }
   return l; }); }
 // services whose level is a preference confirmed later (photos or a visit), not a level chosen and priced here
 const prefLevel = o => !!(o && o.pref && o.tiers);
@@ -476,7 +477,7 @@ function barSum(L, T) {
   const forWhat = rest && T.visit.lines.length ? ' for ' + listOf(T.visit.lines.map(l => l.name.toLowerCase())) : '';
   if (T.once.total) return { main: money(T.once.total), sub: onceKind(T) + ', incl. GST' + (T.visit.total ? ' · + ' + money(T.visit.total) + '/visit' + forWhat : '') + rest };
   if (T.visit.total) return { main: money(T.visit.total), sub: 'per visit' + forWhat + ', incl. GST' + rest };
-  const r = L.filter(l => l.range); if (r.length === 1 && L.length === 1) return { main: levelFig(r[0], r[0].s.pref) || rangeTxt(r[0].range), sub: (r[0].s.unsure ? 'example size, ' : 'typical, ') + 'plus GST' + (r[0].o.per === 'visit' ? ', per visit' : '') };
+  const r = L.filter(l => l.range); if (r.length === 1 && L.length === 1) return { main: levelFig(r[0], r[0].s.pref) || rangeTxt(r[0].range), sub: (r[0].s.unsure ? 'example size, ' : 'work budget example, ') + 'plus GST' + (r[0].o.per === 'visit' ? ', per visit' : '') };
   if (L.every(l => l.outside)) return { main: 'Enquiry', sub: 'outside our project area' };
   if (L.some(l => l.book && !l.outside)) return { main: freeVisit() ? 'Free' : fee(), sub: freeVisit() ? 'site visit' : 'site assessment, credited' };
   return { main: 'From photos', sub: 'we send your price within one business day' };
@@ -743,24 +744,22 @@ const FPIC = (() => {
 })();
 function banner(o, s, tierName) { const ban = (o.tierImg && o.tierImg[(o.pref && s.pref) || s.tier]) || o.img; const pos = ban === o.img && o.imgPos ? ` style="object-position:${esc(o.imgPos)}"` : ''; return ban ? `<img class="ban" src="${esc(sized(ban, 1000))}" alt="${esc(o.name)}${tierName ? ' — ' + tierName : ''}" loading="lazy" decoding="async"${pos}>` : ''; }
 // one line's price as the customer sees it: [big figure, small print]
-// the typical range is Foundation (low end) to Signature (high end) for a normal yard (ops/quote/ranges.js), so a level
-// they lean toward picks its end: Foundation "about" the low, Signature "about" the high, Premier "from" the high
-// (Premier is not in the public price list). '' when no level is picked or the service has no levels.
+// Published Foundation/Signature work-budget examples only; never infer a Premier price.
 function levelFig(l, t) {
   if (!l.range || !t || !l.o.pref || !l.o.tiers || !l.o.tiers[t]) return '';
   const ks = Object.keys(l.o.tiers), i = ks.indexOf(t);
-  return i === 0 ? 'about ' + money0(l.range[0]) : i === 1 ? 'about ' + money0(l.range[1]) : 'from ' + money0(l.range[1]);
+  return i === 0 ? 'about ' + money0(l.range[0]) : i === 1 ? 'about ' + money0(l.range[1]) : '';
 }
 function shown(l) {
   const o = l.o;
   if (l.included) return ['Included', 'in your ' + l.planName + ', no extra charge'];
   if (l.outside) return ['Outside our area', 'we’ll let you know'];
   if (l.book || l.check) {
+    if (o.id === 'edging' && !l.s.pref) return ['Choose an edging type', 'natural recut, flexible edging or brick border'];
     if (l.range) { const both = o.per === 'visit' ? ', per visit' : l.times === 2 || (o.twice && l.s.times === 2) ? ', both visits' : '';
       const lv = levelFig(l, l.s.pref), tn = lv ? OCQ.TIER_NAME[l.s.pref] + ', ' : '';
-      return [lv || rangeTxt(l.range), tn + (l.s.unsure ? exampleOf(o) + ', plus GST' : l.fx && l.fx.heavy ? 'typical, plus GST; yours is likely higher' : lv && l.s.pref === 'P' ? 'confirmed at the visit, plus GST' : 'typical, plus GST') + both]; }
-    if (o.startsAt) return ['Most start around ' + money0(o.startsAt), 'plus GST · ' + visitShort().toLowerCase()];
-    return l.book ? ['Priced on site', visitShort()] : ['Priced from photos', 'no charge'];
+      return [lv || rangeTxt(l.range), tn + (l.s.unsure ? exampleOf(o) + ', plus GST' : l.fx && l.fx.heavy ? 'budget example, plus GST; yours is likely higher' : 'work budget example, plus GST') + both]; }
+    return l.book ? ['Priced on site', visitShort()] : ['Priced from photos', 'free photo review'];
   }
   // the only one-time line, under its own visit minimum: lead with what the visit costs (the estimate's figure)
   if (o.per !== 'visit' && o.per !== 'year') { const T = OCQ.totals(P, lines()); if (T.once.minTop && T.once.floorSvc && T.once.floorSvc === o.svc && T.once.lines.length === 1) { const pr = pendRec(); return [money(T.once.floor), `a visit, plus GST · ${money(l.sell)} ${pr.length ? pendText(pr) : 'with mowing or garden care'}`]; } }
@@ -787,8 +786,8 @@ function minNote(l, T) {
 }
 function confirmHow(l) {
   if (l.outside) return `We do site visits from ${esc(ON().projectName || 'Nanaimo to Qualicum Beach')}. Send your details anyway and we'll tell you honestly whether we can help or who we'd recommend.`;
-  if (l.book) return l.o.startsAt ? esc(ON().ranges && ON().ranges.startsNote || '') : `We confirm the price at ${freeVisit() ? 'a free' : 'a'} site visit, before any work starts.`;
-  if (l.check) return l.o.photo || l.byAns ? 'We confirm the price from a few photos you text us after sending (no charge).' : `Outside ${esc(LOCAL_NAME())} we confirm the price from a few photos (no charge).`;
+  if (l.book) return `We confirm the full price at ${freeVisit() ? 'a free' : 'a'} site visit, including applicable site requirements, delivery and disposal, before work starts.`;
+  if (l.check) return l.o.photo || l.byAns ? 'We confirm the full price from photos (no charge), including applicable materials, delivery, disposal and access.' : `Outside ${esc(LOCAL_NAME())} we confirm the price from a few photos (no charge).`;
   return '';
 }
 function factorQuestions(fq) {
@@ -805,7 +804,7 @@ function screenDetails(h, L) {
     return { h, bar: Object.assign(barSum(L, OCQ.totals(P, L)), { btn: outcomeBtn(L) }) };
   }
   const l = L.find(x => x.id === id), o = l.o, s = l.s, a = asks(l), todo = pending(l), T = OCQ.totals(P, L);
-  const [big, small] = todo === 'size' ? ['Pick a size', l.book || l.check ? 'to see the typical range' : 'to see your price'] : shown(l);
+  const [big, small] = todo === 'size' ? ['Pick a size', l.book || l.check ? 'to help us price your request' : 'to see your price'] : shown(l);
   // the count is of services only: the yard screen comes and goes with the answers, so it is never counted
   const sv = ds.filter(x => x !== 'yard');
   h += `<h2>${esc(o.name)}${sv.length > 1 ? ` <span class="muted small">${sv.indexOf(id) + 1} of ${sv.length}</span>` : ''}</h2>`;
@@ -831,7 +830,7 @@ function screenDetails(h, L) {
   if (!l.book && !l.check) h += minNote(l, T);
   if (a.tiers) h += `<span class="l">Choose a level</span><div class="tiers" role="group" aria-label="Level">${(() => { const cur = OCQ.line(E, o, s.tier, s.q, S.f).sell, each = l.times === 2 ? ' each visit' : '';
     return Object.keys(o.tiers).map(t => { const p = OCQ.line(E, o, t, s.q, S.f), d = Math.round((p.sell - cur) * 100) / 100;
-      return `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${l.check ? '' : `<em>${money(p.sell)}${each ? `<small>${each}</small>` : ''}</em>${s.tier === t ? '<i class="dl on">Your choice</i>' : d ? `<i class="dl">${d > 0 ? money(d) + ' more' : money(-d) + ' less'}${each}</i>` : ''}`}</button>`; }).join(''); })()}</div>`;
+      return `<button class="tier" data-tier="${o.id}" data-t="${t}" aria-pressed="${s.tier === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${l.check ? '' : `<em>${money(p.sell)}${each ? `<small>${each}</small>` : ''}</em>${s.tier === t ? '<i class="dl on">Your choice</i>' : !l.check && d ? `<i class="dl">${d > 0 ? money(d) + ' more' : money(-d) + ' less'}${each}</i>` : ''}`}</button>`; }).join(''); })()}</div>`;
   if (a.tiers && !l.check) h += planCompare(o, s);
   if (a.freq) h += `<div class="q"><span class="l">How often?</span><div class="opts" role="group" aria-label="How often"><button data-freq="${o.id}" data-v="1w" aria-pressed="${l.freq !== '2w'}">Weekly · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '1w' }).sell)}</button><button data-freq="${o.id}" data-v="2w" aria-pressed="${l.freq === '2w'}">Every 2 weeks · ${money(OCQ.line(E, o, s.tier, s.q, S.f, { freq: '2w' }).sell)}</button></div>
     ${l.freq === '2w' ? `<p class="help">Every two weeks the grass is longer at each visit, so each visit is ${o.biweekly}× the weekly price. No extra first-cut charge.</p>` : ''}</div>`;
@@ -872,12 +871,19 @@ function askBlock(l, a) {
       ${notes.map(n => `<p class="help tip">${esc(n)}</p>`).join('')}</div>`; }).join('');
 }
 function prefBlock(o, s) {
-  const l = lines().find(x => x.id === o.id), fig = t => l && !(s.todo && s.todo.size) ? levelFig(l, t) : '';
-  return `<span class="l">Which level are you leaning toward? <span class="muted small">(optional: we confirm it with you${isBook(o) ? ' at the visit' : ''})</span></span>${l && l.range ? '<p class="help">The typical range runs from Foundation to Signature. Pick a level to see its figure.</p>' : ''}<div class="tiers" role="group" aria-label="Level you are leaning toward">${Object.keys(o.tiers).map(t =>
-    `<button class="tier pref" data-pref="${o.id}" data-t="${t}" aria-pressed="${s.pref === t}"><b>${OCQ.TIER_NAME[t]}</b><span>${esc(o.tiers[t])}</span>${fig(t) ? `<em>${esc(cap(fig(t)))}</em>` : ''}${s.pref === t ? '<i class="dl on">Your preference</i>' : ''}</button>`).join('')}</div>`;
+  const l = lines().find(x => x.id === o.id);
+  const fig = t => {
+    if (!l || l.outside || l.byAns === 'visit' || s.todo?.size) return '';
+    const range = OCQ.rangeFor(P, o, s.unsure ? null : Math.round(s.q * l.fx.mult), o.twice ? s.times : 1, t);
+    return range ? levelFig({...l,range}, t) : 'Price after review';
+  };
+  const tierTitle = t => o.id === 'edging' ? ({F:'Natural edge recut',S:'Flexible edging installation',P:'Brick or paver border'}[t]) : OCQ.TIER_NAME[t];
+  const prompt = o.id === 'edging' ? 'What kind of edging do you want?' : 'Which level are you leaning toward?';
+  return `<span class="l">${prompt} <span class="muted small">(optional: confirmed ${isBook(o) ? 'at the visit' : 'from photos'})</span></span><p class="help">We confirm your chosen scope, materials, delivery and site requirements before quoting.</p><div class="tiers" role="group" aria-label="Level you are leaning toward">${Object.keys(o.tiers).map(t =>
+    `<button class="tier pref" data-pref="${o.id}" data-t="${t}" aria-pressed="${s.pref === t}"><b>${esc(tierTitle(t))}</b><span>${esc(o.tiers[t])}</span>${fig(t) ? `<em>${esc(cap(fig(t)))}</em>` : ''}${s.pref === t ? '<i class="dl on">Your preference</i>' : ''}</button>`).join('')}</div>`;
 }
 // the next button names what comes next: a price, an estimate, or (photos only) the request
-function outcomeBtn(L) { return L.some(l => !l.book && !l.check) ? 'See my price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'See my estimate' : 'Next'; }
+function outcomeBtn(L) { return L.some(l => !l.book && !l.check) ? 'See my price' : L.some(l => l.range) ? 'See my estimate' : 'Next'; }
 
 // ---- 4: your price, one line per service
 function sizeNote(l) { const z = P.sizes[l.o.size]; return l.s.unsure ? 'size to measure' : num(l.q) + ' ' + unitOf(z, l.q); }
@@ -888,7 +894,7 @@ function priceRow(l) {
   else if (!l.book && !l.check) { bits.push(sizeNote(l)); if (l.tierName) bits.push(l.tierName); if (l.freq === '2w') bits.push('every 2 weeks'); else if (l.freq === '1w') bits.push('weekly'); if (l.times === 2) bits.push('spring and fall'); adjOf(l).forEach(a => bits.push('includes ' + a.word)); }
   else if (!l.outside) { if (asks(l) && asks(l).size) bits.push(sizeNote(l)); if (o.twice && l.s.times === 2) bits.push('spring and fall'); }
   return `<div class="pline" id="p-${o.id}"><div class="pn"><b>${esc(o.name)}</b>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}<span class="acts">${di >= 0 ? `<button class="lnk sm" data-edit="${di}" aria-label="Change ${esc(o.name)}">Change</button>` : ''}<button class="lnk sm rm" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">Remove</button></span></div>
-    <div class="pp${l.book || l.check ? ' r' : ''}"><b>${esc(big)}</b><small>${esc(small)}</small></div>${l.outside || l.check || (l.book && !l.range) ? `<p class="help">${l.book && !l.o.startsAt && !l.outside ? `Priced at ${freeVisit() ? 'your free' : 'the'} site visit.` : confirmHow(l)}</p>` : ''}</div>`;
+    <div class="pp${l.book || l.check ? ' r' : ''}"><b>${esc(big)}</b><small>${esc(small)}</small></div>${l.outside || l.check || (l.book && !l.range) ? `<p class="help">${l.book && !l.outside ? `Priced at ${freeVisit() ? 'your free' : 'the'} site visit.` : confirmHow(l)}</p>` : ''}</div>`;
 }
 // the photo request with its actual reason; with a site visit already planned the photos are optional (OC-13)
 function photoAsk(T) { const visit = T.book.some(l => !l.outside);
@@ -971,14 +977,14 @@ function screenPrice(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length;
   if (S.back) h += `<div class="note back">Welcome back. Here’s the quote you started. Tap Change on any line to adjust it.</div>`;
   // mixed orders in three plain groups, so a per-visit mowing price is never read as the whole package
-  const grp = [['Your price now', L.filter(l => !l.book && !l.check)], [`Confirmed at your ${freeVisit() ? 'free ' : ''}site visit`, L.filter(l => l.book)], ['Priced from your photos', L.filter(l => l.check)]].filter(g => g[1].length);
+  const grp = [['Your price now', L.filter(l => !l.book && !l.check)], [`Confirmed at your ${freeVisit() ? 'free ' : ''}site visit`, L.filter(l => l.book && !l.outside)], ['Service area review', L.filter(l => l.outside)], ['Priced from your photos', L.filter(l => l.check)]].filter(g => g[1].length);
   const rows = grp.length > 1 ? grp.map(([t, ls]) => `<h3 class="grp">${esc(t)}</h3>` + ls.map(priceRow).join('')).join('') : L.map(priceRow).join('');
-  h += `<h2>${instant ? 'Your price' : L.some(l => l.range || (l.book && l.o.startsAt)) ? 'Your estimate' : 'Your request'}</h2><div class="card">${rows}${totalsTable(T)}`;
+  h += `<h2>${instant ? 'Your price' : L.some(l => l.range) ? 'Your estimate' : 'Your request'}</h2><div class="card">${rows}${totalsTable(T)}`;
   if (T.once.minTop && T.once.floorSvc) h += `<p class="help">A visit with ${esc(floorName(T).toLowerCase())} has a ${money(T.once.floor)} minimum, so ${money(T.once.minTop)} is added. Other one-time work on the same visit counts toward it; ${pendRec(L).length ? esc(pendText(pendRec(L))) + `, it’s ${money(T.once.sub)} plus GST. Until then this minimum is the price.` : `with mowing, garden care or a yearly plan it’s ${money(T.once.sub)} plus GST.`}${L.some(l => (l.book || l.check) && !pendRec(L).includes(l)) ? ' If the work from your site visit or photos is booked for the same visit, it counts toward the minimum too.' : ''}</p>`;
   else if (T.once.minTop) h += `<p class="help">One-time work has a ${money(P.job_min)} minimum, so ${money(T.once.minTop)} is added to reach it. Another one-time service would count toward it.</p>`;
   if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. ${photoAsk(T)}</div>`;
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
-  if (L.some(l => l.range)) h += `<p class="help">${esc((ON().ranges || {}).note || '')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
+  if (L.some(l => l.range)) h += `<p class="help">${esc('Work-budget examples are not all-in quotes. We confirm the full amount including applicable delivery, disposal and site conditions before work starts.')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
   if (mowingPaymentScope(L,T)) h += `<p class="help">No travel or fuel fees. Valid ${P.valid_days} days.</p>
     <label for="wh" class="l">When would you like to start?</label>
     <select class="f" id="wh"><option value="">Choose a start time (optional)</option>${whOpts(L).map(w=>`<option${whNow(L)===w?' selected':''}>${esc(w)}</option>`).join('')}</select>`;
@@ -1176,8 +1182,7 @@ function ansText(l) {
 function chosen(L) {
   return L.map(l => l.included ? '- ' + l.name + ': ' + sizeNote(l) + ' — INCLUDED in the ' + l.planName + ' (not charged; the customer asked for this visit)' : '- ' + l.name + (l.book ? (asks(l) && asks(l).size && !l.s.unsure ? ': about ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q) : '') : (l.tierName ? ' (' + l.tierName + ')' : l.noPref ? ' (no level preference)' : '') + ': ' + num(l.q) + ' ' + unitOf(P.sizes[l.o.size], l.q)) + ' = '
     + (l.book ? (l.outside ? 'OUTSIDE PROJECT AREA (enquiry only)' : 'priced on site') + (l.o.twice && l.s.times === 2 ? ' (spring + fall, 2 visits)' : '') : l.check ? 'PRICE FROM PHOTOS (' + (l.o.photo ? 'photo-quoted service' : 'outside local area') + ')' + (l.sell != null ? ' — list price ' + money(l.sell) + (l.per === 'visit' ? '/visit' : '') + ', not shown to customer' : '') : money(l.sell) + (l.per === 'visit' ? '/visit' + (l.freq === '2w' ? ' every 2 weeks' : l.freq === '1w' ? ' weekly' : '') + (l.first && l.firstSell ? ' (first cut ' + money(l.firstSell) + ')' : '') : l.per === 'year' ? '/year' : l.times === 2 ? ' (spring + fall, ' + money(l.unit) + ' each)' : ''))
-    + (l.range ? ' [customer was shown ' + (levelFig(l, l.s.pref) ? '"' + levelFig(l, l.s.pref) + '" for ' + OCQ.TIER_NAME[l.s.pref] + ', from the typical ' : 'a typical ') + money0(l.range[0]) + '–' + money0(l.range[1]) + (l.o.per === 'visit' ? ' per visit' : '') + (l.s.unsure ? ' as an example; SIZE UNKNOWN' : '') + ']' : '')
-    + (l.book && !l.outside && l.o.startsAt ? ' [customer was shown "most start around ' + money0(l.o.startsAt) + '"]' : '')
+    + (l.range ? ' [customer was shown ' + (levelFig(l, l.s.pref) ? '"' + levelFig(l, l.s.pref) + '" for ' + OCQ.TIER_NAME[l.s.pref] + ', from the work-budget example ' : 'a work-budget example ') + money0(l.range[0]) + '–' + money0(l.range[1]) + (l.o.per === 'visit' ? ' per visit' : '') + (l.s.unsure ? ' as an example; SIZE UNKNOWN' : '') + ']' : '')
     + (!l.book && !l.check && l.o.includes ? ' [customer was told: green waste haul-away included]' : '') + ansText(l));
 }
 function quoteText(L, T, c) {
@@ -1209,7 +1214,6 @@ function sysLines(L) {
     // size not known: no size and no figure worked out from an example size (the office measures, or prices from photos)
     if (l.check && l.s.unsure) { z.q = null; delete z.price; delete z.parts; delete z.firstCutExtra; z.first = false; z.needsMeasurement = true; }
     if (l.range) z.range = l.range;
-    if (l.book && !l.outside && o.startsAt) z.startsAt = o.startsAt;
     if (l.ans && Object.keys(l.ans).length) z.ans = l.ans;
     if (l.s.pref && o.tiers && o.tiers[l.s.pref]) z.pref = OCQ.TIER_NAME[l.s.pref];
     // a level the customer only leans toward: that level, or "no preference", and no figure worked out at a default level

@@ -151,18 +151,18 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const l = pageLine('mow', 'X', 5000, F0, { first: false }); l.price = 1;
   await post({ kind: 'partial', ref: 'OCQ-261205-PBAD', wantsCopy: true, email: 'p3@example.com', postal: 'V9P 2M9', local: true, lines: [l], f: F0, text: 'x', priceList: P.built, elapsedMs: 9000 });
   ok('tampered unfinished quote is flagged', /^MISMATCH/.test(filed('OCQ-261205-PBAD').priceCheck) && filed('OCQ-261205-PBAD').lines[0].price === 79, filed('OCQ-261205-PBAD').priceCheck); }
-// 6b typical ranges (Dec 2026): the range the page showed is checked against the price list and the server's figure is filed
+// 6b review budgets held until full-job prices are approved; scope and leads survive.
 { const o = P.offerings.find(x => x.id === 'cleanup'), want = OCQ.rangeFor(P, o, 2500, 2);
   const p = payload([{ id: 'cleanup', kind: 'siteVisit', name: o.name, tier: '', q: 2500, unit: 'sq ft', per: 'once', t: '', times: 2, range: want }], { book: ['cleanup'] }); const r = await send(p);
-  ok('site-visit cleanup with the range shown files that range and its size', r.status === 200 && r.rec.priceCheck === 'ok' && r.rec.lines[0].range.join() === want.join() && r.rec.lines[0].q === 2500 && r.rec.lines[0].unit === 'sq ft', r.rec);
+  ok('site-visit cleanup retains size and visit count without advertising a range', r.status === 200 && r.rec.priceCheck === 'ok' && !r.rec.lines[0].range && r.rec.lines[0].times === 2 && r.rec.lines[0].q === 2500 && r.rec.lines[0].unit === 'sq ft', r.rec);
   const p2 = payload([{ id: 'cleanup', kind: 'siteVisit', name: o.name, tier: '', q: null, unit: '', per: 'once', t: '', times: 1, range: [1, 2] }], { book: ['cleanup'] }); const r2 = await send(p2);
   const typ = OCQ.rangeFor(P, o, null, 1);
-  ok('a range that is not the price list\'s is flagged and replaced (size unknown: the typical size)', /^MISMATCH/.test(r2.rec.priceCheck) && r2.rec.lines[0].range.join() === typ.join(), [r2.rec.priceCheck, r2.rec.lines[0]]); }
+  ok('an obsolete range is flagged and stripped, preserving the request', /^MISMATCH/.test(r2.rec.priceCheck) && !r2.rec.lines[0].range, [r2.rec.priceCheck, r2.rec.lines[0]]); }
 { const p = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '', startsAt: 1, range: [5, 9] }], { book: ['patio'] }); const r = await send(p);
-  ok('a project files the price list\'s "most start around" figure and no range', r.rec.lines[0].startsAt === P.offerings.find(x => x.id === 'patio').startsAt && !r.rec.lines[0].range && /^MISMATCH/.test(r.rec.priceCheck), r.rec.lines[0]); }
+  ok('a project strips historical starting amount and stale range', !r.rec.lines[0].startsAt && !r.rec.lines[0].range && /^MISMATCH/.test(r.rec.priceCheck), r.rec.lines[0]); }
 { const gc = P.offerings.find(x => x.id === 'gardencare'), want = OCQ.rangeFor(P, gc, 800, 1);
   const p = payload([{ id: 'gardencare', kind: 'siteVisit', name: gc.name, tier: '', q: 800, unit: 'sq ft', per: 'visit', t: '', range: want }], { book: ['gardencare'] }); const r = await send(p);
-  ok('garden care files as a site visit with its per-visit range', r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'siteVisit' && r.rec.lines[0].per === 'visit' && r.rec.lines[0].range.join() === want.join(), r.rec);
+  ok('garden care files as a per-visit assessment', r.rec.priceCheck === 'ok' && r.rec.lines[0].kind === 'siteVisit' && r.rec.lines[0].per === 'visit' && !r.rec.lines[0].range, r.rec);
   const p2 = payload([{ id: 'gardencare', kind: 'priced', name: gc.name, tier: 'Signature', q: 800, unit: 'sq ft', per: 'visit', t: 'S', price: 99, parts: [] }]); const r2 = await send(p2);
   ok('an instant price for garden care is flagged', /not a service priced online/.test(r2.rec.priceCheck), r2.rec.priceCheck); }
 // 16 anonymous visit steps: fixed vocabulary only, updated in place, junk ignored
@@ -269,20 +269,20 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   ok('answers: sent for photos, it verifies with no customer total', rc.rec.priceCheck === 'ok' && rc.rec.totals.perVisit === null, rc.rec.priceCheck); }
 { const rh = P.ranges.hedge, both = Object.assign(pageLine('hedge', 'X', 60, F0, { kind: 'quickCheck' }), { range: OCQ.rangeFor(P, P.offerings.find(o => o.id === 'hedge'), 120), ans: { hedgeheight: '4to6', hedgesides: 'both', hedgework: 'maint' } });
   const r = await send(payload([both], { check: ['hedge'] }));
-  ok('hedge both sides: the range for twice the length is the price list\'s own', r.rec.priceCheck === 'ok' && JSON.stringify(r.rec.lines[0].range) === JSON.stringify(rh[2]), [r.rec.priceCheck, r.rec.lines[0].range]);
+  ok('hedge both sides: size and scope captured without an unsupported price', r.rec.priceCheck === 'ok' && !r.rec.lines[0].range && r.rec.lines[0].ans.hedgesides === 'both', [r.rec.priceCheck, r.rec.lines[0].range]);
   const tall = { id: 'hedge', kind: 'siteVisit', name: 'x', tier: '', q: 60, unit: 'ft', per: 'once', t: '', ans: { hedgeheight: 'o8', hedgesides: 'one', hedgework: 'maint' }, pref: 'Premier' };
   const rt = await send(payload([tall], { book: ['hedge'] }));
   ok('hedge over 8 ft: a site visit with no range filed', rt.rec.priceCheck === 'ok' && !('range' in rt.rec.lines[0]) && rt.rec.lines[0].answersNeed === 'site visit' && !('pref' in rt.rec.lines[0]), rt.rec.lines[0]);
-  const cl = { id: 'cleanup', kind: 'siteVisit', name: 'x', tier: '', q: null, unit: '', per: 'once', t: '', times: 2, range: OCQ.rangeFor(P, P.offerings.find(o => o.id === 'cleanup'), null, 2), pref: 'Premier' };
+  const cl = { id: 'cleanup', kind: 'siteVisit', name: 'x', tier: '', q: null, unit: '', per: 'once', t: '', times: 2, range: OCQ.rangeFor(P, P.offerings.find(o => o.id === 'cleanup'), null, 2, 'P'), pref: 'Premier' };
   const rp = await send(payload([cl], { book: ['cleanup'] }));
   ok('level preference: kept when the service has that level', rp.rec.lines[0].pref === 'Premier' && rp.rec.priceCheck === 'ok', rp.rec.lines[0]); }
 { const p = payload([{ id: 'patio', kind: 'siteVisit', name: 'Patio', tier: '', q: null, unit: '', per: 'once', t: '' }], { book: ['patio'] });
   p.contact = Object.assign({}, p.contact, { bud: '$5,000 to $10,000', pst: 'free text here' }); const r = await send(p);
   ok('project questions: only the listed answers are filed', r.rec.contact.budget === '$5,000 to $10,000' && r.rec.contact.planning === '', r.rec.contact); }
 { const o = P.offerings.find(x => x.id === 'treeprune'), r3 = OCQ.rangeFor(P, o, 3), r7 = OCQ.rangeFor(P, o, 7);
-  ok('ranges: seven trees scale the three-tree figure, rounded out to $10', r7[0] === Math.floor(r3[0] * 7 / 3 / 10) * 10 && r7[1] === Math.ceil(r3[1] * 7 / 3 / 10) * 10 && r7[1] > r3[1], [r3, r7]);
+  ok('ranges: both preset and custom tree counts require review', r3 === null && r7 === null, [r3, r7]);
   const c = P.offerings.find(x => x.id === 'cleanup');
-  ok('ranges: area work is not scaled (unchanged behaviour)', JSON.stringify(OCQ.rangeFor(P, c, 20000)) === JSON.stringify(P.ranges.cleanup[3]), OCQ.rangeFor(P, c, 20000)); }
+  ok('ranges: 20,000 sq ft does not show the 8,000 sq ft example', OCQ.rangeFor(P, c, 20000) === null, OCQ.rangeFor(P, c, 20000)); }
 { const l = pageLine('mow', 'X', 5000, F0, { first: false, freq: '1w', kind: 'quickCheck' }); l.ans = { lawnlook: 'open', reach: 'tight' };
   const g = pageLine('aerate', 'X', 5000, F0, { kind: 'quickCheck' }); g.ans = { reach: 'tight', lawngoal: ['moss', 'hard'], junk: 'x' };
   const r = await send(payload([l, g], { check: ['mow', 'aerate'] }));
@@ -635,5 +635,29 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   const photos=await send(payload([{id:'hedge',kind:'quickCheck',q:60}],{check:['hedge']}));
   ok('Photo review waits until acceptance for a card',photos.rec.paymentPolicy?.verifyBeforePaidWork===true&&!photos.rec.cardSetup);
 }
+// OC-PRICING-AUDIT (2026-12-28): preserve the lead, never misrepresent a rounded example, and enforce postal routing.
+{
+  const line = (id, q, over={}) => Object.assign({id,kind:'quickCheck',q,price:null,parts:[]},over);
+  const f = await send(payload([line('edging',40,{pref:'Foundation',range:[140,420]})],{check:['edging']}));
+  ok('40 ft natural recut: legacy below-minimum example flagged and stripped',f.status===200&&/^MISMATCH/.test(f.rec.priceCheck)&&!f.rec.lines[0].range&&f.rec.lines[0].price===null);
+  const s = await send(payload([line('edging',40,{pref:'Signature'})],{check:['edging']}));
+  ok('40 ft flexible installation: no unsupported budget, no firm price',s.status===200&&s.rec.priceCheck==='ok'&&!s.rec.lines[0].range&&s.rec.lines[0].price===null);
+  const p = await send(payload([line('edging',40,{pref:'Premier',range:[420,420]})],{check:['edging']}));
+  ok('Premier does not borrow Signature price, legacy amount held',p.status===200&&/^MISMATCH/.test(p.rec.priceCheck)&&!p.rec.lines[0].range&&p.rec.lines[0].price===null);
+  const x = await send(payload([line('edging',55,{pref:'Signature',range:[140,420]})],{check:['edging']}));
+  ok('custom edging length cannot borrow size preset price',x.status===200&&/^MISMATCH/.test(x.rec.priceCheck)&&!x.rec.lines[0].range);
+  const c = await send(payload([line('cleanup',20000,{kind:'siteVisit',range:[950,1450]})],{book:['cleanup']}));
+  ok('oversized cleanup cannot use smaller published area example',c.status===200&&/^MISMATCH/.test(c.rec.priceCheck)&&!c.rec.lines[0].range);
+  const t = await send(payload([line('patio',300,{kind:'siteVisit',startsAt:1})],{book:['patio'],priceList:'old'}));
+  ok('site-visit-only record still rejects stale release and altered historical project figure',t.status===200&&/page used price list old/.test(t.rec.priceCheck)&&/project example differs/.test(t.rec.priceCheck));
+  for(const o of P.offerings) {
+    const q=P.sizes[o.size].presets[0][1],w=OCQ.visitWindows(P)[0];
+    const r=await send(payload([line(o.id,q,{kind:'priced',price:1,range:[1,10],startsAt:1})],{local:true,contact:{nm:'Synthetic QA',ph:'250 555 0100',em:'qa@example.com',ad:'1 Test Rd',pc:'V6B 1A1'},book:[o.id],check:[o.id],visit:{date:w.date,part:w.part}}));
+    ok('outside coverage is enquiry only: '+o.id,r.status===200&&r.rec.lines[0].kind==='outside'&&r.rec.lines[0].price===null&&!r.rec.lines[0].range&&!r.rec.lines[0].startsAt&&!r.rec.visit&&!r.rec.paymentPolicy&&!r.rec.cardSetup&&!r.rec.freeVisit&&r.rec.siteVisit.length===0&&r.rec.quickCheck.length===0&&r.rec.outsideArea.includes(o.id)&&/SERVICE AREA REVIEW/.test(r.rec.text));
+  }
+  const a=await send(payload([line('patio',300,{kind:'siteVisit'})],{local:false,contact:{nm:'Synthetic QA',ph:'250 555 0100',pc:'V0R 2H0'},book:['patio']}));
+  ok('exact configured Lantzville exception retains project review',a.status===200&&a.rec.lines[0].kind==='siteVisit'&&a.rec.freeVisit===true);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
+

@@ -124,13 +124,13 @@ with sync_playwright() as p:
     check('sizes: pictures load', pg.evaluate("[...document.querySelectorAll('.sz img')].every(i => i.complete && i.naturalWidth > 0)"))
     check('sizes: fits a phone', fits(pg))
     nxt(pg)
-    check('garden care: no instant price, the range waits for a size', h2(pg).startswith('Garden care') and 'typical range' in pg.inner_text('#c-gardencare .price') and pg.locator('#c-gardencare .tier:not(.pref)').count() == 0, pg.inner_text('#c-gardencare')[:300])
+    check('garden care: no instant price, size is requested to scope the work', h2(pg).startswith('Garden care') and 'help us price your request' in pg.inner_text('#c-gardencare .price') and pg.locator('#c-gardencare .tier:not(.pref)').count() == 0, pg.inner_text('#c-gardencare')[:300])
     pg.click('[data-pre=gardencare][data-i="0"]')
     pg.wait_for_timeout(700)
-    check('garden care: a size picture never moves on by itself, so the range can be read', h2(pg).startswith('Garden care') and '$' in pg.inner_text('#c-gardencare .price'), h2(pg))
+    check('garden care: a size picture never moves on by itself, so scope can be reviewed', h2(pg).startswith('Garden care') and 'Priced on site' in pg.inner_text('#c-gardencare .price'), h2(pg))
     check('garden care: asks how the gardens are now, and how often (optional)', pg.locator('[data-ask=gardenstate]').count() == 4 and pg.locator('[data-ask=gardenfreq]').count() == 4)
     ans(pg, ('gardenstate', 'overgrown'))
-    check('garden care: an overgrown answer says the price is likely higher, and why', 'likely higher' in pg.inner_text('#c-gardencare .price') and 'one-time cleanup' in pg.inner_text('#c-gardencare'), pg.inner_text('#c-gardencare .price'))
+    check('garden care: an overgrown answer explains the separate cleanup', 'one-time cleanup' in pg.inner_text('#c-gardencare'), pg.inner_text('#c-gardencare .price'))
     ans(pg, ('gardenstate', 'kept'))
     nxt(pg)
     check('garden care: Next moves on once answered', h2(pg).startswith('Seasonal cleanup'), h2(pg))
@@ -143,9 +143,9 @@ with sync_playwright() as p:
     pg.click('[data-unsure=cleanup]')
     pg.wait_for_timeout(400)
     rc = RANGES['cleanup'][1]
-    check('cleanup: Not sure shows an example, said as one', 'example for about 2,500 sq ft' in pg.inner_text('#c-cleanup .price'), pg.inner_text('#c-cleanup .price'))
-    check('cleanup: both visits in the range', f'{money0(rc[0] * 2)} to {money0(rc[1] * 2)}' in pg.inner_text('#c-cleanup .price') and 'both visits' in pg.inner_text('#c-cleanup .price'), pg.inner_text('#c-cleanup .price'))
-    check('cleanup: a level preference is offered, none picked for them, each with its own figure', pg.locator('#c-cleanup .tier.pref').count() == 3 and pg.locator('#c-cleanup .tier[aria-pressed=true]').count() == 0 and pg.locator('#c-cleanup .tier.pref em').count() == 3)
+    check('cleanup: Not sure still requires site assessment', 'Priced on site' in pg.inner_text('#c-cleanup .price') and '$' not in pg.inner_text('#c-cleanup .price'), pg.inner_text('#c-cleanup .price'))
+    check('cleanup: both visits remain selected without a budget', pg.locator('[data-times=cleanup][data-v="2"]').get_attribute('aria-pressed') == 'true' and '$' not in pg.inner_text('#c-cleanup .price'), pg.inner_text('#c-cleanup .price'))
+    check('cleanup: a level preference is offered, none picked for them, each marked for review', pg.locator('#c-cleanup .tier.pref').count() == 3 and pg.locator('#c-cleanup .tier[aria-pressed=true]').count() == 0 and pg.locator('#c-cleanup .tier.pref em').count() == 3)
     check('cleanup: the garden answer given on garden care is kept', pg.locator('[data-ask=gardenstate][data-v=kept]').get_attribute('aria-pressed') == 'true')
     pg.click('[data-pref=cleanup][data-t=P]')
     pg.wait_for_timeout(200)
@@ -158,12 +158,12 @@ with sync_playwright() as p:
     check('step 4: your price, one line each', 'Your price' in h2(pg) and pg.locator('.pline').count() == 3, page[:400])
     check('step 4: grouped into the price now and what the visit confirms', pg.locator('h3.grp').count() == 2 and 'YOUR PRICE NOW' in pg.inner_text('#app').upper(), page[:400])
     check('step 4: the per-visit figure says it is for mowing', 'for lawn mowing' in pg.inner_text('#bar'), pg.inner_text('#bar'))
-    check('step 4: mowing exact, garden care and cleanup as ranges', re.search(r'Lawn mowing[\s\S]*\$\d+\.\d\d', page) and f'{money0(RANGES["gardencare"][0][0])} to {money0(RANGES["gardencare"][0][1])}' in page and 'both visits' in page, page[:600])
+    check('step 4: mowing exact, garden care and cleanup as site reviews', re.search(r'Lawn mowing[\s\S]*\$\d+\.\d\d', page) and 'Priced on site' in pg.inner_text('#p-gardencare') and 'spring and fall' in pg.inner_text('#p-cleanup'), page[:600])
     check('step 4: totals with GST for the instant part', 'Each visit' in pg.inner_text('table.sum') and 'GST' in pg.inner_text('table.sum'))
     check('step 4: emailing the quote is one small link', pg.locator('#em0').count() == 0 and pg.locator('[data-emopen]').count() == 1)
     check('progress: a stage name, no step count that changes', step_label(pg) == 'Estimate', step_label(pg))
     check('step 4: the button says what is next', pg.inner_text('#nextb') == 'Choose a visit time', pg.inner_text('#nextb'))
-    check('step 4: Not sure is explained as an example', 'Where you chose Not sure' in page, page[-600:])
+    check('step 4: Not sure remains size to measure', 'size to measure' in page, page[-600:])
     pg.click('#p-gardencare [data-rm]')
     pg.wait_for_timeout(300)
     check('remove: a service comes off the price screen, with Undo', pg.locator('.pline').count() == 2 and 'Removed Garden care' in pg.inner_text('#app') and 'Your price' in h2(pg), pg.inner_text('#app')[:300])
@@ -205,10 +205,10 @@ with sync_playwright() as p:
     check('sent: one request filed', len(q) == 1, [s.get('kind') for s in sent])
     if q:
         L = {l['id']: l for l in q[0]['lines']}
-        check('sent: mowing priced, garden care and cleanup as site visits with their ranges', L['mow']['kind'] == 'priced' and L['gardencare']['kind'] == 'siteVisit' and L['gardencare']['range'] == RANGES['gardencare'][0]
-              and L['cleanup']['kind'] == 'siteVisit' and L['cleanup']['times'] == 2 and L['cleanup']['range'] == [rc[0] * 2, rc[1] * 2], q[0]['lines'])
+        check('sent: mowing priced, garden care and cleanup as site visits without unverified examples', L['mow']['kind'] == 'priced' and L['gardencare']['kind'] == 'siteVisit' and 'range' not in L['gardencare']
+              and L['cleanup']['kind'] == 'siteVisit' and L['cleanup']['times'] == 2 and 'range' not in L['cleanup'], q[0]['lines'])
         check('sent: the visit window and the season start', q[0]['visit'] and q[0]['contact']['wh'].startswith('Start of the season') and q[0]['contact']['pc'] == 'V9P 2M9', [q[0]['visit'], q[0]['contact']])
-        check('sent: office text names the ranges shown', 'customer was shown a typical' in q[0]['text'], q[0]['text'][-600:])
+        check('sent: office text does not claim budgets were shown', 'customer was shown' not in q[0]['text'], q[0]['text'][-600:])
         check('sent: answers and the level preference go to the office', L['mow'].get('ans') == {'lawnlook': 'some', 'reach': 'yes'} and L['cleanup'].get('pref') == 'Premier'
               and L['gardencare']['ans'].get('gardenstate') == 'kept' and 'What does your lawn look like: A few trees' in q[0]['text'], [L['mow'].get('ans'), L['cleanup'].get('pref')])
     check('done: calendar link for the visit', pg.locator('#ics').count() == 1 and pg.locator('#ics').get_attribute('href').startswith('data:text/calendar'))
@@ -222,7 +222,7 @@ with sync_playwright() as p:
     check('link: opens on the first linked service', h2(pg).startswith('Hedge trimming') and '1 of 2' in h2(pg), h2(pg))
     rh = RANGES.get('hedge')
     if rh:
-        check('link: photo-priced hedge waits for a size before showing a range', 'Pick a size' in pg.inner_text('#c-hedge .price'), pg.inner_text('#c-hedge .price'))
+        check('link: photo-priced hedge asks for a size to scope review', 'Pick a size' in pg.inner_text('#c-hedge .price'), pg.inner_text('#c-hedge .price'))
     check('link: a Not sure choice for photo-priced work', pg.locator('[data-unsure=hedge]').count() == 1)
     check('link: fits a phone', fits(pg))
     pg.click('[data-unsure=hedge]')
@@ -236,9 +236,9 @@ with sync_playwright() as p:
     check('link: shrubs renamed for pruning and shaping', h2(pg).startswith('Shrub pruning'), h2(pg))
     nxt(pg)
     page = pg.inner_text('#app')
-    check('link: Not sure moves on and reads "size to measure"', 'Your estimate' in h2(pg) and 'size to measure' in page, page[:400])
+    check('link: Not sure moves on and reads "size to measure"', 'Your request' in h2(pg) and 'size to measure' in page, page[:400])
     if rh:
-        check('link: the hedge range is the typical one, labelled as an example', f'{money0(rh[1][0])} to {money0(rh[1][1])}' in pg.inner_text('#p-hedge') and 'example for about' in pg.inner_text('#p-hedge'), pg.inner_text('#p-hedge'))
+        check('link: hedge has no unsupported price example', 'Priced from photos' in pg.inner_text('#p-hedge') and '$' not in pg.inner_text('#p-hedge'), pg.inner_text('#p-hedge'))
     check('link: photo instructions on the estimate screen, before sending', 'Priced from photos:' in page and 'within one business day of getting your photos' in page, page[-500:])
     nxt(pg)
     check('link: what to photograph, as pictures', pg.locator('.pg li svg').count() == 4, pg.locator('.pg li').count())
@@ -260,8 +260,8 @@ with sync_playwright() as p:
     # 3 projects: no questions, "most start around", free visit; outside the instant area too
     b, pg, errs, sent = open_quote(p, '?s=patio,walkway&src=web-patio', keep_pc='V9T 1A1')
     page = pg.inner_text('#app')
-    check('projects: straight to the price (nothing to measure)', 'Your estimate' in h2(pg) and pg.locator('.sz, .tier').count() == 0, h2(pg))
-    check('projects: patio shows "most start around", walkway priced at the visit', f'Most start around {money0(OFF["patio"]["startsAt"])}' in page and 'Priced at your free site visit' in page, page[:600])
+    check('projects: straight to the price (nothing to measure)', 'Your request' in h2(pg) and pg.locator('.sz, .tier').count() == 0, h2(pg))
+    check('projects: patio and walkway priced at the visit, no historical starter', 'Most start around' not in page and 'Priced on site' in page and 'Priced at your free site visit' in page, page[:600])
     check('projects: stage named, details skipped', step_label(pg) == 'Estimate', step_label(pg))
     nxt(pg)
     nxt(pg)
@@ -483,7 +483,7 @@ with sync_playwright() as p:
     pg.click('[data-pre=hedge][data-i="1"]')
     ans(pg, ('hedgeheight', '4to6'), ('hedgework', 'maint'), ('hedgesides', 'both'))
     if rh:
-        check('hedge: both sides of a 60 ft hedge shows the range for 120 ft of face', f'{money0(rh[2][0])} to {money0(rh[2][1])}' in pg.inner_text('#c-hedge .price'), pg.inner_text('#c-hedge .price'))
+        check('hedge: both sides of a 60 ft hedge are kept for review', 'Priced from photos' in pg.inner_text('#c-hedge .price') and pg.locator('[data-ask=hedgesides][data-v=both]').get_attribute('aria-pressed') == 'true', pg.inner_text('#c-hedge .price'))
     ans(pg, ('hedgeheight', 'o8'))
     check('hedge: over 8 ft is priced at a site visit, no range', 'Priced on site' in pg.inner_text('#c-hedge .price') and 'ladders or a lift' in pg.inner_text('#c-hedge'), pg.inner_text('#c-hedge')[:300])
     nxt(pg)
@@ -524,7 +524,7 @@ with sync_playwright() as p:
     rt = RANGES.get('treeprune')
     if rt:
         hi = -(-(rt[2][1] * 7 / 3) // 10) * 10
-        check('trees: seven trees scale the range', money0(hi) in pg.inner_text('#c-treeprune .price') and pg.inner_text('#c-treeprune .price') != three, pg.inner_text('#c-treeprune .price'))
+        check('trees: seven trees stay in photo review without extrapolating', 'Priced from photos' in pg.inner_text('#c-treeprune .price') and '$' not in pg.inner_text('#c-treeprune .price'), pg.inner_text('#c-treeprune .price'))
     check('no page errors (trees)', not errs, '; '.join(errs))
     b.close()
 
@@ -567,16 +567,15 @@ with sync_playwright() as p:
     b, pg, errs, sent = open_quote(p, '?s=gardencare', keep_pc='V9P 2M9')
     pg.click('[data-pre=gardencare][data-i="1"]')
     ans(pg, ('gardenstate', 'kept'))
-    rg = RANGES['gardencare'][1]
-    check('level: no pick shows the typical range, each card shows its own figure', f'{money0(rg[0])} to {money0(rg[1])}' in pg.inner_text('#c-gardencare .price')
-          and f'About {money0(rg[0])}' in pg.inner_text('[data-pref=gardencare][data-t=F]') and f'From {money0(rg[1])}' in pg.inner_text('[data-pref=gardencare][data-t=P]'), pg.inner_text('#c-gardencare .tiers'))
-    for t, want in (('F', f'about {money0(rg[0])}'), ('S', f'about {money0(rg[1])}'), ('P', f'from {money0(rg[1])}')):
+    check('level: all preferences are offered with price after review', 'Priced on site' in pg.inner_text('#c-gardencare .price')
+          and all('Price after review' in pg.inner_text(f'[data-pref=gardencare][data-t={t}]') for t in ('F','S','P')), pg.inner_text('#c-gardencare .tiers'))
+    for t in ('F','S','P'):
         pg.click(f'[data-pref=gardencare][data-t={t}]')
         pg.wait_for_timeout(200)
-        check(f'level {t}: the price and the bar follow it', want in pg.inner_text('#c-gardencare .price') and pg.inner_text('#bar').startswith(want), [pg.inner_text('#c-gardencare .price'), pg.inner_text('#bar')])
+        check(f'level {t}: preference is recorded without an estimate', pg.locator(f'[data-pref=gardencare][data-t={t}]').get_attribute('aria-pressed') == 'true' and '$' not in pg.inner_text('#c-gardencare .price'), pg.inner_text('#c-gardencare .price'))
     pg.click('[data-pref=gardencare][data-t=P]')
     pg.wait_for_timeout(200)
-    check('level: tapping the chosen level again goes back to the range', f'{money0(rg[0])} to {money0(rg[1])}' in pg.inner_text('#c-gardencare .price'), pg.inner_text('#c-gardencare .price'))
+    check('level: tapping chosen level clears preference, still reviewed', pg.locator('#c-gardencare .pref[aria-pressed=true]').count() == 0 and 'Priced on site' in pg.inner_text('#c-gardencare .price'), pg.inner_text('#c-gardencare .price'))
     check('no page errors (level figures)', not errs, '; '.join(errs))
     b.close()
 
@@ -993,3 +992,4 @@ with sync_playwright() as p:
 
 print(f'quote page: {CHECKS[0]} checks, {len(FAILS)} failed')
 sys.exit(1 if FAILS else 0)
+

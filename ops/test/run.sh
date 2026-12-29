@@ -23,6 +23,8 @@ PY
 
 step "owner Master catalogue and modifier coverage" node ops/master/coverage.cjs "$T/master.json"
 step "private estimator and published price projection" node ops/master/projection.cjs "$T/master.json"
+# QA branch only; report counts, never unapproved selling prices or private Master rows.
+step "full-job quote audit (count only)" node ops/quote/full-job-audit.cjs "$T/master.json" --verify-only
 step "Master outage capture context" node ops/master/capture-guard.test.mjs
 step "ATLAS versioned recovery assets" node ops/master/recovery.test.cjs
 step "signed baseline receiver" node ops/master/receiver.test.mjs
@@ -61,3 +63,4 @@ step "payroll engine" python3 -m unittest -q ops/payroll/test_engine.py ops/payr
 echo "Expected Homeworks catalogue: $(python3 ops/quote/catalogue_line.py "$T/master.json" | md5sum | cut -c1-12) (full line: ops/quote/refresh.sh)"
 [ "$FAIL" = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
 exit $FAIL
+

@@ -110,22 +110,11 @@
     return WD[t.getUTCDay()] + ', ' + MO[t.getUTCMonth()] + ' ' + t.getUTCDate() + ', ' + w.name + ' (' + w.hours + ')';
   }
 
-  // Typical price range for a service priced at a site visit or from photos (P.ranges, built by ops/quote/ranges.js):
-  // [low, high] for the size picture nearest q (q null = size not known: the typical size), doubled for spring and fall.
-  // null when the price list has no range for it.
-  function rangeFor(P, o, q, times) {
-    const R = P.ranges && P.ranges[o.id], pre = ((P.sizes || {})[o.size] || {}).presets || [];
-    if (!R || !pre.length) return null;
-    let i = q == null ? Math.min(o.firstPreset ? 0 : 1, pre.length - 1) : pre.findIndex(p => p[1] === q);
-    if (i < 0) i = pre.reduce((b, p, j) => Math.abs(Math.log(p[1] / q)) < Math.abs(Math.log(pre[b][1] / q)) ? j : b, 0);
-    const r = R[i]; if (!Array.isArray(r)) return null;
-    const k = times === 2 ? 2 : 1;
-    // counted or linear work past the largest picture (7 trees, a 200 ft hedge trimmed on both sides): the largest
-    // picture's range scaled by the size, rounded out to $10, so a big job never shows a small job's figure
-    const last = pre[pre.length - 1][1], sc = q != null && (o.m === 'count' || o.m === 'len') && q > last * 1.2 ? q / last : 1;
-    if (sc > 1) return [Math.floor(r[0] * sc / 10) * 10 * k, Math.ceil(r[1] * sc / 10) * 10 * k];
-    return [r[0] * k, r[1] * k];
-  }
+  // Launch safety hold: all legacy ranges were generated from item-only prices,
+  // not the full ATLAS job, and historical project starts were not revalidated.
+  // Keep the approved price book and instant arithmetic intact. Never serve an
+  // unverified review budget until the owner approves a complete-job release.
+  function rangeFor(P, o, q, times, pref) { return null; }
 
   // ---- service overlaps: a yearly irrigation plan already includes its visits (online.covers = { plan id: { tier: [ids] } }).
   // Returns { covered id: plan id } for the services chosen alongside a plan that includes them.
@@ -165,3 +154,4 @@
   const api = { item, line, totals, gstOf, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);
+
