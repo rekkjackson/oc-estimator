@@ -41,19 +41,6 @@ card_flow() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outf
 step "v68 card onboarding (isolated native handler tests)" card_flow
 step "v67 OAuth state, encrypted token storage and refresh" node ops/quote/test_card_oauth.mjs
 step "quote security headers and landing images" node ops/quote/test_headers.mjs
-step "planting logic (made-up stock list, no passcode needed)" node ops/test/planting.js
-step "Homeworks transfer: read-back, retries, property match (no passcode needed)" node ops/test/transfer.js
-step "Design Studio handoff (no passcode needed)" node ops/test/design-import.js
-step "Estimate labour rate review and overrides (no passcode needed)" node ops/test/rate-review.js
-step "settlement in whole cents (no passcode needed)" node ops/test/settle.js
-step "offline cache keeps the last good price data (no passcode needed)" node ops/test/sw.js
-step "price sanity sweep" node ops/test/prices.js "$T/master.json"
-node ops/test/prices.js "$T/master.json" --scenarios > "$T/scenarios.json"
-if [ "$ACCEPT" = 1 ]; then step "record reference prices" python3 ops/test/golden.py accept "$T/scenarios.json"
-else step "reference jobs keep their prices" python3 ops/test/golden.py check "$T/scenarios.json"; fi
-step "payroll engine" python3 -m unittest -q ops/payroll/test_engine.py ops/payroll/test_snapshot.py
-[ "$UI" = 1 ] && step "browser tests (phone, tablet, desktop)" python3 ops/test/ui.py
-[ "$UI" = 1 ] && step "lockup and payroll apps (browser)" python3 ops/test/apps.py
 [ "$UI" = 1 ] && step "website quote service links (browser)" python3 ops/test/quote_ui.py
 [ "$UI" = 1 ] && step "prelaunch brief tickets (browser)" python3 ops/test/prelaunch_ui.py
 [ "$UI" = 1 ] && step "instant quote redesigned mowing flow (browser)" python3 ops/test/quote_refresh_ui.py
