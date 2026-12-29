@@ -288,6 +288,7 @@ export async function onRequestPost({ request, env }) {
   rec.pairs = normalizePairs(q.pairs, rec.lines, activePrices);
   rec.resume = resumeLink(q, rec, activePrices);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + activePrices.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
+  if (rec.lines.length && rec.lines.every(l => l.kind === 'outside')) rec.text += '\nSERVICE AREA REVIEW: enquiry only. Do not promise pricing, a visit or service until coverage is confirmed.';
   if (hold) rec.text += '\nPAID WORK ON HOLD. Free assessment only if requested. Verify a current card and accepted estimate in Homeworks before dispatch.';
   else if (rec.paymentPolicy) rec.text += '\nPaid work only — require a saved card at Homeworks acceptance. Verify before dispatch. Free assessments need no card.';
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer
@@ -497,22 +498,31 @@ export function verifyPrices(q, rec, P = PRICES) {
   const inProject = !!fsa && ((on.projectFSA || []).includes(fsa) || (on.projectCodes || []).includes(pcode));
   // free site visits everywhere projects are taken while online.assessFree is on; otherwise free in the local area only
   rec.local = local; rec.freeVisit = (!!on.assessFree && (local || inProject)) || (local && !!on.assessFreeLocal);
-  // ranges and project figures shown to the customer come from the price list: the server's figures are filed
-  rec.lines.forEach((out, i) => {
-    const o = P.offerings.find(x => x.id === out.id); if (!o || (out.kind !== 'siteVisit' && out.kind !== 'quickCheck')) return;
-    // answers can double a length (both sides of a hedge) or move the work to a site visit, where no range is shown
-    const fx = OCQ.effect(P, o, out.ans), want = fx.visit && !(o.book && !o.photo) ? null : OCQ.rangeFor(P, o, out.q == null ? null : Math.round(out.q * fx.mult), o.twice ? out.times : 1);
-    if (out.range || want) {
-      if (!want) { issues.push(o.id + ': page showed a range the price list does not have'); delete out.range; }
-      else { if (out.range && (out.range[0] !== want[0] || out.range[1] !== want[1])) issues.push(o.id + ': page showed $' + out.range.join('–$') + ', price list $' + want.join('–$')); out.range = want; }
+  if (clean(q.priceList, 20) !== P.built) issues.push('page used price list ' + (clean(q.priceList, 20) || '?') + ', current is ' + P.built);
+  // Coverage is derived from the postal code. An outside-area enquiry survives; no price or visit is promised.
+  if (pcode && !local && !inProject) {
+    const outside = [];
+    for (const out of rec.lines) {
+      if (!P.offerings.some(o => o.id === out.id)) continue;
+      if (out.kind !== 'outside') issues.push(out.id + ': outside service area; confirm coverage');
+      Object.assign(out,{kind:'outside', price:null, parts:[], firstCutExtra:null});
+      delete out.range; delete out.startsAt; delete out.includedIn;
+      outside.push(out.id);
     }
-    if (out.kind === 'siteVisit') { if (o.startsAt) out.startsAt = o.startsAt; else delete out.startsAt; }
+    rec.outsideArea = [...new Set(outside)];
+    rec.siteVisit = []; rec.quickCheck = [];
+  }
+  // Legacy ranges and historical starters are not verified full-job budgets.
+  // Keep the enquiry and its actual measurements. Never confirm, replace or
+  // silently reintroduce stale prices left in an older browser/tab.
+  rec.lines.forEach(out => {
+    if (out.range != null) { issues.push(out.id + ': unverified budget example; confirm scope and full price'); delete out.range; }
+    if (out.startsAt != null) { issues.push(out.id + ': project example differs; historical starting price on hold'); delete out.startsAt; }
   });
   if (!raw.some(l => l && (l.kind === 'priced' || l.kind === 'quickCheck' || l.kind === 'included'))) { rec.priceCheck = issues.length ? 'MISMATCH: ' + issues.join('; ') : 'ok'; return rec; }
   if (!q.f || typeof q.f !== 'object') { rec.priceCheck = 'unverified: sent from an older copy of the page'; return rec; }
   const E = OCE.Engine(P), f = {};
   for (const k of Object.keys(P.factors || {})) if (typeof q.f[k] === 'string' && Object.prototype.hasOwnProperty.call(P.factors[k], q.f[k])) f[k] = q.f[k];
-  if (clean(q.priceList, 20) !== P.built) issues.push('page used price list ' + (clean(q.priceList, 20) || '?') + ', current is ' + P.built);
   const lines = [];
   // a yearly plan already includes these visits (by level): never charged twice
   // A plan routed to photos covers the same visits without becoming an instant price.
@@ -687,3 +697,4 @@ export async function onRequestGet({ request, env }) {
   return json(out);
 }
 export const onRequest = () => json({ ok: false, error: 'POST only' }, 405);
+

@@ -196,7 +196,7 @@ with sync_playwright() as p:
         errs = []; pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
         pg.goto(ORIGIN + 'quote/index.html'); pg.wait_for_selector('#app h2')
         for _ in range(8 if advance else 0):
-            if h2(pg).startswith(('Your price', 'Your estimate')) or pg.locator('table.sum').count():
+            if h2(pg).startswith(('Your price', 'Your estimate', 'Your request')) or pg.locator('table.sum').count():
                 break
             # only the service's own questions still unanswered (never a level, a count or a size the seed already set)
             keys = pg.evaluate("[...new Set([...document.querySelectorAll('[data-ask]')].map(b => b.dataset.ask))].filter(k => !document.querySelector(`[data-ask='${k}'][aria-pressed=true]`))")
@@ -239,7 +239,7 @@ with sync_playwright() as p:
             check(f'OC-04 cleanup ({pref or "no preference"}) + edging: says what that level includes, asks the edge type', want in t and pg.locator('[data-pair=edgetype]').count() == 4 and pg.locator('.ovl [data-rm]').count() == 0, t)
             if pref == 'F':
                 pg.click('[data-pair=edgetype][data-v=P]'); pg.wait_for_timeout(150)
-                check('OC-04 choosing a brick border sets the edging preference to Premier', 'Premier' in pg.inner_text('#p-edging') and 'Signature' not in pg.inner_text('#p-edging'), pg.inner_text('#p-edging'))
+                check('OC-04 choosing a brick border sets the edging preference and shows the selected scope', 'Brick or paver border' in pg.inner_text('#p-edging') and 'Flexible edging installation' not in pg.inner_text('#p-edging') and '$' not in pg.inner_text('#p-edging'), pg.inner_text('#p-edging'))
             b.close()
         for pref, want in (('F', 'Foundation garden care doesn’t include shrub shaping'), ('S', 'Your Signature garden care includes light shaping'), ('', 'Signature and Premier garden care include light shaping')):
             b, pg, errs, sent = seeded([{'id': 'gardencare', 'tier': 'S', 'q': 400, 'pref': pref}, {'id': 'shrubs', 'tier': 'X', 'q': 5}])
@@ -292,7 +292,7 @@ with sync_playwright() as p:
                 return
             b2, pg2, errs2, sent2 = open_quote(p, fl['link'][len('/quote/'):].replace('?', '?', 1))
             for _ in range(6):
-                if h2(pg2).startswith(('Your price', 'Your estimate')):
+                if h2(pg2).startswith(('Your price', 'Your estimate', 'Your request')):
                     break
                 if pg2.locator('#pc').count():   # a fresh browser: the postal code is never in the link
                     pg2.fill('#pc', 'V9P 2M9'); pg2.press('#pc', 'Enter'); pg2.wait_for_timeout(350); continue
@@ -301,7 +301,7 @@ with sync_playwright() as p:
             if first.get('pairs'):
                 check(f'OC-06 {name}: pairing answers survive the email link', first['pairs'] == again.get('pairs'), again.get('pairs'))
             a, z = lines_of(first), lines_of(again)
-            check(f'OC-06 {name}: every line is the same after reopening on a fresh browser', a == z and h2(pg2).startswith(('Your price', 'Your estimate')), {'before': a, 'after': z, 'screen': h2(pg2)})
+            check(f'OC-06 {name}: every line is the same after reopening on a fresh browser', a == z and h2(pg2).startswith(('Your price', 'Your estimate', 'Your request')), {'before': a, 'after': z, 'screen': h2(pg2)})
             check(f'OC-06 {name}: no personal details in the link', 'rt@example.com' not in fl['link'] and 'V9P' not in fl['link'], fl['link'])
             check(f'no page errors (OC-06 {name})', not errs2, '; '.join(errs2))
             b2.close()
@@ -392,7 +392,7 @@ with sync_playwright() as p:
             return pg.inner_text(f'#p-{sid}') if pg.locator(f'#p-{sid}').count() else ''
         def to_price(pg):
             for _ in range(5):
-                if h2(pg).startswith(('Your price', 'Your estimate')):
+                if h2(pg).startswith(('Your price', 'Your estimate', 'Your request')):
                     return
                 nxt(pg)
         # Signature plan absorbs a requested tune-up; Foundation gives it back with its zones; removing the plan restores the rest
@@ -513,7 +513,7 @@ with sync_playwright() as p:
             inv, msg = typed(v)
             check(f'OC-11 "{v}" is refused with a reason, the typing kept', inv and msg.strip() and pg.input_value('#q-aerate') == v, [inv, msg, pg.input_value('#q-aerate')])
         nxt(pg)
-        check('OC-11 an unconfirmed size holds Next', 'Your price' not in h2(pg) and 'Your estimate' not in h2(pg), h2(pg))
+        check('OC-11 an unconfirmed size holds Next', 'Your price' not in h2(pg) and 'Your estimate' not in h2(pg) and 'Your request' not in h2(pg), h2(pg))
         inv, msg = typed('5,000')
         check('OC-11 "5,000" is taken as 5000', not inv and not msg.strip(), [inv, msg])
         ans(pg, ('reach', 'yes')); nxt(pg)
@@ -705,3 +705,4 @@ with sync_playwright() as p:
 
 print(f'prelaunch: {CHECKS[0]} checks, {len(FAILS)} failed')
 sys.exit(1 if FAILS else 0)
+
