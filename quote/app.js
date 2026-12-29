@@ -338,6 +338,7 @@ function lines() { const far = mode() === 'far', cov = OCQ.covered(P, S.sel); re
   return l; }); }
 // services whose level is a preference confirmed later (photos or a visit), not a level chosen and priced here
 const prefLevel = o => !!(o && o.pref && o.tiers);
+const prefTitle = (o, t) => o.id === 'edging' ? ({F:'Natural edge recut',S:'Flexible edging installation',P:'Brick or paver border'}[t]) : OCQ.TIER_NAME[t];
 // the yard questions: only those that change the price of a service priced here (slope on mowing does; access on mowing doesn't)
 function factorsNeeded() {
   const k = new Set(); if (mode() === 'far') return [];
@@ -663,13 +664,15 @@ const INC = {
 };
 // a service's own list for the level shown, with the full wording behind "Full details"
 function included(o, s) {
+  // Never advertise a default tier's scope when the customer has not chosen it.
+  if (prefLevel(o) && !o.tiers[s.pref]) return '';
   const tier = (o.pref && s.pref) || s.tier;
   // "{zones}" in a plan's wording is the customer's own zone count
   const full = String((o.tierScope || {})[tier] || o.scope || '').replace('{zones}', num(s.q) + ' ' + unitOf(P.sizes[o.size] || { unit: 'zones' }, s.q)), tiered = o.incl && !Array.isArray(o.incl);
   const I = Array.isArray(o.incl) ? o.incl : tiered ? (o.incl[tier] || o.incl.S || Object.values(o.incl)[0]) : null;
   const more = full ? `<details><summary>${I ? 'Full details' : 'What’s included'}</summary><p>${esc(full)}</p></details>` : '';
   if (!I) return more;
-  const tn = OCQ.TIER_NAME[o.incl[tier] ? tier : 'S'] || '';
+  const tn = prefLevel(o) ? prefTitle(o, tier) : OCQ.TIER_NAME[o.incl[tier] ? tier : 'S'] || '';
   const hd = !tiered ? 'What’s included' : o.pref && s.pref ? `${tn} usually includes` : isBook(o) || !asksTier(o) ? 'What’s usually included' : `${tn} includes`;
   return `<div class="incl"><span class="l">${esc(hd)}</span><ul>${I.map(x => { const [k, t] = String(x).split('|'); return `<li>${svgI(INC[k] || INC.check)}<span>${esc(t)}</span></li>`; }).join('')}</ul>${more}</div>`;
 }
@@ -877,10 +880,9 @@ function prefBlock(o, s) {
     const range = OCQ.rangeFor(P, o, s.unsure ? null : Math.round(s.q * l.fx.mult), o.twice ? s.times : 1, t);
     return range ? levelFig({...l,range}, t) : 'Price after review';
   };
-  const tierTitle = t => o.id === 'edging' ? ({F:'Natural edge recut',S:'Flexible edging installation',P:'Brick or paver border'}[t]) : OCQ.TIER_NAME[t];
   const prompt = o.id === 'edging' ? 'What kind of edging do you want?' : 'Which level are you leaning toward?';
   return `<span class="l">${prompt} <span class="muted small">(optional: confirmed ${isBook(o) ? 'at the visit' : 'from photos'})</span></span><p class="help">We confirm your chosen scope, materials, delivery and site requirements before quoting.</p><div class="tiers" role="group" aria-label="Level you are leaning toward">${Object.keys(o.tiers).map(t =>
-    `<button class="tier pref" data-pref="${o.id}" data-t="${t}" aria-pressed="${s.pref === t}"><b>${esc(tierTitle(t))}</b><span>${esc(o.tiers[t])}</span>${fig(t) ? `<em>${esc(cap(fig(t)))}</em>` : ''}${s.pref === t ? '<i class="dl on">Your preference</i>' : ''}</button>`).join('')}</div>`;
+    `<button class="tier pref" data-pref="${o.id}" data-t="${t}" aria-pressed="${s.pref === t}"><b>${esc(prefTitle(o, t))}</b><span>${esc(o.tiers[t])}</span>${fig(t) ? `<em>${esc(cap(fig(t)))}</em>` : ''}${s.pref === t ? '<i class="dl on">Your preference</i>' : ''}</button>`).join('')}</div>`;
 }
 // the next button names what comes next: a price, an estimate, or (photos only) the request
 function outcomeBtn(L) { return L.some(l => !l.book && !l.check) ? 'See my price' : L.some(l => l.range) ? 'See my estimate' : 'Next'; }
@@ -888,11 +890,11 @@ function outcomeBtn(L) { return L.some(l => !l.book && !l.check) ? 'See my price
 // ---- 4: your price, one line per service
 function sizeNote(l) { const z = P.sizes[l.o.size]; return l.s.unsure ? 'size to measure' : num(l.q) + ' ' + unitOf(z, l.q); }
 function priceRow(l) {
-  const o = l.o, [big, small] = shown(l), ds = detailSteps(), di = ds.indexOf(o.id);
+  const o = l.o, [big, small] = o.id === 'edging' && l.check && !l.s.pref ? ['Priced from photos', 'free photo review'] : shown(l), ds = detailSteps(), di = ds.indexOf(o.id);
   const bits = [];
   if (l.included) bits.push(sizeNote(l));
   else if (!l.book && !l.check) { bits.push(sizeNote(l)); if (l.tierName) bits.push(l.tierName); if (l.freq === '2w') bits.push('every 2 weeks'); else if (l.freq === '1w') bits.push('weekly'); if (l.times === 2) bits.push('spring and fall'); adjOf(l).forEach(a => bits.push('includes ' + a.word)); }
-  else if (!l.outside) { if (asks(l) && asks(l).size) bits.push(sizeNote(l)); if (o.twice && l.s.times === 2) bits.push('spring and fall'); }
+  else if (!l.outside) { if (asks(l) && asks(l).size) bits.push(sizeNote(l)); if (prefLevel(o) && o.tiers[l.s.pref]) bits.push(prefTitle(o, l.s.pref)); else if (o.id === 'edging') bits.push('Type to confirm'); if (o.twice && l.s.times === 2) bits.push('spring and fall'); }
   return `<div class="pline" id="p-${o.id}"><div class="pn"><b>${esc(o.name)}</b>${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}<span class="acts">${di >= 0 ? `<button class="lnk sm" data-edit="${di}" aria-label="Change ${esc(o.name)}">Change</button>` : ''}<button class="lnk sm rm" data-rm="${o.id}" aria-label="Remove ${esc(o.name)}">Remove</button></span></div>
     <div class="pp${l.book || l.check ? ' r' : ''}"><b>${esc(big)}</b><small>${esc(small)}</small></div>${l.outside || l.check || (l.book && !l.range) ? `<p class="help">${l.book && !l.outside ? `Priced at ${freeVisit() ? 'your free' : 'the'} site visit.` : confirmHow(l)}</p>` : ''}</div>`;
 }

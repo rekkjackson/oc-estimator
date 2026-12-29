@@ -371,7 +371,9 @@ with sync_playwright() as p:
     check('no page errors (pictures, lists)', not errs, '; '.join(errs))
     b.close()
     b, pg, errs, sent = open_quote(p, '?s=cleanup,mow', keep_pc='V9P 2M9')
-    check('included: a site-visit cleanup shows what is usually included, as icons', pg.locator('#c-cleanup .incl li svg').count() == 5 and 'usually included' in pg.inner_text('#c-cleanup .incl') and pg.locator('#c-cleanup p.inc').count() == 0)
+    check('included: no default cleanup scope before preference', pg.locator('#c-cleanup .incl').count() == 0)
+    pg.click('[data-pref=cleanup][data-t=S]')
+    check('included: selected Signature scope shows icons', pg.locator('#c-cleanup .incl li svg').count() == 5 and 'Signature usually includes' in pg.inner_text('#c-cleanup .incl') and pg.locator('#c-cleanup p.inc').count() == 0)
     check('included: the full wording is one tap away', pg.locator('#c-cleanup .incl details').count() == 1)
     check('our work: one before and after on the service screen', pg.locator('#c-cleanup .ba figure').count() == 1)
     pg.click('[data-pre=cleanup][data-i="1"]')
@@ -577,6 +579,18 @@ with sync_playwright() as p:
     pg.wait_for_timeout(200)
     check('level: tapping chosen level clears preference, still reviewed', pg.locator('#c-gardencare .pref[aria-pressed=true]').count() == 0 and 'Priced on site' in pg.inner_text('#c-gardencare .price'), pg.inner_text('#c-gardencare .price'))
     check('no page errors (level figures)', not errs, '; '.join(errs))
+    b.close()
+
+    # Live-preview defect: never show a default edging scope; summary preserves selected type.
+    b, pg, errs, sent = open_quote(p, '?s=edging', keep_pc='V9P 2M9')
+    pg.click('[data-pre=edging][data-i="0"]')
+    check('edging: 40 ft shows no irrelevant default scope', pg.locator('#c-edging .incl').count() == 0 and '$' not in pg.inner_text('#c-edging .price'))
+    for t, name in [('F','Natural edge recut'),('S','Flexible edging installation'),('P','Brick or paver border')]:
+        pg.click(f'[data-pref=edging][data-t={t}]')
+        check(f'edging {t}: selected scope has its own plain label, no price', name in pg.inner_text('#c-edging .incl') and '$' not in pg.inner_text('#c-edging .price'), pg.inner_text('#c-edging .price'))
+    nxt(pg)
+    check('edging: estimate preserves 40 ft and selected brick type', '40 ft' in pg.inner_text('#p-edging') and 'Brick or paver border' in pg.inner_text('#p-edging') and '$' not in pg.inner_text('#p-edging'))
+    check('edging: no contact or submission', not any(v.get('kind') == 'quote' for v in sent))
     b.close()
 
     # reassessment round (Dec 16): six named stages, counts by service, the property summary with what the slope added,
