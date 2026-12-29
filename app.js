@@ -31,14 +31,16 @@ const DB = (() => {
     dbp = new Promise((res, rej) => {
       try {
         const r = indexedDB.open('oce', 2);
+        let blocked=false; r.onblocked=()=>{blocked=true;rej(Error('Storage is blocked by another open window. Close the other window and retry.'));};
         r.onupgradeneeded = () => { const d = r.result; ['jobs', 'photos', 'kv'].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); };
-        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+        r.onsuccess = () => { const db=r.result;if(blocked){db.close();return;}db.onversionchange=()=>{db.close();dbp=null;};res(db); }; r.onerror = () => rej(r.error||new Error('Storage open failed'));
       } catch (e) { rej(e); }
     });
+    dbp=dbp.catch(err=>{dbp=null;throw err;});
     return dbp;
   }
   // a request's result once the transaction completes: a missing record reads as undefined, never as the request itself
-  const tx = async (st, mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction(st, mode); const s = t.objectStore(st); const out = fn(s); t.oncomplete = () => res(typeof IDBRequest !== 'undefined' && out instanceof IDBRequest ? out.result : out); t.onerror = () => rej(t.error); }); };
+  const tx = async (st, mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction(st, mode); const s = t.objectStore(st); const out = fn(s); t.oncomplete = () => res(typeof IDBRequest !== 'undefined' && out instanceof IDBRequest ? out.result : out); t.onerror = () => rej(t.error||new Error('Storage transaction failed')); t.onabort=()=>rej(t.error||new Error('Storage transaction aborted')); }); };
   return {
     put: (st, v) => tx(st, 'readwrite', s => s.put(v)),
     // Atomically reject a second import of the same design revision, including concurrent tabs.
@@ -129,8 +131,9 @@ async function createSavedJob(j) {
 async function recoveryBackup() {
   try {
     let stored = [], photos = [], partial = false;
-    try { stored = await DB.all('jobs'); } catch (_) { partial = true; }
-    try { photos = await DB.all('photos'); } catch (_) { partial = true; }
+    const readRecovery=async st=>{let time;try{return await Promise.race([DB.all(st),new Promise((_,reject)=>{time=setTimeout(()=>reject(Error('Recovery read timed out')),2000);})]);}finally{clearTimeout(time);}};
+    try { stored = await readRecovery('jobs'); } catch (_) { partial = true; }
+    try { photos = await readRecovery('photos'); } catch (_) { partial = true; }
     const all = stored.filter(j => !DELETED.has(j.id));
     for (const j of jobs.concat([...PENDING.values()])) {
       if (!DELETED.has(j.id) && !all.some(x => x.id === j.id && JSON.stringify(x) === JSON.stringify(j))) all.push(j);
@@ -2267,8 +2270,8 @@ function planningSummary(j,t,rows){
  let cost=t.cost,hours=t.ph,purchases=0;
  for(const r of rows){
    const hist=p?.rates?.[r.mid];
-   const use=!!hist&&hist.unit===r.unit&&!r.entered&&!j.mp?.[r.mid]&&hist.price>0;
-   const rate=use?hist.price:r.rate;
+   const use=!!r.dated;
+   const rate=r.rate;
    if(!(rate>0)&&!r.waived){unknown.push(r.label);continue}
    cost+=r.qty*(rate-(r.sourceRate||0));purchases+=r.buy*rate;
    if(use)notes.push(r.label+' · '+money(rate)+' / '+r.unit+' · '+hist.source+' · confirm supplier terms');
@@ -2295,11 +2298,11 @@ function planningSummary(j,t,rows){
  if(active){cost+=delta*M.plan_cost;hours+=delta}
  return {cost,hours,purchases,notes,unknown,choice,key,active,ref};
 }
-function privateCard(j,t){
+function privateCard(j,t,sharedRows){
  if(CLIENT||!t||!t.areas)return '';
  if(t.frozen)return '<div class="card"><h2>Issued estimate</h2>Original total preserved. New planning inputs are available on revisions.</div>';
  try{
-  const p=planningFor(),rows=orderRows(j),v=planningSummary(j,t,rows),partial=v.unknown.length||blockCount(t)||!Number.isFinite(v.cost)||!Number.isFinite(v.hours)||rows.some(r=>r.badInput)||t.areas.some(a=>a.items.some(x=>x.r.assess||x.r.parts.some(y=>y.assess)));
+  const p=planningFor(),rows=sharedRows||orderRows(j),v=planningSummary(j,t,rows),partial=v.unknown.length||blockCount(t)||!Number.isFinite(v.cost)||!Number.isFinite(v.hours)||rows.some(r=>r.badInput)||t.areas.some(a=>a.items.some(x=>x.r.assess||x.r.parts.some(y=>y.assess)));
   const q=v.purchases;
   const stale=p&&(Date.now()-Date.parse(p.checked)>30*86400000);
   const metric=(k,v)=>'<div class="kv"><span>'+k+'</span><strong>'+v+'</strong></div>';
@@ -2415,6 +2418,12 @@ function orderRows(j){
     r.why=saved?.why||'';
     if(r.waived)r.rate=0;
     else if(saved?.price>0)r.rate=saved.price;
+    else {
+      const hist=planningFor()?.rates?.[r.mid];
+      if(rate>0&&hist?.unit===r.unit&&Number.isFinite(hist.price)&&hist.price>0&&!j.mp?.[r.mid]){
+        r.rate=hist.price; r.dated=true;
+      }
+    }
     r.entered=!!saved;
     if (saved && saved===previous) r.recoveredStock=true;
     r.badInput=!!value&&!saved;
@@ -2423,7 +2432,7 @@ function orderRows(j){
     const size=pack?.unit===r.unit?pack.size:r.mid==='TUR-008'&&r.unit==='kg'?9:0;
     r.pack=saved?.loose?0:saved?.pack||size||0;
     const net=Math.max(0,r.qty-r.stock);
-    r.units=r.pack?Math.ceil(net/r.pack-1e-9):null;
+    r.units=r.pack?Math.max(0,Math.ceil(net/r.pack-1e-9)):null;
     r.buy=r.pack?r.units*r.pack:net;
     r.left=Math.max(0,r.buy+r.stock-r.qty);
     return r;
@@ -2436,9 +2445,9 @@ function reviewOrder(j,rows,day){
   const approved=!!(!invalid&&rows.length&&check?.key===key&&check.source?.trim()&&check.date<=day&&check.until>=day);
   return {key,approved,invalid};
 }
-function orderCard(j,compact=false){
+function orderCard(j,compact=false,sharedRows){
   let rows;
-  try{rows=orderRows(j);}catch{return '<div class="flag">Material costs unavailable. Review the estimate before a firm quote or purchase.</div>';}
+  try{rows=sharedRows||orderRows(j);}catch{return '<div class="flag">Material costs unavailable. Review the estimate before a firm quote or purchase.</div>';}
   if(!rows.length)return '';
   const check=reviewOrder(j,rows,orderDay());
   const missing=rows.filter(r=>!r.rate&&!r.waived).map(r=>r.label);
@@ -2448,7 +2457,7 @@ function orderCard(j,compact=false){
     '<div class="flag"><b>Check material costs before a firm quote</b><br>'+warn+'Keep estimating. Confirm costs before purchasing.</div>';
   const detail=rows.map((r,i)=>{
     const units=esc(r.unit);
-    const rate=r.rate?esc(new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD',maximumFractionDigits:5}).format(r.rate))+' / '+units:r.waived?'Included · '+esc(r.why):'Quote required';
+    const rate=r.rate?esc(new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD',maximumFractionDigits:r.rate<0.01?5:2}).format(r.rate))+' / '+units:r.waived?'Included · '+esc(r.why):'Quote required';
     const pack=r.pack?'Buy '+r.units+' × '+esc(num(r.pack,3))+' '+units+' · '+num(r.left,3)+' '+units+' left':'Buy '+num(r.buy,3)+' '+units;
     return '<div class="it"><div class="n"><b>'+esc(r.label)+'</b><div class="mut sm">'+num(r.qty,3)+' '+units+' · '+rate+'</div><div class="sm">'+(r.logistic||r.rental?'':pack+(r.stock?' · '+num(r.stock,3)+' on hand':'')+' · ')+(r.rate?money(r.buy*r.rate)+' purchase cost':'')+'</div>'+
      (r.recoveredStock && !check.approved?'<div class="mut sm">Stock restored from this estimate before linking. Verify availability before buying.</div>':'')+
@@ -2459,37 +2468,83 @@ function orderCard(j,compact=false){
    '<label>Supplier and quote reference for all lines<input id="orderSource" maxlength="240" autocomplete="off" placeholder="Supplier, quote number or contact"></label>'+
    '<label>Valid through<input id="orderUntil" type="date" min="'+orderDay()+'"></label>'+
    '<div class="bar"><button class="s" data-act="orderOK">Confirm costs for purchase</button></div>';
-  return '<div class="card"><h2>Material check</h2>'+note+'<details'+(missing.length?' open':'')+'><summary>Review '+rows.length+' material line'+(rows.length===1?'':'s')+'</summary>'+detail+
+  return '<div class="card"><h2>Material check</h2>'+note+orderNotice(j)+'<details'+(missing.length?' open':'')+'><summary>Review '+rows.length+' material line'+(rows.length===1?'':'s')+'</summary>'+detail+
     '<p class="mut sm">Verify units, pack sizes, stock, rental terms and delivery. Purchase costs stay private. No order is sent and no customer price changes.</p>'+
     (check.approved?'<button class="s o" data-act="orderClear">Withdraw confirmation</button>':confirm)+'</details></div>';
 }
-async function orderEdit(i){
+let ORDER_NOTICE=null;
+function orderNotice(j){
+  return ORDER_NOTICE?.id===j.id?'<div class="flag" role="status">'+esc(ORDER_NOTICE.text)+' <button class="s o" data-act="orderNoticeClear">Dismiss</button></div>':'';
+}
+function orderEdit(i){
   const j=job,r=orderRows(j)[i]; if(!r)return;
-  const raw=window.prompt(r.label+' · supplier cost per '+r.unit+' before GST.'+(r.logistic?' Enter 0 only for included or waived charges.':'')+' This is private and will not change the customer total.',String(r.rate??''));
-  if(raw===null)return;
-  const valid=(v,min)=>v.trim()!==''&&Number.isFinite(+v)&&+v>=min&&+v<=1e6;
-  if(!valid(raw,0)||(+raw===0&&!r.logistic))return toast('Enter a positive unit cost.');
-  const v={price:+raw,stock:0,pack:0};
-  if(!v.price){
-    const why=window.prompt('Who confirmed this charge is included or waived?');
-    if(!why||why.trim().length<3)return toast('Enter a reference for the included cost.');
-    v.waived=true;v.why=why.trim().slice(0,180);
-  }else if(r.sourceRate>0&&(v.price>2*r.sourceRate||v.price<r.sourceRate/2)){
-    if(!window.confirm('Check units. '+money(v.price)+' per '+r.unit+' versus '+money(r.sourceRate)+' in the book. Confirm the unit cost?'))return;
+  sheet={type:'order',j,r,i,values:{price:String(r.rate??''),pack:String(r.pack),stock:String(r.stock),why:r.why||'',checked:false},busy:false,error:''};
+  renderSheet();
+}
+function orderEditSheet(s){
+  const r=s.r,v=s.values,disabled=s.busy?' disabled':'',field=(key,label,kind='number')=>'<label>'+esc(label)+'<input id="orderEdit_'+key+'" type="'+kind+'" '+(kind==='number'?'inputmode="decimal" min="0" step="any" max="1000000"':'maxlength="180"')+' value="'+esc(v[key])+'"'+disabled+'></label>';
+  return '<div class="in"><h2>Cost, pack and stock</h2><p><b>'+esc(r.label)+'</b> · '+num(r.qty,3)+' '+esc(r.unit)+' required</p>'+
+    '<p class="mut sm">Private purchase planning only. Customer prices do not change.'+(r.dated?' Dated Master allowance; confirm current supplier terms.':'')+'</p>'+
+    field('price','Supplier cost per '+r.unit+' before GST')+
+    (r.logistic?field('why','Reference if cost is included or waived','text'):'')+
+    (!r.logistic&&!r.rental?field('pack','Units per pack (0 for loose quantities)')+field('stock','Available on hand for this job ('+r.unit+')'):'')+
+    (r.sourceRate>0?'<label><input id="orderEdit_checked" type="checkbox" '+(v.checked?'checked':'')+disabled+'> I verified the unit and price if substantially different from the book ('+money(r.sourceRate)+' / '+esc(r.unit)+').</label>':'')+
+    (s.error?'<div class="flag" role="alert">'+esc(s.error)+'</div>':'')+
+    '<div class="bar"><button data-act="orderEditSave"'+disabled+'>'+(s.busy?'Saving…':'Save purchase check')+'</button><button class="o" data-act="closeSheet"'+disabled+'>Cancel</button>'+(s.busy&&s.error?'<button class="o" data-act="recoveryBackup">Save recovery file</button>':'')+'</div></div>';
+}
+function orderEditValue(r,v){
+  const valid=(x,min=0)=>typeof x==='string'&&x.trim()!==''&&Number.isFinite(+x)&&+x>=min&&+x<=1e6;
+  if(!valid(v.price)||(+v.price===0&&!r.logistic))throw Error('Enter a positive unit cost.');
+  const result={price:+v.price,stock:0,pack:0};
+  if(!result.price){
+    const why=String(v.why||'').trim();
+    if(why.length<3)throw Error('Enter a reference for the included cost.');
+    result.waived=true;result.why=why.slice(0,180);
+  }else if(r.sourceRate>0&&(result.price>2*r.sourceRate||result.price<r.sourceRate/2)&&!v.checked){
+    throw Error('Check the supplier unit and confirm the unusual price.');
   }
   if(!r.logistic&&!r.rental){
-    const pack=window.prompt('Units per pack in '+r.unit+'. Use 0 for loose quantities.',String(r.pack));
-    if(pack===null)return;
-    const stock=window.prompt('Available on hand in '+r.unit+' for this job only.',String(r.stock));
-    if(stock===null)return;
-    if(!valid(pack,0)||!valid(stock,0)||(+pack>0&&+pack<0.0001))return toast('Check pack size and stock.');
-    v.pack=+pack;v.stock=+stock;v.loose=!v.pack;
+    if(!valid(v.pack)||!valid(v.stock)||(+v.pack>0&&+v.pack<0.0001))throw Error('Check pack size and stock.');
+    result.pack=+v.pack;result.stock=+v.stock;result.loose=!result.pack;
   }
-  if(job!==j||r.inputKey!==orderRows(j)[i]?.inputKey)return toast('Scope changed. Check this line again.');
+  return result;
+}
+async function orderEditSave(){
+  const s=sheet;
+  if(!s||s.type!=='order'||s.busy)return;
+  const j=s.j;
+  // Read the current form even if programmatically filled; preserve its values on failed saves.
+  for(const k of Object.keys(s.values)){const el=$('#orderEdit_'+k);if(el)s.values[k]=k==='checked'?el.checked:el.value;}
+  let v;
+  try {
+    if(job!==j||CLIENT||!['send','conf'].includes(view))throw Error('Estimate changed. Reopen this material.');
+    const r=orderRows(j)[s.i];
+    if(!r||r.inputKey!==s.r.inputKey||r.rate!==s.r.rate||r.stock!==s.r.stock||r.pack!==s.r.pack)throw Error('Scope or cost changed. Cancel and reopen this material.');
+    v=orderEditValue(r,s.values);
+  } catch(e){s.error=e.message;renderSheet();return;}
   const prev=j.orderInputs,approval=j.supplyApproval;
-  j.orderInputs={...prev,[r.inputKey]:v}; delete j.supplyApproval;touch();
-  if(!await flushSave()){j.orderInputs=prev;j.supplyApproval=approval;touch();toast('Could not save the purchase check.');}
-  if(job===j){rerenderKeepScroll();const details=$('details:has([data-act="orderEdit"])');if(details)details.open=true;}
+  s.busy=true;s.error='';renderSheet();
+  const slow=setTimeout(()=>{if(sheet===s&&s.busy){s.error='Saving is taking longer than expected. Do not close or reset the app. You can save a recovery file.';renderSheet();}},5000);
+  j.orderInputs={...prev,[s.r.inputKey]:v};delete j.supplyApproval;touch();
+  let ok=false;
+  try{ok=await flushSave();}catch(_){}finally{clearTimeout(slow);}
+  // CAS conflicts preserve the edited copy separately. Never report the old record as updated.
+  if(job!==j){
+    ORDER_NOTICE={id:j.id,text:DELETED.has(j.id)?'This estimate was deleted elsewhere. The purchase check was not saved.':'This estimate changed elsewhere. Check Estimates for the saved “edited elsewhere” copy before buying.'};
+    if(sheet===s)sheet=null;
+    render();
+    return;
+  }
+  if(!ok){
+    j.orderInputs=prev;j.supplyApproval=approval;touch();
+    s.busy=false;s.error='Purchase check was not saved. Your entries are retained here. Retry or cancel; check device storage.';
+    if(sheet===s)renderSheet();
+    return;
+  }
+  ORDER_NOTICE={id:j.id,text:'Purchase check saved. Supplier approval is still required.'};
+  if(sheet===s)sheet=null;
+  rerenderKeepScroll();
+  const details=$('details:has([data-act="orderEdit"])');if(details)details.open=true;
 }
 
 async function confirmOrder(clear){
@@ -2516,6 +2571,7 @@ function vSend() {
     [job.areas.some(a => a.items.length) || job.plan === 'charge', 'At least one item'], [!nBlock, nBlock ? `${nBlock} missing ${nBlock > 1 ? 'entries' : 'entry'}` : 'All measurements entered'],
   ];
   const nPhotos = job.areas.reduce((a, x) => a + x.photos.length, 0);
+  let sharedRows; try { sharedRows=orderRows(job); } catch (_) {}
   return `<h1>Review and send</h1><div data-book-status>${priceStatus()}</div>${nBlock ? `<div class="flag big">${nBlock} missing ${nBlock > 1 ? 'entries' : 'entry'}. Tap one below to go straight to it.</div>` : ''}
   <div class="grid"><div class="card"><h2>Checklist</h2>${checks.map(([ok, l]) => `<div class="it"><div class="n">${esc(l)}</div><span class="tag ${ok ? '' : 'w'}">${ok ? 'OK' : 'Check'}</span></div>`).join('')}
     ${issuesHtml(t)}${(t.issues || []).some(x => !BLOCK.test(x.msg)) ? `<details class="notes"><summary class="mut sm">Notes (${(t.issues || []).filter(x => !BLOCK.test(x.msg)).length})</summary>${issuesHtml({ issues: t.issues.filter(x => !BLOCK.test(x.msg)) }, true)}</details>` : ''}</div>
@@ -2524,8 +2580,8 @@ function vSend() {
     <div class="mut sm" style="margin-top:6px">For a new customer whose project is likely over $10,000 or needs a drawn plan or phases. The visit stays free: give a price range first. <b>Charge</b> it on its own estimate for the plan and proposal. <b>Credit</b> it on the project estimate once it is paid.</div></div>
   <div class="card"><h2>Winter rate</h2><div class="seg">${[['', 'Off'], ['on', `${Math.round(WINTER_PCT * 100)}% off`]].map(([v, l]) => `<button class="${(job.winter ? 'on' : '') === v ? 'on' : ''}" data-act="winter" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="mut sm" style="margin-top:6px">For slow-season work: ${Math.round(WINTER_PCT * 100)}% off the work, disposal and travel, in exchange for flexible scheduling between November and March, on dry days that suit the crew. Shows on the client's estimate as its own line, with the terms.</div></div>
-  ${privateCard(job,t)}
-  ${orderCard(job)}
+  ${privateCard(job,t,sharedRows)}
+  ${orderCard(job,false,sharedRows)}
   <div class="card"><h2>Send to Homeworks</h2>
     <label>Estimate title<input data-title value="${esc(job.title || autoTitle(job))}" placeholder="Landscape estimate"></label>
     <div class="mut sm" id="titleNote">${job.title ? `Your own title. <button class="lnk" data-act="titleAuto">Use the suggested title</button> (${esc(autoTitle(job) || 'none yet')})` : 'Filled in from the work on this estimate and kept up to date. Type to change it.'}</div>
@@ -2914,7 +2970,7 @@ function pinSheet() {
 function renderSheet() {
   const el = $('#sheet');
   const it = itemOf();
-  el.innerHTML = sheet.type === 'pin' ? pinSheet() : sheet.type === 'drafts' ? `<div class="in">${draftSheet()}</div>` : sheet.type === 'jclean' ? `<div class="in">${jcSheet()}</div>` : sheet.type === 'hw' ? `<div class="in">${hwSheet()}</div>` : sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : '';
+  el.innerHTML = sheet.type === 'pin' ? pinSheet() : sheet.type === 'drafts' ? `<div class="in">${draftSheet()}</div>` : sheet.type === 'jclean' ? `<div class="in">${jcSheet()}</div>` : sheet.type === 'hw' ? `<div class="in">${hwSheet()}</div>` : sheet.type === 'add' ? addSheet() : sheet.type === 'extra' ? extraSheet() : sheet.type === 'custom' ? customSheet() : sheet.type === 'move' ? moveSheet() : sheet.type === 'measure' ? measureSheet(it) : sheet.type === 'map' ? mapSheet() : sheet.type === 'markup' ? markupSheet() : sheet.type === 'picker' ? pickerSheet(it) : sheet.type === 'order' ? orderEditSheet(sheet) : '';
   el.hidden = false;
 }
 // redraw without losing the box the user is in, what they typed or where the cursor is
@@ -2965,6 +3021,7 @@ async function doSendHW() {
       return;
 }
 document.addEventListener('click', async e => {
+  if(sheet?.type==='order'&&sheet.busy&&e.target.closest('[data-act]')?.dataset.act!=='recoveryBackup')return;
   if (e.target.id === 'sheet' && sheet && sheet.type === 'pin') { sheet = null; render(); return; }
   if (e.target.id === 'sheet') { if (MAP) { try { MAP.m.remove(); } catch (er) { } MAP = null; } sheet = null; render(); return; }
   const b = e.target.closest('[data-act]'); if (!b || (b.tagName === 'INPUT' && b.dataset.act !== 'markup')) return;
@@ -3106,7 +3163,9 @@ document.addEventListener('click', async e => {
       const a = document.createElement('a'); a.href=url; a.download='oc-master-rate-review.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000); break;
     }
     case 'warmPhotos':warmPhotos();break;
-    case 'orderEdit':await orderEdit(+d.i);break;
+    case 'orderEdit':orderEdit(+d.i);break;
+    case 'orderEditSave':await orderEditSave();break;
+    case 'orderNoticeClear':ORDER_NOTICE=null;rerenderKeepScroll();break;
     case 'privateChoice':{const v=planningSummary(job,TOT(job),orderRows(job));job.privateChoice=v.active?'':v.key;touch();rerenderKeepScroll();break}
     case 'orderOK': await confirmOrder(false); break;
     case 'orderClear': await confirmOrder(true); break;
@@ -3294,6 +3353,7 @@ Convert any pack/roll price to the displayed unit first. If the unit price is co
 });
 document.addEventListener('change', async e => {
   const t = e.target, it = itemOf(), A = area();
+  if(t.id==='orderEdit_checked'&&sheet?.type==='order'&&!sheet.busy){sheet.values.checked=t.checked;return;}
   if (t.id === 'designArtIn' && t.files && t.files[0]) {
     if(CLIENT||view!=='site'||!job?.designImport)return;let target=job,file=t.files[0];
     try{let p=OCDesignImport.parse(await readDesignFile(file));if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');if(!OCDesignImport.sameRows(target.designImport,p))throw Error('The design revision or source measurements differ. Import as a new estimate instead.');if(!p.artwork)throw Error('The file has no proposal artwork. Export with rendered plan enabled.');if(target.issued)throw Error('Use a new design draft for already issued estimates.');await validateDesignImages(p.artwork);if(job!==target||view!=='site'||CLIENT)throw Error('Estimate changed; reopen it.');target.designImport.artwork=p.artwork;delete target.designImport.artReviewed;save();render();toast('Artwork attached. Existing priced items unchanged.');}catch(e){toast(e.message||e.name||'Artwork import failed.')}finally{t.value='';}return;
@@ -3397,7 +3457,8 @@ document.addEventListener('input', e => {
   if (t.dataset.sh) { const [i, j] = t.dataset.sh.split('|').map(Number); const x = it.shapes[i]; x.v = x.v || []; x.v[j] = t.value; save(); const tot = it.shapes.reduce((o, y) => { const c = shapeCalc(y); o.A += c.A; o.P += c.P; return o; }, { A: 0, P: 0 }); $('#shTot').textContent = num(tot.A, 1) + ' sq ft'; $('#shPer').textContent = 'Outside edge ≈ ' + num(tot.P, 1) + ' ft'; return; }
   if (t.id === 'addSearch') { sheet.q = t.value; const el = document.createElement('div'); el.innerHTML = addSheet(); $('#addList').innerHTML = el.querySelector('#addList').innerHTML; return; }
   if (t.id === 'exSearch') { sheet.q = t.value; const el = document.createElement('div'); el.innerHTML = extraSheet(); $('#exList').innerHTML = el.querySelector('#exList').innerHTML; return; }
-  if (t.id === 'pkSearch') { sheet.f.search = t.value; clearTimeout(t._h); t._h = setTimeout(() => { const el = document.createElement('div'); el.innerHTML = pickerSheet(itemOf()); $('#pkList').innerHTML = el.querySelector('#pkList').innerHTML; }, 200); return; }
+  if (t.id === 'pkSearch' && sheet?.type==='picker') { const active=sheet, item=itemOf(); sheet.f.search=t.value;clearTimeout(t._h);t._h=setTimeout(()=>{const list=$('#pkList');if(sheet!==active||itemOf()!==item||!list||!t.isConnected)return;const el=document.createElement('div');el.innerHTML=pickerSheet(item);list.innerHTML=el.querySelector('#pkList').innerHTML;},200);return; }
+  if (t.id?.startsWith('orderEdit_')&&sheet?.type==='order'&&!sheet.busy){const key=t.id.slice(10);if(Object.hasOwn(sheet.values,key))sheet.values[key]=key==='checked'?t.checked:t.value;return;}
 });
 // leaving a box re-draws the page; wait until a tap in progress has landed, or the tap is lost
 let PTR = false, PEND = false;
