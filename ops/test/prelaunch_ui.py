@@ -239,7 +239,7 @@ with sync_playwright() as p:
             check(f'OC-04 cleanup ({pref or "no preference"}) + edging: says what that level includes, asks the edge type', want in t and pg.locator('[data-pair=edgetype]').count() == 4 and pg.locator('.ovl [data-rm]').count() == 0, t)
             if pref == 'F':
                 pg.click('[data-pair=edgetype][data-v=P]'); pg.wait_for_timeout(150)
-                check('OC-04 choosing a brick border sets the edging preference to Premier', 'Premier' in pg.inner_text('#p-edging') and 'Signature' not in pg.inner_text('#p-edging'), pg.inner_text('#p-edging'))
+                check('OC-04 choosing a brick border sets the edging preference and shows the selected scope', 'Brick or paver border' in pg.inner_text('#p-edging') and 'Flexible edging installation' not in pg.inner_text('#p-edging') and '$' not in pg.inner_text('#p-edging'), pg.inner_text('#p-edging'))
             b.close()
         for pref, want in (('F', 'Foundation garden care doesn’t include shrub shaping'), ('S', 'Your Signature garden care includes light shaping'), ('', 'Signature and Premier garden care include light shaping')):
             b, pg, errs, sent = seeded([{'id': 'gardencare', 'tier': 'S', 'q': 400, 'pref': pref}, {'id': 'shrubs', 'tier': 'X', 'q': 5}])

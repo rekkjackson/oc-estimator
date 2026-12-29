@@ -868,7 +868,14 @@ function nextName(id) { return id === 'yard' ? 'Next: about the yard' : id && of
 // a service's own questions (shared ones keep their answer across services), with the advice for the answers given
 function askBlock(l, a) {
   return a.qs.filter(q => OCQ.askOn(q, S.ans)).map(q => { const v = S.ans[q.id], on = x => q.multi ? Array.isArray(v) && v.includes(x) : v === x;
-    const notes = q.opts.filter(x => on(x[0]) && x[2] && x[2].note).map(x => x[2].note);
+    const notes = q.opts.filter(x => on(x[0]) && x[2] && x[2].note).map(x => {
+      // The approved catalogue retains historical examples, but do not refer to
+      // them while full-job range verification is on hold.
+      if (q.id === 'gardenstate' && ['overgrown','neglected'].includes(x[0])) return 'Overgrown beds usually need extra work, and we may suggest a one-time cleanup before regular care. We confirm at the visit.';
+      if (q.id === 'debris' && x[0] === 'lots') return 'Heavy leaf fall can take several loads. We confirm the work and disposal at the visit.';
+      if (q.id === 'shrubsize' && x[0] === 'tall') return 'Larger shrubs usually take more time and may need additional access or equipment. We confirm the scope from your photos or at a visit.';
+      return x[2].note;
+    });
     return `<div class="q ask${q.multi ? ' multi' : ''}${q.if ? ' fu' : ''}" id="ask-${q.id}"><span class="l">${esc(q.q)}${q.req ? '' : ' <span class="muted small">(optional)</span>'}</span>${q.help ? `<p class="help">${esc(q.help)}</p>` : ''}
       <div class="opts" role="group" aria-label="${esc(q.q)}">${q.opts.map(([x, t]) => `<button data-ask="${q.id}" data-v="${esc(x)}" aria-pressed="${on(x)}">${esc(t)}</button>`).join('')}</div>
       ${notes.map(n => `<p class="help tip">${esc(n)}</p>`).join('')}</div>`; }).join('');
