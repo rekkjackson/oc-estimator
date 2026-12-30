@@ -54,7 +54,17 @@ export async function serve({request,env}){
   if(!db)return json({error:'No binding'},503);
   if(request.method==='GET'){
     const view=new URL(request.url).searchParams.get('view');
-    const row=await last(db,view==='atlas');
+    const row=await last(db,view==='atlas'||view==='design');
+    // Atomic release: existing encrypted catalogue and public prices in one row.
+    if(view==='design'){
+      if(!row)return json({error:'Master release unavailable'},503);
+      try{
+        const prices=active(row),file=JSON.parse(row.sealed);
+        const fileHash=await hashJSON(file);
+        if(row.serial===0&&fileHash!==foundation)throw Error('Invalid baseline');
+        return json({format:'oc-master-design-release-1',serial:row.serial,foundation,built:prices.built,issued:row.issued,file,fileHash,prices,priceHash:await hashJSON(prices)});
+      }catch{return json({error:'Master release invalid'},503)}
+    }
     if(view==='quote')return json(active(row));
     if(view==='atlas'&&row)return json(JSON.parse(row.sealed));
     return json({serial:row?.serial||0,foundation,built:active(row).built,connected:!!row,issued:row?.issued||null});
