@@ -7,7 +7,7 @@
    customer's photos (check, like visits outside the local area). ops/quote/parity.js checks every priced service adds no estimator logistics. */
 (function (root) {
   'use strict';
-  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  const r2 = n => { const cents = n * 100; return Math.round(cents + Math.abs(cents) * Number.EPSILON * 4) / 100; };
   // GST in whole cents, half up: the same rule as the field estimator (engine.js gstOf), so both show the same total
   const gstOf = (pre, rate) => Math.round(Math.round((+pre || 0) * 100) * Math.round((rate || 0) * 10000) / 10000) / 100;
   const TIER_NAME = { F: 'Foundation', S: 'Signature', P: 'Premier', X: '' };
