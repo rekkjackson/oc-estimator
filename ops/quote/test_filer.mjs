@@ -77,6 +77,17 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
 // 2 tampered price: lead kept, flagged, server price filed
 { const l = pageLine('mow', 'X', 8000, F0, { first: false, freq: '1w' }), real = l.price; l.price = 5; const p = payload([l]); const r = await send(p);
   ok('tampered price is flagged, not trusted', r.status === 200 && /^MISMATCH/.test(r.rec.priceCheck) && r.rec.lines[0].price === real && r.rec.lines[0].pagePrice === 5 && /^\[CHECK PRICE\]/.test(r.rec.subject) && /DO NOT CONFIRM/.test(r.rec.text), r.rec); }
+// A discrepancy of exactly one cent must be held, in either direction, while the lead survives.
+for (const delta of [-1,1]) {
+ const line=pageLine('mow','X',2500,F0,{first:true,freq:'1w'}),expected=line.price;
+ line.price=(Math.round(expected*100)+delta)/100;
+ const r=await send(payload([line]));
+ ok('exact-cent base mismatch held '+delta, r.status===200 && /^MISMATCH/.test(r.rec.priceCheck) && r.rec.lines[0].price===expected && /^\[CHECK PRICE\]/.test(r.rec.subject),r.rec.priceCheck);
+ const extraLine=pageLine('mow','X',2500,F0,{first:true,freq:'1w'}),extra=extraLine.firstCutExtra;
+ extraLine.firstCutExtra=(Math.round(extra*100)+delta)/100;
+ const x=await send(payload([extraLine]));
+ ok('exact-cent first-cut mismatch held '+delta, x.status===200 && /^MISMATCH/.test(x.rec.priceCheck) && x.rec.lines[0].firstCutExtra===extra && /^\[CHECK PRICE\]/.test(x.rec.subject),x.rec.priceCheck);
+}
 // 3 instant price claimed outside the local area
 { const p = payload([pageLine('mow', 'X', 5000, F0, { first: false })], { contact: { nm: 'Far Away', ph: '250 555 0101', em: '', ad: '9 Far Rd', pc: 'V9T 1A1' } }); const r = await send(p);
   ok('instant price outside V9P is flagged', /^MISMATCH/.test(r.rec.priceCheck) && r.rec.local === false && r.rec.freeVisit === !!P.online.assessFree, r.rec.priceCheck); }

@@ -33,6 +33,8 @@ stale() { node ops/quote/build_prices.js "$T/master.json" > "$T/prices.json" && 
 step "website prices are built from the current master" stale
 step "website quote = estimator (every offering, level, size, factor)" node ops/quote/verify.js "$T/master.json" quote/prices.json
 step "website totals = estimator job totals in V9P, no hidden charges" node ops/quote/parity.js "$T/master.json" quote/prices.json
+step "independent exact-cent regression" node ops/test/cent-parity.cjs
+step "full encrypted baseline: 65 scoped examples (count only)" node ops/quote/full-job-audit.cjs "$T/master.json" --verify-only
 filer() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outfile="$T/filer.mjs" --log-level=warning && node ops/quote/test_filer.mjs "$T/filer.mjs" | tail -1; }
 step "quote filer" filer
 card_flow() { npx -y esbuild functions/api/quote.js --bundle --format=esm --outfile="$T/card-filer.mjs" --log-level=warning && npx -y esbuild functions/api/card-setup.js --bundle --format=esm --outfile="$T/card-setup.mjs" --log-level=warning && node ops/quote/test_card_flow.mjs "$T/card-filer.mjs" "$T/card-setup.mjs"; }

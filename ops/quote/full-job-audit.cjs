@@ -120,6 +120,7 @@ function audit(M){
   }
  }
  assert.equal(rows.length,47,'Expected all current published size examples');
+ assert.equal(historical.length,18,'Expected all historical size examples');
  const totals={version:M.version,built:M.built,rangeBands:rows.length,historicalScenarios:historical.length,calculations:cases,reviewCodes:counts};
  return {rows,historical,totals};
 }

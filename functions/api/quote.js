@@ -481,7 +481,8 @@ async function textBack(env, request, rec) {
 // "ok", "MISMATCH: …" (page and server disagree: tampered page, stale price list or a bug) or "unverified: …".
 const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
 const TIER_CODE = Object.fromEntries(Object.entries(OCQ.TIER_NAME).map(([k, v]) => [v, k]));
-const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const r2 = n => { const cents = n * 100; return Math.round(cents + Math.abs(cents) * Number.EPSILON * 4) / 100; };
+const wholeCents = n => Math.round(r2(n) * 100);
 // Use the same cent rounding as the amount shown to the customer. Multiplying
 // the subtotal by 1.05 separately can round half-cents in the other direction.
 function billed(subtotal, rate) {
@@ -564,8 +565,8 @@ export function verifyPrices(q, rec, P = PRICES) {
     const first = l.first === true || (l.first == null && +l.firstCutExtra > 0);
     const s = OCQ.line(E, o, t, qty, f, { first, freq: out.freq === '2w' ? '2w' : '1w', times: out.times });
     const price = s.unit != null ? s.unit : s.sell, extra = s.first && s.firstSell ? r2(s.firstSell - s.sell) : null;
-    if (out.price == null || Math.abs(out.price - price) > 0.01) { issues.push(o.id + ': page ' + (out.price == null ? 'sent no price' : '$' + out.price.toFixed(2)) + ', price list $' + price.toFixed(2)); out.pagePrice = out.price; }
-    if (Math.abs((out.firstCutExtra || 0) - (extra || 0)) > 0.01) issues.push(o.id + ': first-cut extra differs');
+    if (out.price == null || wholeCents(out.price) !== wholeCents(price)) { issues.push(o.id + ': page ' + (out.price == null ? 'sent no price' : '$' + out.price.toFixed(2)) + ', price list $' + price.toFixed(2)); out.pagePrice = out.price; }
+    if (wholeCents(out.firstCutExtra || 0) !== wholeCents(extra || 0)) issues.push(o.id + ': first-cut extra differs');
     Object.assign(out, { q: qty, tier: OCQ.TIER_NAME[t] || '', price, firstCutExtra: extra, parts: s.parts });
     if (out.kind === 'quickCheck') s.check = true;
     lines.push(s);
