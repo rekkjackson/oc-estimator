@@ -73,6 +73,68 @@ const settlement = { once: 4.27, tm: 4.27, items: 4.27, floor: 0, minOn: false }
 assert.equal(previous.Engine(depositBook).settle(settlement).deposit, 2.13);
 assert.equal(next.Engine(depositBook).settle(settlement).deposit, 2.14);
 
+// Website/Homeworks component prices must use the same corrected cent boundary
+// as the headline. Checking only priceItem misses quote.js's raw-part rounding.
+const quoteFile = path.join(root, 'quote/quote.js');
+const quoteSource = fs.readFileSync(quoteFile, 'utf8');
+assert.equal(quoteSource.split(currentRound).length - 1, 1, 'Shared quote correction is missing');
+const quote = engine(quoteSource), oldQuote = engine(quoteSource.replace(currentRound, oldRound));
+const offering = { id: 'synthetic', name: 'Synthetic unit service', svc: 1, m: 'area', factors: ['access'] };
+const quoteInput = book(), quoteEngine = next.Engine(quoteInput);
+const oldHeader = oldQuote.line(quoteEngine, offering, 'X', 1, { access: 'adjusted' });
+const newHeader = quote.line(quoteEngine, offering, 'X', 1, { access: 'adjusted' });
+assert.equal(oldHeader.sell, 75.08); assert.equal(oldHeader.parts[0].price, 75.07);
+assert.equal(newHeader.sell, 75.08); assert.equal(newHeader.parts[0].price, 75.08);
+assert.equal(quote.totals(quoteInput, [newHeader]).once.total, 78.83);
+
+const publicBook = JSON.parse(fs.readFileSync(path.join(root, 'quote/prices.json'), 'utf8'));
+const centsOf = value => Math.round(value * 100);
+let publicCases = 0, changedPublicCases = 0, changedSelectedTotals = 0;
+const publicDelta = {};
+for (const offering of publicBook.offerings) {
+  if (offering.book) continue;
+  const sizes = new Set([1, ...publicBook.sizes[offering.size].presets.map(p => p[1])]);
+  const max = offering.m === 'area' ? 100000 : offering.m === 'zones' ? 100 : 999;
+  sizes.add(max);
+  const family = offering.fam && publicBook.families.find(f => f.id === offering.fam);
+  const ids = family ? Object.values(family.tiers).flat() : [offering.svc];
+  for (const id of ids) {
+    const service = publicBook.services.find(s => s.id === id);
+    for (const threshold of [service.above, service.above2]) {
+      if (!threshold) continue;
+      for (const step of [threshold, threshold + service.inc])
+        for (const q of [Math.ceil(step) - 1, Math.floor(step), Math.floor(step) + 1])
+          if (q > 0 && q <= max) sizes.add(q);
+    }
+  }
+  let factors = [{}];
+  for (const group of offering.factors || [])
+    factors = factors.flatMap(f => Object.keys(publicBook.factors[group]).map(v => ({ ...f, [group]: v })));
+  const options = offering.biweekly ? [{ freq: '1w', first: false }, { freq: '1w', first: true }, { freq: '2w', first: true }] : [{}];
+  for (const tier of quote.tiersOf(offering)) for (const f of factors) for (const opt of options) for (const q of sizes) {
+    const a = oldQuote.line(previous.Engine(publicBook), offering, tier, q, f, opt);
+    const b = quote.line(next.Engine(publicBook), offering, tier, q, f, opt);
+    const oldTotals = oldQuote.totals(publicBook, [a]), newTotals = quote.totals(publicBook, [b]);
+    assert.equal(b.parts.reduce((n, p) => n + centsOf(p.price), 0), centsOf(b.sell), 'Quote parts/header mismatch: ' + offering.id);
+    for (const [pre, total] of [[newTotals.once.pre,newTotals.once.total], [newTotals.visit.sub,newTotals.visit.total], [newTotals.visit.firstSub,newTotals.visit.firstTotal]]) {
+      const c = centsOf(pre), tax = Math.floor((c * Math.round(publicBook.gst * 10000) + 5000) / 10000);
+      assert.equal(centsOf(total), c + tax, 'GST mismatch: ' + offering.id);
+    }
+    const visit = b.per === 'visit';
+    const selected = t => visit ? [t.visit.firstSub, t.visit.firstTotal] : [t.once.pre, t.once.total];
+    const [oldPre, oldTotal] = selected(oldTotals), [newPre, newTotal] = selected(newTotals);
+    const delta = [centsOf(newPre) - centsOf(oldPre), centsOf(newTotal - newPre) - centsOf(oldTotal - oldPre), centsOf(newTotal) - centsOf(oldTotal)];
+    if (delta.some(Boolean)) {
+      changedSelectedTotals++; const key = delta.join('/'); publicDelta[key] = (publicDelta[key] || 0) + 1;
+      assert.equal(delta[0], 1, 'Unexpected subtotal delta'); assert([0,1].includes(delta[1])); assert([1,2].includes(delta[2]));
+    }
+    if (JSON.stringify([a,oldTotals]) !== JSON.stringify([b,newTotals])) changedPublicCases++;
+    publicCases++;
+  }
+}
+console.log(JSON.stringify({ currentPublicBook: { checked: publicCases, partsAndHeaderExact: true,
+  changedCompleteOutputs: changedPublicCases, changedSelectedTotals, deltaCentsPreGstTotal: publicDelta } }));
+
 // Run the actual application preservation/export functions, with only unrelated
 // UI and logistics dependencies stubbed. Existing issued figures stay frozen.
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
