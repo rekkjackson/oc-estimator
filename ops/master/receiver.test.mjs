@@ -23,6 +23,7 @@ async function post(x={},valid=true){
 }
 const get=async view=>(await serve({env,request:new Request(url+'?view='+view)})).json();
 assert.equal((await get('status')).connected,false);
+assert.equal((await serve({env,request:new Request(url+'?view=design')})).status,503);
 assert.equal((await post({},false)).status,403);
 for(const x of [{aud:'https://example.invalid'},{issued:1},{patch:[['job_min',20]]},{file:{...file,v:2}},{priceHash:'wrong'},{serial:1}]){
   assert.ok((await post(x)).status>=400);
@@ -40,6 +41,13 @@ assert.deepEqual(await get('atlas'),file);
 assert.deepEqual(await currentPrices(env),base);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const activeBefore=sql.prepare('SELECT * FROM oc_pricing_releases_v1 ORDER BY serial').all();
+const design=await get('design');
+assert.deepEqual(design,{format:'oc-master-design-release-1',serial:0,foundation,built:base.built,issued:body.issued,file,fileHash:digest(file),prices:base,priceHash:digest(base)});
+assert.deepEqual(sql.prepare('SELECT * FROM oc_pricing_releases_v1 ORDER BY serial').all(),activeBefore);
+sql.prepare('UPDATE oc_pricing_releases_v1 SET sealed=? WHERE serial=0').run(JSON.stringify({...file,v:file.v+1}));
+assert.equal((await serve({env,request:new Request(url+'?view=design')})).status,503);
+sql.prepare('UPDATE oc_pricing_releases_v1 SET sealed=? WHERE serial=0').run(JSON.stringify(file));
+console.log('Atomic design snapshot, no-write read and corrupt-baseline hold passed.');
 const dry={action:'rehearse',serial:1,activeIssued:body.issued,fileHash:digest(file)};
 assert.equal((await post(dry,false)).status,403);
 for(const x of [{serial:0},{serial:2},{priceHash:'incorrect'},{activeIssued:0},{fileHash:'incorrect'},{patch:[['job_min',base.job_min+1]]},{file:{...file,v:2}}]){
@@ -78,3 +86,7 @@ assert.equal(test2.status,200);
 assert.equal((await get('status')).serial,1);
 assert.deepEqual(await currentPrices(env),p1);
 console.log('Rehearsal also preserves a later nonzero active release');
+
+const newDesign=await get('design');
+assert.equal(newDesign.serial,1);assert.equal(newDesign.built,p1.built);assert.deepEqual(newDesign.prices,p1);assert.deepEqual(newDesign.file,file);assert.equal(newDesign.priceHash,digest(p1));assert.equal(newDesign.fileHash,digest(file));
+console.log('Atomic design view follows the active release, without mixing revisions.');
