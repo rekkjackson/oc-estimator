@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Browser tests for the field estimator. Exit 1 on any failure.
    OC_PASS=<passcode> python3 ops/test/ui.py [section ...]
-Sections: services tiles client responsive dig rules handoff functions planfee (default: all)."""
+Sections: see SECTIONS below (default: all)."""
 import json, re, sys, tempfile, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import open_app, exit_pin
+from harness import open_app, exit_pin, present
 from playwright.sync_api import sync_playwright
 
 FAILS, CHECKS = [], [0]
@@ -105,7 +105,7 @@ def services(p):
         check(f'{k} no script errors', len(errs) == n0, '; '.join(errs[n0:]))
         back_to_area(pg)
     for v in ('send', 'present'):
-        go(pg, v)
+        present(pg) if v == 'present' else go(pg, v)
         pg.wait_for_timeout(1500)
         check(f'{v} screen with every service', not pg.locator('text=Something went wrong').count() and overflow(pg) <= 0)
     b.close()
@@ -147,7 +147,7 @@ def client(p):
         b, pg, errs = open_app(p, W, H, True)
         pg.locator('[data-act=go][data-v=site]').first.tap()
         pg.wait_for_timeout(400)
-        pg.locator('[data-act=go][data-v=present]').first.tap()
+        present(pg, touch=True)
         pg.wait_for_timeout(1500)
         check(f'client mode on at {W}', pg.evaluate("document.body.classList.contains('client')") and not pg.locator('[data-act=go][data-v=site]').first.is_visible())
         tot = lambda: pg.locator('.cv-total .money').first.text_content()
@@ -406,7 +406,7 @@ def functions(p):
     check('removing it clears the line', not pg.evaluate("[...document.querySelectorAll('.tbl tbody tr')].some(x => /Testus orderinus/.test(x.textContent))"))
     T('.ttcard[data-g=flowering][data-o=choisya]')
     T('.thcard[data-v=formal]'); T('[data-act=pq][data-k=deer][data-v=heavy]'); T('[data-act=pq][data-k=irr][data-v=no]')
-    T('[data-act=go][data-v=present]'); pg.wait_for_timeout(500)
+    present(pg, touch=True); pg.wait_for_timeout(500)
     brief = pg.locator('.pbrief').first.inner_text() if pg.locator('.pbrief').count() else ''
     check('customer view shows the garden style and what the plants were chosen for', 'Garden style:' in brief and 'heavy deer pressure' in brief, brief)
     cvt = pg.locator('#main').inner_text()
@@ -468,7 +468,7 @@ def planfee(p):
     check('plan credit: one credit line at -300', len(cl) == 1 and cl[0]['price'] == -300 and cl[0]['include'] and len(after['lines']) == len(before['lines']) + 1, cl)
     check('plan credit: term on the estimate', 'already paid is credited' in after['terms'], after['terms'][-200:])
     check('plan credit: shown on the totals card', 'Plan fee credit' in pg.inner_text('#main'))
-    go(pg, 'present'); pg.wait_for_timeout(500)
+    present(pg); pg.wait_for_timeout(500)
     check('plan credit: client view says it is credited', 'design and proposal fee is credited in this price' in pg.inner_text('body'), pg.inner_text('body')[-900:])
     check('plan fee (project estimate) no script errors', not errs, '; '.join(errs))
     b.close()
@@ -516,7 +516,7 @@ def retest120(p):
         with pg.expect_download() as d:
             go(pg, 'send'); pg.locator('[data-act=download]').first.click()
         path = os.path.join(tempfile.mkdtemp(), 'job.json'); d.value.save_as(path); e = json.load(open(path))['estimate']; os.remove(path)
-        go(pg, 'present'); prop = dollars(pg.locator('.cv-total .money').first.text_content())
+        present(pg); prop = dollars(pg.locator('.cv-total .money').first.text_content())
         if pg.evaluate("document.body.classList.contains('client')"):
             pg.locator('[data-act=pinOpen]').first.click(); pg.wait_for_timeout(300)
             for k in exit_pin():
@@ -597,7 +597,7 @@ def retest121(p):
     href = pg.locator('#main a[href*="google.com/maps"]').first.get_attribute('href') or ''
     check('121: directions are routed as before (street and town, no unit)', 'Unit' not in href and '100%20Sample%20Road' in href, href)
     check('121: header shows the unit', 'Unit B' in pg.inner_text('#hSub'), pg.inner_text('#hSub'))
-    go(pg, 'present'); lead = pg.locator('.lead').first.inner_text() if pg.locator('.lead').count() else ''
+    present(pg); lead = pg.locator('.lead').first.inner_text() if pg.locator('.lead').count() else ''
     check('121: proposal shows the unit', want in lead, lead)
     pdf = pg.pdf(format='Letter', print_background=True)
     try:
@@ -720,7 +720,7 @@ def design_proposal(p):
         pg.click('[data-act=designArtApprove]')
         pg.wait_for_selector('[data-act=designArtOff]',timeout=10000)
         if before is not None: check('design: artwork attach preserves items',before==pg.evaluate('JSON.stringify(window.__oc.job.areas)'))
-        go(pg,'present')
+        present(pg)
         pg.wait_for_selector('.cv .design-art img',timeout=10000)
         check('design: plan present in proposal',pg.locator('.cv .design-art img').count()==1)
         check('design: measured scope shown','192 sq ft' in pg.locator('.cv').inner_text())
@@ -738,7 +738,59 @@ def design_proposal(p):
     finally:
         b.close()
 
-SECTIONS = {'design_proposal': design_proposal, 'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120, 'retest121': retest121}
+def presentation_dialogs(p):
+    """Exercise strict review handling with synthetic dialogs and no private data."""
+    supplier = 'Material costs are still estimates. Confirm supplier terms before making a firm offer. Continue to presentation?'
+    basis = ('Review local estimate inputs.\nThis estimate $1,234.56 including GST.\n'
+             'Current book for this scope $987.65 including GST.\n'
+             'Continue using this estimate? No price release will be made.')
+    allowed = [
+        ('no reviews', [], []),
+        ('supplier review', [('confirm', supplier)], ['supplier']),
+        ('basis review', [('confirm', basis)], ['basis']),
+        ('both reviews', [('confirm', basis), ('confirm', supplier)], ['basis', 'supplier']),
+    ]
+    rejected = [
+        ('unknown confirmation', [('confirm', 'Approve an unrelated change?')]),
+        ('alert', [('alert', supplier)]),
+        ('input prompt', [('prompt', supplier)]),
+        ('duplicate supplier review', [('confirm', supplier), ('confirm', supplier)]),
+        ('duplicate basis review', [('confirm', basis), ('confirm', basis)]),
+        ('reversed review order', [('confirm', supplier), ('confirm', basis)]),
+        ('nonfinite amount', [('confirm', basis.replace('$1,234.56', '$NaN'))]),
+        ('extra approval text', [('confirm', basis + '\nApprove another action too.')]),
+    ]
+    b = p.chromium.launch()
+    pg = b.new_page()
+    try:
+        def fixture(dialogs):
+            pg.set_content('<button data-act="go" data-v="present">Present</button><script>'
+                           '(() => { const dialogs = ' + json.dumps(dialogs) + ';'
+                           'document.querySelector("button").onclick = () => {'
+                           'window.answers = dialogs.map(([kind, message]) => window[kind](message));'
+                           'document.body.insertAdjacentHTML("beforeend", \'<div class="cv">Synthetic proposal</div>\');'
+                           '}; })();</script>')
+
+        for name, dialogs, expected in allowed:
+            fixture(dialogs)
+            actual = present(pg)
+            check('Present handler accepts ' + name,
+                  actual == expected and pg.evaluate('answers') == [True] * len(dialogs), actual)
+        for name, dialogs in rejected:
+            fixture(dialogs)
+            failure = ''
+            try:
+                present(pg)
+            except AssertionError as exc:
+                failure = str(exc)
+            check('Present handler rejects ' + name, failure.startswith('Unexpected Present dialog:'), failure)
+        fixture([('confirm', supplier)])
+        check('Present handler remains usable after rejection', present(pg) == ['supplier'])
+    finally:
+        b.close()
+
+
+SECTIONS = {'presentation_dialogs': presentation_dialogs, 'design_proposal': design_proposal, 'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120, 'retest121': retest121}
 if __name__ == '__main__':
     want = sys.argv[1:] or list(SECTIONS)
     with sync_playwright() as p:
