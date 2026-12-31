@@ -105,12 +105,14 @@ assert.throws(()=>api.parse({...packet,lines:[{...irrigationLine,quantity:2}]}))
 // Storage failures must not create phantom drafts or claim successful persistence.
 (async()=>{
   const vm=require('node:vm'); const messages=[], persisted=[], jobs=[], known=[]; let fail=true, blob;
-  const ctx={jobs,DELETED:new Set(),PENDING:new Map(),CUST:null,CAL:null,APP_VERSION:'test',known:j=>known.push(j.id),DB:{put:async(_,j)=>{if(fail)throw Object.assign(new Error('quota'),{name:'QuotaExceededError'});persisted.push(j)},all:async st=>st==='jobs'?persisted:[]},designImportMessage:m=>{ctx.DESIGN_IMPORT_MESSAGE=m;messages.push(m)},toast:m=>messages.push(m),Blob,URL:{createObjectURL:x=>{blob=x;return 'blob:test'},revokeObjectURL:()=>{}},document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}},setTimeout:()=>{},console};
+  const ctx={jobs,DELETED:new Set(),PENDING:new Map(),CUST:null,CAL:null,APP_VERSION:'test',known:j=>known.push(j.id),DB:{put:async(_,j)=>{if(fail)throw Object.assign(new Error('quota'),{name:'QuotaExceededError'});persisted.push(j)},all:async st=>st==='jobs'?persisted:[]},designImportMessage:m=>{ctx.DESIGN_IMPORT_MESSAGE=m;messages.push(m)},toast:m=>messages.push(m),Blob,URL:{createObjectURL:x=>{blob=x;return 'blob:test'},revokeObjectURL:()=>{}},document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}},setTimeout:(fn,ms)=>ms===2000?setTimeout(fn,1):undefined,clearTimeout,console};
   vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf('async function storeNew(j)'),src.indexOf('// deleting: cancel pending writes'))+'\nthis.create=createSavedJob;this.recover=recoveryBackup;',ctx);
   assert.equal(await ctx.create({id:'new'}),false);assert.equal(jobs.length,0);assert.equal(known.length,0);assert.ok(messages[0].includes('No new draft was saved'));
   fail=false;assert.equal(await ctx.create({id:'new'}),true);assert.equal(jobs.length,1);assert.equal(known.length,1);
   ctx.PENDING.set('new',{id:'new',notes:'unsaved'});await ctx.recover();const out=JSON.parse(await blob.text());assert.equal(out.recovery,true);assert.equal(out.jobs.length,2);assert.ok(out.jobs.some(j=>j.notes==='unsaved'));assert.equal(out.partial,false);
-  console.log('Storage failure and emergency recovery checks passed');
+  ctx.DB.all=()=>new Promise(()=>{});await ctx.recover();
+  const partial=JSON.parse(await blob.text());assert.equal(partial.partial,true);assert.ok(partial.jobs.some(j=>j.notes==='unsaved'));
+  console.log('Storage failure, bounded partial recovery and emergency recovery checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 // Additional work may already be included elsewhere. Keep it visible and

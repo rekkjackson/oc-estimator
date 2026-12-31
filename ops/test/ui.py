@@ -790,7 +790,107 @@ def presentation_dialogs(p):
         b.close()
 
 
-SECTIONS = {'presentation_dialogs': presentation_dialogs, 'design_proposal': design_proposal, 'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120, 'retest121': retest121}
+def design_extra_scope(p):
+    # A synthetic additional-work handoff in the existing isolated browser harness.
+    b, pg, errs = open_app(p, 800, 1100, True, demo=False)
+    try:
+        go(pg, 'jobs')
+        base = dict(reviewRequired=True, source='QA tape')
+        edge = dict(base, id='scope:edge', label='Old edging', kind='edge-removal',
+                    unit='linear ft', qty=40, basis='measured', control=0, wasteLoads=[40, 75])
+        cleanup = dict(base, id='scope:south', label='South side', kind='cleanup',
+                       unit='sq ft', qty=None, basis='unresolved', control=None)
+        pkt = dict(format='oc-design-estimate-handoff', schema=1, status='DRAFT_REVIEW_ONLY',
+                   source=dict(conceptId='qa-extra', revision=1, name='QA review'),
+                   lines=[], additionalScope=[edge, cleanup])
+
+        def upload():
+            pg.locator('#designIn').set_input_files(dict(name='qa-extra.json',
+                mimeType='application/json', buffer=json.dumps(pkt).encode()))
+
+        upload()
+        review = pg.locator('#designReview')
+        review.wait_for(state='visible', timeout=10000)
+        detail = review.inner_text()
+        check('extra scope: two manual rows required', '2 unresolved' in detail)
+        check('extra scope: exact length and disposal loads', '40 linear ft' in detail and '40 / 75 kg' in detail)
+        check('extra scope: missing area is unresolved', 'Quantity unresolved (sq ft)' in detail)
+        check('extra scope: no automatic mapping', review.locator('[data-act=designMap]').count() == 0)
+        before = pg.locator('#hTotal').inner_text()
+        pg.locator('#designNote0').fill('Covered in preparation allowance')
+        pg.locator('[data-act=designManual][data-i="0"]').click()
+        check('extra scope: one left after manual decision', '1 unresolved' in review.inner_text())
+        pg.once('dialog', lambda d: d.accept())
+        pg.locator('[data-act=designRetain][data-i="1"]').click()
+        check('extra scope: separate exclusion resolves second row', '0 unresolved' in review.inner_text())
+        check('extra scope: no price added', pg.locator('#hTotal').inner_text() == before)
+        go(pg, 'jobs')
+        edge['qty'] = 42
+        upload()
+        pg.locator('#designImportStatus').filter(has_text='Nothing was replaced').wait_for(timeout=10000)
+        check('extra scope: same-revision disagreement kept original', pg.locator('#designReview').count() == 0)
+        check('extra scope: no script errors', not errs, str(errs))
+    finally:
+        b.close()
+
+
+def material_editor(p):
+    """Exercise the real staff form with the existing demo and no external writes."""
+    b, pg, errs = open_app(p, 800, 1100, True)
+    try:
+        if pg.locator('body.client').count():
+            exit_button = pg.locator('[data-act=pinOpen]')
+            if exit_button.count():
+                exit_button.click()
+                for digit in exit_pin():
+                    pg.locator(f'[data-act=pinKey][data-k="{digit}"]').click()
+        go(pg, 'send')
+        total = pg.locator('#hTotal').inner_text()
+        row_btn = pg.locator('.it').filter(has=pg.locator('[data-act=orderEdit]').filter(has_text='Cost, pack and stock')).filter(has_not_text='Quote required').first.locator('[data-act=orderEdit]')
+        group = row_btn.locator('xpath=ancestor::details[1]')
+        if not row_btn.is_visible():
+            group.locator('summary').click()
+        seen = []
+        def dialog(d):
+            seen.append(d.message)
+            d.dismiss()
+        pg.on('dialog', dialog)
+        row_btn.click()
+        pg.locator('#orderEdit_stock').wait_for(state='visible')
+        check('material editor opens without native dialogs', not seen)
+        check('material editor fits tablet width', overflow(pg) <= 0)
+        price_input = pg.locator('#orderEdit_price')
+        check('material editor preloads a positive current cost', float(price_input.input_value()) > 0)
+        pg.locator('#orderEdit_stock').fill('9999')
+        pg.get_by_role('button', name='Save purchase check').click()
+        pg.locator('#sheet').wait_for(state='hidden', timeout=10000)
+        check('material input saved without dialogs', not seen and 'Purchase check saved' in pg.inner_text('#main'))
+        check('customer total unchanged by purchase stock', pg.locator('#hTotal').inner_text() == total)
+        check('on-hand material removes purchase cost', 'Buy 0' in row_btn.locator('xpath=ancestor::div[contains(@class,"it")][1]').inner_text() and '$0.00 purchase cost' in row_btn.locator('xpath=ancestor::div[contains(@class,"it")][1]').inner_text())
+        check('purchase confirmation still required', 'Check material costs before a firm quote' in pg.inner_text('#main'))
+        row_btn.click()
+        check('saved stock is prefilled', pg.locator('#orderEdit_stock').input_value() == '9999')
+        pg.locator('#orderEdit_stock').fill('3')
+        pg.locator('#sheet [data-act=closeSheet]').click()
+        if not row_btn.is_visible():
+            group.locator('summary').click()
+        row_btn.click()
+        check('cancel did not save changed stock', pg.locator('#orderEdit_stock').input_value() == '9999')
+        pg.locator('#sheet [data-act=closeSheet]').click()
+        pg.reload()
+        pg.wait_for_selector('[data-act=go][data-v=send]', timeout=30000)
+        go(pg,'send')
+        if not row_btn.is_visible():
+            group.locator('summary').click()
+        row_btn.click()
+        check('persisted stock survives browser reload', pg.locator('#orderEdit_stock').input_value() == '9999')
+        check('reloaded total unchanged', pg.locator('#hTotal').inner_text() == total)
+        pg.locator('#sheet [data-act=closeSheet]').click()
+        check('material editor no script errors', not errs, '; '.join(errs))
+    finally:
+        b.close()
+
+SECTIONS = {'design_extra_scope': design_extra_scope, 'material_editor': material_editor, 'presentation_dialogs': presentation_dialogs, 'design_proposal': design_proposal, 'services': services, 'tiles': tiles, 'client': client, 'responsive': responsive, 'dig': dig, 'rules': rules, 'handoff': handoff, 'functions': functions, 'planfee': planfee, 'retest120': retest120, 'retest121': retest121}
 if __name__ == '__main__':
     want = sys.argv[1:] or list(SECTIONS)
     with sync_playwright() as p:
