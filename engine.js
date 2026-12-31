@@ -6,7 +6,10 @@
   const TIER_NAME = { F: 'Foundation', S: 'Signature', P: 'Premier' };
   const WALLS = [474976, 474977, 474824];
   const RAISED = 478122;
-  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  // Correct small binary drift at a cent boundary; keep exact cents fixed.
+  // The correction is capped at one ten-thousandth of a cent, even at very
+  // large amounts. Catalogue rates, factors and the rounding policy are unchanged.
+  const r2 = n => { const cents = n * 100, drift = Number.isInteger(cents) ? 0 : Math.min(Math.abs(cents) * Number.EPSILON * 4, 1e-4); return Math.round(cents + drift) / 100; };
   // GST on a pre-tax amount, in whole cents and rounded half up (5% of $4.30 is $0.22, never $0.21 from float error).
   // The website quote (quote/quote.js) uses the same rule, so both show the same cents.
   const gstOf = (pre, rate) => Math.round(Math.round((+pre || 0) * 100) * Math.round((rate || 0) * 10000) / 10000) / 100;

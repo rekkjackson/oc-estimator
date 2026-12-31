@@ -44,6 +44,7 @@ step "Homeworks transfer: read-back, retries, property match (no passcode needed
 step "Design Studio handoff (no passcode needed)" node ops/test/design-import.js
 step "Estimate labour rate review and overrides (no passcode needed)" node ops/test/rate-review.js
 step "settlement in whole cents (no passcode needed)" node ops/test/settle.js
+step "engine half-cent rounding and exact reference impact" node ops/test/rounding-parity.cjs "$T/master.json"
 step "offline cache keeps the last good price data (no passcode needed)" node ops/test/sw.js
 step "price sanity sweep" node ops/test/prices.js "$T/master.json"
 node ops/test/prices.js "$T/master.json" --scenarios > "$T/scenarios.json"

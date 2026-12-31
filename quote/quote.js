@@ -7,7 +7,10 @@
    customer's photos (check, like visits outside the local area). ops/quote/parity.js checks every priced service adds no estimator logistics. */
 (function (root) {
   'use strict';
-  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  // Correct small binary drift at a cent boundary; keep exact cents fixed.
+  // The correction is capped at one ten-thousandth of a cent, even at very
+  // large amounts. Catalogue rates, factors and the rounding policy are unchanged.
+  const r2 = n => { const cents = n * 100, drift = Number.isInteger(cents) ? 0 : Math.min(Math.abs(cents) * Number.EPSILON * 4, 1e-4); return Math.round(cents + drift) / 100; };
   // GST in whole cents, half up: the same rule as the field estimator (engine.js gstOf), so both show the same total
   const gstOf = (pre, rate) => Math.round(Math.round((+pre || 0) * 100) * Math.round((rate || 0) * 10000) / 10000) / 100;
   const TIER_NAME = { F: 'Foundation', S: 'Signature', P: 'Premier', X: '' };
