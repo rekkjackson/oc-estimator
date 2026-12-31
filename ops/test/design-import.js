@@ -105,10 +105,98 @@ assert.throws(()=>api.parse({...packet,lines:[{...irrigationLine,quantity:2}]}))
 // Storage failures must not create phantom drafts or claim successful persistence.
 (async()=>{
   const vm=require('node:vm'); const messages=[], persisted=[], jobs=[], known=[]; let fail=true, blob;
-  const ctx={jobs,DELETED:new Set(),PENDING:new Map(),CUST:null,CAL:null,APP_VERSION:'test',known:j=>known.push(j.id),DB:{put:async(_,j)=>{if(fail)throw Object.assign(new Error('quota'),{name:'QuotaExceededError'});persisted.push(j)},all:async st=>st==='jobs'?persisted:[]},designImportMessage:m=>{ctx.DESIGN_IMPORT_MESSAGE=m;messages.push(m)},toast:m=>messages.push(m),Blob,URL:{createObjectURL:x=>{blob=x;return 'blob:test'},revokeObjectURL:()=>{}},document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}},setTimeout:()=>{},console};
+  const ctx={jobs,DELETED:new Set(),PENDING:new Map(),CUST:null,CAL:null,APP_VERSION:'test',known:j=>known.push(j.id),DB:{put:async(_,j)=>{if(fail)throw Object.assign(new Error('quota'),{name:'QuotaExceededError'});persisted.push(j)},all:async st=>st==='jobs'?persisted:[]},designImportMessage:m=>{ctx.DESIGN_IMPORT_MESSAGE=m;messages.push(m)},toast:m=>messages.push(m),Blob,URL:{createObjectURL:x=>{blob=x;return 'blob:test'},revokeObjectURL:()=>{}},document:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}},setTimeout:(fn,ms)=>ms===2000?setTimeout(fn,1):undefined,clearTimeout,console};
   vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf('async function storeNew(j)'),src.indexOf('// deleting: cancel pending writes'))+'\nthis.create=createSavedJob;this.recover=recoveryBackup;',ctx);
   assert.equal(await ctx.create({id:'new'}),false);assert.equal(jobs.length,0);assert.equal(known.length,0);assert.ok(messages[0].includes('No new draft was saved'));
   fail=false;assert.equal(await ctx.create({id:'new'}),true);assert.equal(jobs.length,1);assert.equal(known.length,1);
   ctx.PENDING.set('new',{id:'new',notes:'unsaved'});await ctx.recover();const out=JSON.parse(await blob.text());assert.equal(out.recovery,true);assert.equal(out.jobs.length,2);assert.ok(out.jobs.some(j=>j.notes==='unsaved'));assert.equal(out.partial,false);
-  console.log('Storage failure and emergency recovery checks passed');
+  ctx.DB.all=()=>new Promise(()=>{});await ctx.recover();
+  const partial=JSON.parse(await blob.text());assert.equal(partial.partial,true);assert.ok(partial.jobs.some(j=>j.notes==='unsaved'));
+  console.log('Storage failure, bounded partial recovery and emergency recovery checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
+// Additional work may already be included elsewhere. Keep it visible and
+// unpriced until it has an explicit disposition, even on a scope-only import.
+(()=>{
+ const vm=require('node:vm');
+ const extra={id:'scope:edge',kind:'edge-removal',label:'Old edging',qty:40,unit:'linear ft',basis:'measured',
+   source:'Field tape',control:0,wasteLoads:[40,75],reviewRequired:true};
+ const read=(list,lines=[])=>api.parse({...packet,lines,additionalScope:list});
+ const mixed=read([{...extra,amount:111,candidates:[474968],resolution:{kind:'manual',note:'Already priced'}}],[line]);
+ assert.deepEqual(mixed.rows[0],api.parse(packet).rows[0]);
+ const r=mixed.rows[1];
+ assert.deepEqual([r.name,r.quantity,r.unit,r.type,r.resolution],['Old edging',40,'linear ft','additional',null]);
+ assert.deepEqual(r.scope.wasteLoads,[40,75]);assert.match(r.note,/40 \/ 75 kg/);assert.equal('amount' in r,false);
+ assert.deepEqual(api.candidates(r,E),[]);assert.throws(()=>api.measurements(r,E.S[474968],E));
+ const j={designImport:read([extra]),areas:[]},row=j.designImport.rows[0];
+ assert.equal(api.unresolved(j),1);
+ row.resolution={kind:'mapped',itemId:'m'};j.areas=[{items:[{id:'m',designSource:row.id}]}];
+ assert.equal(api.unresolved(j),1);
+ row.resolution={kind:'manual',note:'Included in the site preparation allowance'};
+ assert.equal(api.unresolved(j),1);j.areas=[];assert.equal(api.unresolved(j),0);
+ assert.equal(api.sameRows(j.designImport,read([extra])),true);
+ const basis=api.artBasis(j);
+ for(const change of [{source:'Updated tape'},{qty:50},{basis:'provisional'},{wasteLoads:[115]},{wasteLoads:undefined,control:1}]){
+    const update=read([{...extra,...change}]);update.rows[0].resolution=row.resolution;
+    assert.equal(api.sameRows(j.designImport,update),false);
+    assert.notEqual(api.artBasis({...j,designImport:update}),basis);
+ }
+ const all={'mulch-topup':'sq ft','soil-volume':'yd³','mulch-volume':'yd³','edge-removal':'linear ft','poly-extra':'linear ft','drip-extra':'linear ft',cleanup:'sq ft','tree-move':'each','required-review':'each'};
+ const rows=Object.entries(all).map(([kind,unit])=>({...extra,kind,id:'scope:'+kind,unit,control:kind==='mulch-topup'?2:null,wasteLoads:undefined,qty:unit==='each'?2:1.625,basis:'provisional'}));
+ const missing={...extra,qty:null,basis:'unresolved',control:null,wasteLoads:undefined};
+ const staged=read([...rows,missing]);
+ assert.equal(staged.rows.length,10);assert.equal(staged.rows.at(-1).quantity,null);
+ rows.forEach((v,i)=>{const r=staged.rows[i];assert.equal(r.quantity,v.qty);assert.equal(r.unit,v.unit);assert.deepEqual(api.candidates(r,E),[])});
+ staged.issues=['Additional work 1 · Old edging','Additional work 2 · Original • Site review warning'];
+ const html=vm.runInNewContext(src.slice(src.indexOf('function designImportCard()'),src.indexOf('function logiCard(t)'))+';designImportCard()',
+   {job:{designImport:staged,areas:[]},OCDesignImport:api,E,designArtReview:()=>'',num:String,esc:String});
+ assert.match(html,/Quantity unresolved \(linear ft\)/);assert.match(html,/2 in deep/);assert.match(html,/1.625 yd³/);
+ assert.match(html,/10 unresolved/);assert.match(html,/class="flag">Additional work 2 · Original • Site review warning/);
+ assert.doesNotMatch(html,/Add measured draft item/);
+ for(const change of [{unit:'sq ft'},{id:'wrong'},{qty:0},{qty:null},{qty:Infinity},{qty:1e7+1},{source:''},{basis:'guess'},
+   {reviewRequired:false},{control:2},{control:1},{wasteLoads:[-1]},{wasteLoads:[]},{wasteLoads:[0.5]},{wasteLoads:Array(21).fill(1)},
+   {kind:'tree-move',unit:'each',qty:1.1,control:null,wasteLoads:undefined},{kind:'constructor'}]){
+   assert.throws(()=>read([{...extra,...change}]));
+ }
+ assert.throws(()=>read([extra,extra]));assert.throws(()=>read([extra],[{...line,objectId:extra.id}]));
+ assert.throws(()=>read([]));assert.throws(()=>read({length:1}));assert.throws(()=>read(null,[line]));
+ const extras=Array.from({length:100},(_,i)=>({...extra,id:'scope:'+i}));
+ const lines=Array.from({length:400},(_,i)=>({...line,objectId:'p'+i}));
+ assert.equal(read(extras,lines).rows.length,500);
+ assert.throws(()=>read([...extras,extra]));assert.throws(()=>read(extras,[...lines,line]));
+ console.log('Additional work transfer, review, compatibility and validation checks passed');
+})();
+
+// A soil-only service cannot supply an exact bark finish.
+(()=>{
+ const svc=(id,slot,on)=>({id,unit:'yd³',kind:'unit',slots:[{slot,on}]});
+ const book={S:{474941:svc(474941,'soil',true),474943:svc(474943,'mulch',true),474938:svc(474938,'mulch',false)}};
+ for(const assetId of ['bark-dark','oc-mulch-finedark','oc-mulch-medium']){
+  const r={type:'bed',assetId,unit:'sq ft',quantity:100};
+  assert.deepEqual(api.candidates(r,book).map(x=>x.id),[474943]);
+  assert.throws(()=>api.measurements(r,book.S[474941],book));
+ }
+ console.log('Exact bark finish compatibility checks passed');
+})();
+
+// Re-exporting an older Studio revision with new structured scope must
+// distinguish a conflict from a retry. Neither may overwrite the draft.
+(async()=>{
+ const vm=require('node:vm'),records=[];
+ const open=async()=>({transaction(){
+   const t={objectStore:()=>({add:j=>records.push(j),getAll:()=>{
+      const request={result:records};
+      queueMicrotask(()=>{request.onsuccess();t.oncomplete()});return request;
+   }})};
+   return t;
+ }});
+ const importer=vm.runInNewContext('({'+src.slice(src.indexOf('importDesignJob: async j'),src.indexOf('putMany: (st, vs)'))+'}).importDesignJob',{open,OCDesignImport:api});
+ const original={id:'existing',designImport:api.parse(packet)};
+ assert.equal((await importer(original)).created,true);
+ assert.equal((await importer({id:'retry',designImport:api.parse(packet)})).different,false);
+ const extra={id:'scope:south',kind:'cleanup',label:'South',qty:2150,unit:'sq ft',basis:'measured',source:'Site visit',control:null,reviewRequired:true};
+ const conflict=await importer({id:'changed',designImport:api.parse({...packet,additionalScope:[extra]})});
+ assert.equal(conflict.created,false);assert.equal(conflict.different,true);assert.equal(conflict.id,'existing');
+ assert.equal(records.length,1);assert.equal(records[0].designImport.rows.length,1);
+ console.log('Duplicate revision and changed scope checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
