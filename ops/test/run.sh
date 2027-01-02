@@ -28,8 +28,10 @@ step "ATLAS versioned recovery assets" node ops/master/recovery.test.cjs
 step "signed baseline receiver" node ops/master/receiver.test.mjs
 step "scripts parse" bash -c 'for f in app.js engine.js questions.js choices.js atlas.js hw.js sw.js quote/quote.js ops/test/planting.js ops/test/prices.js ops/test/transfer.js ops/test/settle.js ops/test/sw.js; do node --check "$f" || exit 1; done'
 stale() { node ops/quote/build_prices.js "$T/master.json" > "$T/prices.json" && node -e '
-  const a=require(process.argv[1]), b=require(process.argv[2]); delete a.published; delete b.published;
-  if (JSON.stringify(a)!==JSON.stringify(b)) { console.error("quote/prices.json is out of date with the master: run ops/quote/refresh.sh"); process.exit(1); }' "$T/prices.json" "$PWD/quote/prices.json"; }
+  // customer wording that changed after the price file was signed is applied to both sides (quote/quote.js wording): words
+  // and menu entries only, so a changed rate, size, minimum or factor still fails here
+  const {wording}=require(process.argv[3]), a=wording(require(process.argv[1])), b=wording(require(process.argv[2])); delete a.published; delete b.published;
+  if (JSON.stringify(a)!==JSON.stringify(b)) { console.error("quote/prices.json is out of date with the master: run ops/quote/refresh.sh"); process.exit(1); }' "$T/prices.json" "$PWD/quote/prices.json" "$PWD/quote/quote.js"; }
 step "website prices are built from the current master" stale
 step "website quote = estimator (every offering, level, size, factor)" node ops/quote/verify.js "$T/master.json" quote/prices.json
 step "website totals = estimator job totals in V9P, no hidden charges" node ops/quote/parity.js "$T/master.json" quote/prices.json

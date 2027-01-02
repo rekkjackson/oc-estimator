@@ -206,11 +206,7 @@ const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
 fetch(['oc-quote.pages.dev','quote.outsideconcepts.ca'].includes(location.hostname)?'/api/master-release?view=quote':'prices.json',{cache:'no-store',signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)throw Error('price list unavailable');return r.json()}).then(d => {
-  P = d;
-  // Service is billed per visit; no season agreement is implied by the package copy.
-  if(P.online?.package)for(const k of ['text','textFar'])if(typeof P.online.package[k]==='string')P.online.package[k]=P.online.package[k].replace('One season agreement.','Billed per visit.');
-  for(const o of P.offerings)for(const k of ['scope','note'])if(typeof o[k]==='string')o[k]=o[k].replace(/ on a season agreement/g,'');
-  for(const n of P.online?.needs||[]){const id=n.id==='gardens'?'soil':n.id==='project'?'pavercare':null;if(id&&P.offerings.some(o=>o.id===id)&&!n.ids.includes(id))n.ids.push(id);}
+  P = OCQ.wording(d);
   E = OCE.Engine(P);
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
@@ -390,12 +386,14 @@ function detailSteps() {
 }
 
 // ---- navigation: each screen (and each details screen) is a history entry
+// a new screen starts at its heading, for keyboard and screen-reader users (the opening screen's own title is the banner)
+function focusHeading() { const h = S.view === '' && S.step === 'need' && document.body.dataset.hero === '1' ? $('.hero h1') : $('#app h2'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }
 function go(st, di, replace) {
   S.sizeEdit = null; S.undo = null; S.pkUndo = null; S.pkAsk = false; S.covNote = null; S.step = st; S.di = di || 0; S.emOpen = false;
   if (S.step === 'details' && !detailSteps().length) { S.step = STEPS[STEPS.indexOf('details') + (STEPS.indexOf(st) >= STEPS.indexOf(currentFrom) ? 1 : -1)] || 'price'; S.di = 0; }
   try { history[replace ? 'replaceState' : 'pushState']({ st: S.step, di: S.di }, ''); } catch (x) { /* history not available */ }
   render(); scrollTo(0, 0); step();
-  const h = $('#app h2'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  focusHeading();
 }
 let currentFrom = 'need';
 function next() {
@@ -1223,6 +1221,7 @@ function chosen(L) {
 function quoteText(L, T, c) {
   const pc = pcNorm(c.pc), ar = pc ? areaOf(pc) : null;
   const out = ['INSTANT QUOTE ' + S.ref, 'Name: ' + c.nm, 'Phone: ' + c.ph, 'Email: ' + c.em, 'Address: ' + c.ad + (pc ? ' ' + pc : '') + (ar && ar.name ? ' (' + ar.name + ')' : ''), 'Timing: ' + (c.wh || 'not given') + (c.wh === PRICING_ONLY ? ' (pricing only: no booking unless they ask)' : ''),
+    ...(c.wh !== PRICING_ONLY && L.some(l => !l.outside && !l.book && !l.check && !l.included) ? ['Request: customer asked to go ahead with the priced service'] : []),
     'Marketing emails: ' + (S.mk ? 'yes (ticked)' : 'no')];
   if (c.hr) out.push('Heard about us: ' + c.hr);
   if (c.nt) out.push('Notes: ' + c.nt);
@@ -1458,7 +1457,7 @@ function finishSavedRequest(){
   tsDetach();
   S.sent={how:'form',c:S.c,cardDeferred:true};S.remind=false;
   try{sessionStorage.removeItem(CARD_KEEP);sessionStorage.removeItem(KEEP);}catch{}
-  $('#app').innerHTML=`<div class="ok" id="done" role="status" tabindex="-1"><b>No card added</b><p>Paid work is on hold.</p><p>Keep your reference ${esc(S.ref)}</p></div>`;
+  $('#app').innerHTML=`<div class="ok" id="done" role="status" tabindex="-1"><b role="heading" aria-level="1">No card added</b><p>Paid work is on hold.</p><p>Keep your reference ${esc(S.ref)}</p></div>`;
   $('#bar').hidden=true;$('#done').focus();
 }
 async function submit(e, cardIntent=false) {
@@ -1496,7 +1495,7 @@ async function submit(e, cardIntent=false) {
       sessionStorage.setItem(CARD_KEEP,JSON.stringify(card));
     }catch{return bad('em','This browser cannot resume Stripe. You can still ask for prices.');}
   }
-  const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — photos' : ''}${T.book.length ? ' — site visit' : ''}`;
+  const subject = `Instant quote — ${c.nm} — ${ar.name || c.pc} — ${headline(T)}${T.check.length && (T.once.total || T.visit.total) ? ' — photos' : ''}${T.book.length && headline(T) !== 'site visit' ? ' — site visit' : ''}`;
   let text = quoteText(L, T, c);
   const wantsVisit = c.wh !== PRICING_ONLY && T.book.some(l => !l.outside) && S.visit ? S.visit : null, visitLabel = wantsVisit ? OCQ.visitLabel(P, wantsVisit.date, wantsVisit.part) : '';
   if (visitLabel) text += '\nSite visit window requested: ' + visitLabel;
@@ -1578,13 +1577,13 @@ function icsHref(vw) {
 function renderSent(T, L) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : (S.sent.serviceRequested || S.sent.nativeReview || mowingPaymentScope(L, T)) ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to review your enquiry';
-  let h = `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`;
+  let h = `<div class="ok" id="done" role="status" tabindex="-1"><b role="heading" aria-level="1">Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`;
   if(c.requestedStart&&c.requestedStart!==PRICING_ONLY)h+='<p class="note">Preferred start: '+esc(startLabel(c.requestedStart))+'. No work booked.</p>';
   if (S.sent.how === 'form' && c.wh !== PRICING_ONLY && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
   if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
   else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>Can’t text photos? Call <a href="tel:${TEL}">${PHONE}</a> for help.<br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
   if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> We’ll confirm your estimate and availability.</div>'; else if (S.sent.serviceRequested) h += '<div class="note"><b>Service requested.</b> No paid work has been booked. We’ll confirm availability and the estimate; a verified card is required before booking paid work.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
-  if(S.sent.cardDeferred)h=`<div class="ok" id="done" role="status" tabindex="-1"><b>Request saved. No code sent.</b><p>Card setup couldn’t start. Paid work stays on hold until we verify a card.</p><p>Reference ${esc(S.ref)}</p></div>`;
+  if(S.sent.cardDeferred)h=`<div class="ok" id="done" role="status" tabindex="-1"><b role="heading" aria-level="1">Request saved. No code sent.</b><p>Card setup couldn’t start. Paid work stays on hold until we verify a card.</p><p>Reference ${esc(S.ref)}</p></div>`;
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
   $('#app').querySelectorAll('[data-edit],[data-rm]').forEach(b => b.remove());
@@ -1712,7 +1711,7 @@ function callView(L,T){
  $('#bar').hidden=true;$('#bar').innerHTML='';
  document.body.dataset.step='callback';
  $('#app').innerHTML=`<button class="lnk backl" id="call-back" type="button">‹ Back to my choices</button>
- <h2 id="call-title" tabindex="-1">${measure?'Get help with lawn size':'Request a call'}</h2>
+ <h2 id="call-title" tabindex="-1" role="heading" aria-level="1">${measure?'Get help with lawn size':'Request a call'}</h2>
  <form class="card call-form" id="call-form" novalidate>
  <div class="call-summary"><b>${services}</b> · ${esc(pcNorm(S.pc))}
  ${measure?'<p>We’ll help you work out the size by phone. No measurements or photos needed now.</p>':T.visit.total||T.once.total?'<p>'+sum.main+' '+sum.sub+'</p>':''}</div>
@@ -1782,7 +1781,7 @@ function callView(L,T){
        tsDetach();S.sent={how:'form',officeReview:true,c:payload.contact};S.callMode='';keep();step();
        $('#bar').hidden=true;
        $('#app').innerHTML=`<div role="status" id="done" tabindex="-1" class="card call-receipt">
-         <h2>Our office received your request</h2>
+         <h2 role="heading" aria-level="1">Our office received your request</h2>
          <p>Thanks, ${esc(nm)}. We’ll review your request for ${services} before arranging a call to <b>${esc(ph)}</b>.</p>
          <p>${measure?'You asked for help measuring the lawn.<br>':''}Requested start<br><b>${esc(startLabel(wh))}</b></p>
          <p>No need to send it again. No work or visit has been booked. No payment is due.</p>
@@ -1822,7 +1821,7 @@ function callView(L,T){
      }
      tsDetach();S.sent={how:'form',callback:true,c:payload.contact};S.callMode='';keep();step();
      $('#bar').hidden=true;
-     $('#app').innerHTML=`<div role="status" id="done" tabindex="-1" class="card call-receipt"><h2>We’ll call you</h2>
+     $('#app').innerHTML=`<div role="status" id="done" tabindex="-1" class="card call-receipt"><h2 role="heading" aria-level="1">We’ll call you</h2>
        <p>Thanks, ${esc(nm)}. We’ll call <b>${esc(ph)}</b> within one business day about ${services}.</p>
        <p>${measure?'We’ll help you measure the lawn.<br>':''}Requested start<br><b>${esc(startLabel(wh))}</b></p>
        <p>This is a callback only. No work or visit has been booked. No payment is due.</p>
@@ -1856,7 +1855,7 @@ function bind() {
     } } return; } next(); };
   document.querySelectorAll('[data-back]').forEach(b => b.onclick = back);
   document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const id = b.dataset.tog; S.pkUndo = null; S.pkAsk = false; if (S.sel.some(s => s.id === id)) S.sel = S.sel.filter(s => s.id !== id); else add(id); render(); });
-  document.querySelectorAll('[data-need]').forEach(b => b.onclick = () => { S.view = b.dataset.need; render(); scrollTo(0, 0); });
+  document.querySelectorAll('[data-need]').forEach(b => b.onclick = () => { S.view = b.dataset.need; render(); scrollTo(0, 0); focusHeading(); });
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.f[b.dataset.f] = b.dataset.v; render(); });
   document.querySelectorAll('[data-freq]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.freq).freq = b.dataset.v; render(); });
   document.querySelectorAll('[data-times]').forEach(b => b.onclick = () => { S.sel.find(x => x.id === b.dataset.times).times = +b.dataset.v;
