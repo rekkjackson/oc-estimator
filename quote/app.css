@@ -284,7 +284,7 @@ html{scroll-padding-bottom:120px}
 .calhd{font:600 1rem var(--body);margin-bottom:6px}
 .calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .cw{font-size:0.875rem;color:var(--mut);text-align:center}
-.cd{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:48px;border-radius:10px;font:inherit;font-size:1rem;color:#a3ada5;line-height:1.1}
+.cd{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:48px;border-radius:10px;font:inherit;font-size:1rem;color:#5c6a61;line-height:1.1}
 .cd small{font-size:0.875rem;text-transform:uppercase;letter-spacing:.04em}
 button.cd{border:2px solid #cfd8cf;background:#fff;color:var(--ink);cursor:pointer;padding:2px}
 button.cd b{font-size:1.0625rem}
