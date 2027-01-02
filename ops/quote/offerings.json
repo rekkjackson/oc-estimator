@@ -1853,7 +1853,8 @@
      "mulch",
      "edging",
      "treeprune",
-     "treeremove"
+     "treeremove",
+     "soil"
     ],
     "imgPos": "40% 50%"
    },
@@ -1895,7 +1896,8 @@
      "newbed",
      "raised",
      "rock",
-     "gravel"
+     "gravel",
+     "pavercare"
     ],
     "imgPos": "50% 45%"
    }
