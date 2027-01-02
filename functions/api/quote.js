@@ -252,7 +252,7 @@ export async function onRequestPost({ request, env }) {
     kind: 'quote', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck,
     receivedAt: new Date().toISOString(),
     subject: clean(q.subject, 200),
-    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), requestedStart: clean(c.requestedStart || c.wh, 60), heard: HEARD.includes(clean(c.hr, 40)) ? clean(c.hr, 40) : '', notes: clean(c.nt, 2000),
+    contact: { name: clean(c.nm, 120), phone: clean(c.ph, 40), email: clean(c.em, 160), address: clean(c.ad, 240), postal: postal(c.pc), area: clean(q.area, 80), timing: clean(c.wh, 60), heard: HEARD.includes(clean(c.hr, 40)) ? clean(c.hr, 40) : '', notes: clean(c.nt, 2000),
       budget: pick(PQ.budget, c.bud), planning: pick(PQ.stage, c.pst) },
     // offers by email: bound to the address they were ticked beside (an older page sent none: held, not assumed)
     marketing: q.marketing === true && !!okMail(q.marketingEmail), marketingEmail: q.marketing === true ? okMail(q.marketingEmail) : '',
