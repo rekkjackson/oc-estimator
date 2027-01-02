@@ -1350,6 +1350,10 @@ addEventListener('pagehide', () => { savePartial(); step(true); });
 // a loading widget. A missing result can save the lead but never start setup.
 async function tsToken(strict=false) {
   if (!ON().turnstileSiteKey || !$('#tsbox')) return '';
+  // Phone requests start with a fresh challenge only after the user asks
+  // to send. Slow typing must not spend any of the verification window.
+  const phone=!!$('#call-form');
+  if(phone)tsDetach();
   if(tsTok && Date.now()-tsAt<260000){
     const t=tsTok;tsTok='';return t;
   }
@@ -1361,10 +1365,13 @@ async function tsToken(strict=false) {
     };
     const timeout=()=>{
       if(tsWait!==finish)return;
-      if(tsNeedsTap&&Date.now()-start<90000){timer=setTimeout(timeout,1000);return;}
+      // Once interactive, leave time to read, zoom or ask for help, even
+      // during the gap between a timed-out challenge and its refresh.
+      if(phone&&tsInteracted&&Date.now()-start<600000){timer=setTimeout(timeout,2000);return;}
+      if(!phone&&tsNeedsTap&&Date.now()-start<90000){timer=setTimeout(timeout,1000);return;}
       tsErr='check timed out';finish('');
     };
-    tsWait=finish;timer=setTimeout(timeout,strict?15000:3500);
+    tsWait=finish;timer=setTimeout(timeout,phone?30000:strict?15000:3500);
     if(tsWidget==null){
       if(tsErr && !window.turnstile)window.__tsLoading=false;
       if(tsErr && window.turnstile?.render && window.ocTsReady){tsErr='';window.ocTsReady();return;}
@@ -1387,12 +1394,14 @@ let tsAt=0, tsWidget = null, tsWait = null, tsTok = '', tsErr = '', tsNeedsTap =
 function showCheck() {
   if(!tsWait)return;
   const box=$('#tsbox'),err=$('#err');
-  if(err)err.textContent='Complete the check above to continue.';
+  const status=$('#call-state');
+  if(status)status.textContent='One last step. Complete the check below and we’ll send your request automatically.';
+  else if(err)err.textContent='Complete the check above to continue.';
   box?.scrollIntoView({block:'center'});
 }
-let tsRender=0;
+let tsRender=0,tsInteracted=false;
 function tsDetach(){
-  ++tsRender;
+  ++tsRender;tsInteracted=false;
   if(tsWait)tsWait('');
   if(tsWidget!=null){try{window.turnstile.remove(tsWidget);}catch{}}
   tsWidget=null;tsNeedsTap=false;tsTok='';tsAt=0;tsErr='';
@@ -1402,7 +1411,8 @@ function tsInit() {
   if(!key || !API || tsWidget!=null || !$('#tsbox'))return;
   window.ocTsReady=()=>{
     const box=$('#tsbox');
-    if(!box||tsWidget!=null)return;
+    const phone=!!box?.closest('#call-form');
+    if(!box||tsWidget!=null||(phone&&!tsWait))return;
     const epoch=++tsRender;
     const current=()=>epoch===tsRender&&box.isConnected;
     const fail=reason=>{
@@ -1413,7 +1423,8 @@ function tsInit() {
     try{
       tsWidget=window.turnstile.render(box,{
         sitekey:key,action:'quote',execution:'render',appearance:'interaction-only',
-        size:'flexible',retry:'never','refresh-expired':'auto','refresh-timeout':'manual',
+        size:phone&&box.clientWidth<300?'compact':'flexible',retry:'never',
+        'refresh-expired':'auto','refresh-timeout':phone?'auto':'manual',
         'response-field':false,
         callback:t=>{
           if(!current())return;
@@ -1421,9 +1432,15 @@ function tsInit() {
           if(tsWait)tsWait(t);
         },
         'expired-callback':()=>{if(current()){tsTok='';tsAt=0;}},
-        'before-interactive-callback':()=>{if(current()){tsNeedsTap=true;showCheck();}},
+        'before-interactive-callback':()=>{if(current()){tsInteracted=true;tsNeedsTap=true;showCheck();}},
         'after-interactive-callback':()=>{if(current())tsNeedsTap=false;},
-        'timeout-callback':()=>fail('check timed out'),
+        'timeout-callback':()=>{
+          if(!current())return;
+          if(!phone||!tsWait)return fail('check timed out');
+          tsTok='';tsAt=0;tsNeedsTap=false;
+          const status=$('#call-state');
+          if(status)status.textContent='The check timed out. Your request hasn’t been sent. We’re refreshing the check for you.';
+        },
         'error-callback':code=>fail('check failed '+String(code||'').replace(/[^0-9]/g,'').slice(0,6))
       });
     }catch{tsWidget=null;fail('check could not start');}
@@ -1652,7 +1669,10 @@ function callView(L,T){
  <label class="l" for="nt">Anything we should know?</label><textarea class="f" id="nt" maxlength="500" placeholder="Please leave out gate codes"></textarea></details>
  <p class="help">We’ll call about your request within one business day. No email or card needed. This won’t book work or a visit.</p>
  <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
- <div id="tsbox" class="verify-inline"></div><div id="err" tabindex="-1" class="err" role="alert"></div>
+ <p id="call-state" role="status" aria-live="polite"></p>
+ <div id="tsbox" class="verify-inline"></div>
+ <button type="button" class="lnk" id="cancel-check" hidden>Cancel check and edit my details</button>
+ <div id="err" tabindex="-1" class="err" role="alert"></div>
  <button type="submit" id="send-call" class="btn">Request a call</button></form>`;
  for(const k of ['nm','ph','ad','nt']){
    const el=$('#'+k);el.value=S.c[k]||'';
@@ -1663,8 +1683,7 @@ function callView(L,T){
    if(sending)return;
    S.callMode='';go(S.step,S.di,true);
  };
- tsInit();
- const form=$('#call-form');
+ const form=$('#call-form'),btn=$('#send-call'),cancel=$('#cancel-check'),status=$('#call-state');
  form.onsubmit=async e=>{
    e.preventDefault();if(sending)return;
    const err=$('#err');
@@ -1676,17 +1695,35 @@ function callView(L,T){
    const payload={kind:'quoteCallback',ref,measure,services:L.map(l=>l.id),contact:{nm,ph,wh,pc:pcNorm(S.pc),ad:$('#ad').value.trim(),nt:$('#nt').value.trim()},
      lines:measure?[]:sysLines(L),priceList:P.built,local:mode()==='local',f:S.f,pairs:pairsOut(),botcheck:$('#hp').value,elapsedMs:Math.max(0,Date.now()-S.started)};
    sending=true;keep();
-   const controls=[...form.elements,$('#call-back')];controls.forEach(el=>el.disabled=true);
-   err.textContent='Checking your request…';
+   const controls=[...form.elements,$('#call-back')].filter(el=>el!==cancel);
+   controls.forEach(el=>el.disabled=true);
+   err.textContent='';
+   let cancelled=false;
+   const retryCheck=()=>{
+     status.textContent='';
+     btn.textContent='Try again to request a call';
+     err.innerHTML='Your request hasn’t been sent. Your details are still here. Try again for a new check or call <a href="tel:'+TEL+'">'+PHONE+'</a>.';
+     err.focus();err.scrollIntoView({block:'center'});
+   };
+   status.textContent='Checking before we send…';
+   btn.textContent='Waiting for verification…';
+   cancel.hidden=false;
+   cancel.onclick=()=>{if(tsWait){cancelled=true;tsDetach();}};
    try{
      payload.ts=await tsToken(true);
+     cancel.hidden=true;cancel.onclick=null;
      if(!form.isConnected)return;
-     if(ON().turnstileSiteKey&&!payload.ts){err.textContent='Please complete the check and try again, or call '+PHONE+'.';err.focus();return;}
-     err.textContent='Sending your callback request…';
+     if(cancelled){status.textContent='Check cancelled. Nothing was sent. You can edit your details.';btn.textContent='Request a call';return;}
+     if(ON().turnstileSiteKey&&!payload.ts){tsDetach();retryCheck();return;}
+     tsDetach();
+     status.textContent='Sending your callback request…';
+     btn.textContent='Sending…';
+     payload.elapsedMs=Math.max(0,Date.now()-S.started);
      const res=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(35000)});
      const j=await res.json();
      if(!res.ok||j.ok!==true||j.ref!==ref||j.callbackConfirmed!==true){
-       if(res.status===429){err.textContent='Please wait a moment, then try again. You can also call '+PHONE+'.';err.focus();return;}
+       if(res.status===403&&j.error==='verify'){retryCheck();return;}
+       if(res.status===429){err.textContent='Your request hasn’t been sent. Please wait a moment and try again or call '+PHONE+'.';err.focus();return;}
        throw Error('unconfirmed');
      }
      tsDetach();S.sent={how:'form',callback:true,c:payload.contact};S.callMode='';keep();step();
@@ -1699,7 +1736,15 @@ function callView(L,T){
      window.scrollTo(0,0);$('#done').focus({preventScroll:true});
    }catch{
      err.innerHTML='We couldn’t confirm your callback. Your details are still here. Try again or call <a href="tel:'+TEL+'">'+PHONE+'</a> with reference '+esc(ref)+'.';err.focus();
-   }finally{sending=false;controls.forEach(el=>el.disabled=false);}
+   }finally{
+     sending=false;controls.forEach(el=>el.disabled=false);
+     cancel.hidden=true;cancel.onclick=null;
+     if(form.isConnected){
+       if(!cancelled)status.textContent='';
+       if(btn.textContent==='Sending…'||btn.textContent==='Waiting for verification…')btn.textContent='Try again to request a call';
+       if(cancelled)$('#nm').focus();
+     }
+   }
  };
 }
 
