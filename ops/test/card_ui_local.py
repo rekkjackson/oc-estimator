@@ -65,6 +65,7 @@ with sync_playwright() as p:
   if screen=='index.html':
    for src in ['engine.js','quote/quote.js']:pg.add_script_tag(content=(ROOT/src).read_text())
    pg.add_script_tag(content=app);pg.wait_for_selector('#app h2')
+   pg.evaluate("()=>{phoneCheck=async()=>({id:'isolated-dom-fixture'})}")
   else:pg.add_script_tag(content=ret)
   return c,pg,errors
  def fill(pg):
@@ -72,65 +73,57 @@ with sync_playwright() as p:
  def seed(pg,scenario='biweekly'):
   pg.evaluate('''(scenario)=>{cardAvailable=true;S.pc=scenario==='outside'?'V9K 1A1':'V9P 2M9';add('mow');const l=S.sel[0];l.q=5000;l.todo={size:false,first:false};l.first=false;l.freq='2w';S.ans={lawnlook:'open',reach:'yes'};S.c.wh=scenario==='pricing'?'Just getting prices for now':'Start of the season (mid-March)';if(scenario==='mixed')add('patio');if(scenario==='busy')S.ans.lawnlook='busy';go('contact');}''',scenario)
  def quotes(pg):return pg.evaluate('window.__requests.filter(q=>q.kind===\'quote\')')
- # Phone-only verification starts on send. Drive the provider lifecycle without external calls.
+ # Isolate pending, cancelled and unavailable checks. The actual widget and SQLite
+ # verification are exercised separately in callback_widget.py.
  for scenario in ['slow','cancel','expired','server']:
   c,pg,errors=page(320,scenario)
   seed(pg)
   pg.evaluate("""()=>{
-   P.online.turnstileSiteKey='isolated';
-   window.__widgets=[];
-   window.turnstile={render:(el,o)=>{window.__widgets.push(o);return window.__widgets.length-1},remove:()=>{}};
-   const native=setTimeout.bind(window),now=Date.now;
-   window.__advance=0;Date.now=()=>now()+window.__advance;
-   window.setTimeout=(fn,ms,...args)=>{
-     if(ms===30000||ms===2000){window.__tick=fn;return 0;}
-     return native(fn,ms,...args);
-   };
-   if(window.__variant==='server'){
-     const f=window.fetch;
-     window.fetch=async(u,opt={})=>{
-       const q=JSON.parse(opt.body||'{}');
-       if(q.kind==='quoteCallback'&&q.ts==='rejected'){
-         window.__rejected=q;
-         return new Response(JSON.stringify({ok:false,error:'verify'}),{status:403});
-       }
-       return f(u,opt);
+   const orig=fetch.bind(window);
+   window.__pending=[];
+   window.fetch=async(u,o={})=>{
+     const q=JSON.parse(o.body||'{}');
+     if(q.kind==='quoteCallback'&&q.callbackCheck?.id==='rejected'){
+       window.__rejected=q;
+       return Response.json({ok:false,error:'verify'},{status:403});
      }
-   }
+     return orig(u,o);
+   };
+   phoneCheck=(p,controller)=>new Promise((resolve,reject)=>{
+     window.__pending.push(resolve);
+     controller.signal.addEventListener('abort',()=>reject(Error('cancelled')));
+   });
+   const schedule=setTimeout.bind(window);
+   window.setTimeout=(fn,ms,...args)=>{if(ms===45000){window.__expire=fn;return 0;}return schedule(fn,ms,...args)};
   }""")
   pg.click('#req [data-phone-help=quote]');pg.fill('#nm','Synthetic QA');pg.fill('#ph','2505550136')
   pg.select_option('#wh','specific');pg.fill('#preferred-date','2098-04-15')
-  pg.evaluate('window.__advance=420000')
-  check(scenario+' no premature widget during seven minutes of typing',pg.evaluate('window.__widgets.length===0') and not pg.is_visible('#cancel-check'))
-  pg.click('#send-call')
-  pg.evaluate("""()=>{window.__widgets[0]['before-interactive-callback']();document.getElementById('call-form').requestSubmit()}""")
-  check(scenario+' one compact check, no premature callback',pg.evaluate("""()=>window.__widgets.length===1&&window.__widgets[0].size==='compact'&&window.__widgets[0]['refresh-timeout']==='auto'&&!window.__requests.some(q=>q.kind==='quoteCallback')""") and pg.is_visible('#cancel-check') and 'automatically' in pg.inner_text('#call-state'))
+  pg.evaluate('S.started-=420000')
+  check(scenario+' no premature check during seven minutes of typing',pg.evaluate('!window.__pending.length') and not pg.is_visible('#cancel-check'))
+  pg.click('#send-call');pg.evaluate("document.getElementById('call-form').requestSubmit()")
+  check(scenario+' one pending check and no premature callback',pg.evaluate("window.__pending.length===1&&!window.__requests.some(q=>q.kind==='quoteCallback')") and pg.is_visible('#cancel-check') and 'automatically' in pg.inner_text('#call-state'))
   if scenario=='slow':
-   pg.evaluate("""()=>{window.__advance+=135000;window.__tick();window.__widgets[0]['timeout-callback']()}""")
-   check('past 90 seconds waits through a refresh',pg.is_disabled('#send-call') and 'hasn’t been sent' in pg.inner_text('#call-state'))
-   pg.evaluate("window.__widgets[0]['before-interactive-callback']()")
+   check('extra tap does not resubmit or ask for human action',pg.is_disabled('#send-call') and not pg.locator('iframe').count())
   else:
-   if scenario=='expired':
-    pg.evaluate('()=>{window.__advance+=601000;window.__tick()}')
+   if scenario=='expired':pg.evaluate('window.__expire()')
    if scenario=='cancel':pg.click('#cancel-check')
-   if scenario=='server':pg.evaluate("window.__widgets[0].callback('rejected')")
+   if scenario=='server':pg.evaluate("window.__pending[0]({id:'rejected'})")
    pg.wait_for_selector('#send-call:enabled')
    check(scenario+' no false receipt, clear status and retained date',not pg.locator('#done').count() and pg.input_value('#preferred-date')=='2098-04-15' and ('Nothing was sent' in pg.inner_text('#call-state') or 'hasn’t been sent' in pg.inner_text('#err')))
-   pg.click('#send-call')
-   pg.evaluate("window.__widgets[0].callback('old')")
-   check(scenario+' replacement challenge ignores old success',pg.evaluate("window.__widgets.length===2&&!window.__requests.some(q=>q.kind==='quoteCallback')"))
-  pg.evaluate("""()=>{const w=window.__widgets.at(-1);w.callback('fresh');w.callback('again')}""")
+   pg.click('#send-call');pg.evaluate("window.__pending[0]({id:'old'})")
+   check(scenario+' replacement check ignores old success',pg.evaluate("window.__pending.length===2&&!window.__requests.some(q=>q.kind==='quoteCallback')"))
+  pg.evaluate("window.__pending.at(-1)({id:'fresh'})")
   pg.wait_for_selector('#done')
   sends=pg.evaluate("window.__requests.filter(q=>q.kind==='quoteCallback')")
-  check(scenario+' one confirmed send, same reference and start',len(sends)==1 and sends[0]['ts']=='fresh' and sends[0]['contact']['wh']=='2098-04-15' and not errors and (scenario!='server' or pg.evaluate('window.__rejected.ref')==sends[0]['ref']))
+  check(scenario+' one confirmed send, same reference and start',len(sends)==1 and sends[0]['callbackCheck']['id']=='fresh' and sends[0]['contact']['wh']=='2098-04-15' and not errors and (scenario!='server' or pg.evaluate('window.__rejected.ref')==sends[0]['ref']))
   c.close()
  for variant in ['office','lost-review']:
   c,pg,errors=page(320,variant)
   seed(pg);pg.click('#req [data-phone-help=quote]')
   pg.fill('#nm','Synthetic Office Test');pg.fill('#ph','2505550136')
   pg.select_option('#wh','specific');pg.fill('#preferred-date','2098-04-15')
-  pg.evaluate("""()=>{P.online.turnstileSiteKey='isolated';window.turnstile={render:(n,o)=>{window.qaw=o;return 0},remove(){}}}""")
-  pg.click('#send-call');pg.evaluate("window.qaw['error-callback']('local')")
+  pg.evaluate("()=>{phoneCheck=async()=>{throw Error('check unavailable')}}")
+  pg.click('#send-call')
   pg.wait_for_selector('#send-review:enabled')
   check(variant+' failed check offers review but never forwards automatically',pg.is_visible('#send-review') and not pg.evaluate("window.__requests.some(q=>q.kind==='callbackReview'||q.kind==='quoteCallback')"))
   pg.click('#send-review')

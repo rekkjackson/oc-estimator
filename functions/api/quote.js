@@ -16,6 +16,7 @@
    and a written proposal) go to leads/commercial/<YYYY-MM>/<ref>.json with the same guards, bot check and text-back.
    Prices are never taken on trust: every priced line is recomputed here from quote/prices.json with the same engine the
    page uses (verifyPrices). The server figure is what gets filed; a difference is flagged for the office, the lead is still kept. */
+import {issuePhoneCheck,confirmPhoneCheck} from '../_callback-check.mjs';
 import {createCallback, requestedStart, holdForOffice} from '../_quote-callback.mjs';
 import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
@@ -154,6 +155,10 @@ export async function onRequestPost({ request, env }) {
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
   if(!q || typeof q!=='object' || Array.isArray(q))return json({ok:false,error:'bad request'},400);
+  if(q.kind==='callbackCheck'){
+    if(typeof caches!=='undefined'&&(await limited(request,'phone-start',10)||await limited(request,'phone-start-total',180,true)))return json({ok:false,error:'too many requests'},429);
+    return issuePhoneCheck(env,request,q);
+  }
   const partial = q.kind === 'partial', visit = q.kind === 'visit';
   // a withdrawal (an unfinished quote with neither a copy nor a reminder left) can only clear what is filed: it skips the
   // timing check below and has its own allowance, so a customer can always opt out, even right after a reload
@@ -232,7 +237,11 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: 'store failed conflict' }, 502);
   }
   // bot check never blocks a lead: the result is filed with it and the office treats a failure as possible spam
-  const botCheck = await verifyBot(env, request, q, page.hostname, q.kind === 'commercial' ? 'commercial' : 'quote');
+  // Only the phone-only operation can use the self-hosted verification.
+  // Already-open older pages may still have a valid quote Turnstile token.
+  const automatic=q.kind==='quoteCallback'&&Object.hasOwn(q,'callbackCheck');
+  const botCheck=automatic?(await confirmPhoneCheck(env,request,q)?'passed':'failed verification'):
+    await verifyBot(env, request, q, page.hostname, q.kind === 'commercial' ? 'commercial' : 'quote');
   if(q.resumeCard===true && (q.kind!=='quote'||!q.cardConsent||(q.visit&&!Array.isArray(q.cardConsent.pricedServices))))return json({ok:false,error:'invalid resume'},400);
   if (q.kind === 'commercial') return fileCommercial(env, request, q, { ref, hp, botCheck, track, repo, postal });
   // Still file a legitimate customer's lead during an outage, but require a
@@ -275,6 +284,7 @@ export async function onRequestPost({ request, env }) {
     }});
   }
   if(q.kind==='quoteCallback'){
+    if(botCheck==='passed'&&typeof caches!=='undefined'&&(await limited(request,'phone-write',5)||await limited(request,'phone-write-total',60,true)))return json({ok:false,error:'too many requests'},429);
     if(!hp && botCheck==='passed' && !priceUnavailable && q.measure!==true){
       try { verifyPrices(q,rec,activePrices); } catch { rec.priceCheck='unverified'; }
     }

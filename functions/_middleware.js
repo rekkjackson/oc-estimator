@@ -20,13 +20,14 @@ const QUOTE_ONLY = [/^\/quote\//, /^\/api\//, /^\/engine\.js$/, /^\/icons\//, /^
 // Keep other apps on the shared origin unchanged. Only the first-party
 // script tags shipped with the quote can receive this response's nonce.
 const quoteScript = /^(?:\.\.\/engine|quote|app|commercial|card-return|card-admin)\.js\?v=\d+$/;
-function quotePage(response, preview, privatePage = false) {
+function quotePage(response, preview, privatePage = false, residential = false) {
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   const nonce = btoa(String.fromCharCode(...bytes));
   // Only the quote scripts, Turnstile and the Pages production analytics tag
   // may use this document's nonce. Keep preview page views out of analytics.
   const policy = [
     "default-src 'self'",
+    ...(residential?["worker-src 'self'"]:[]),
     "script-src 'nonce-" + nonce + "'",
     "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https://*.copilotcrm.com", "font-src 'self'",
@@ -66,7 +67,7 @@ export async function onRequest({ request, next }) {
   // HTTPS-only quote hosts. Never change HSTS for sibling apps or subdomains.
   if (u.protocol === 'https:') out.headers.set('Strict-Transport-Security', 'max-age=31536000');
   if (u.pathname.startsWith('/quote/') && out.status === 200 &&
-      /^text\/html\b/i.test(out.headers.get('Content-Type') || '')) return quotePage(out, h.endsWith('.oc-quote.pages.dev'), /^\/quote\/card-(?:return|admin)(?:\.html)?\/?$/.test(u.pathname));
+      /^text\/html\b/i.test(out.headers.get('Content-Type') || '')) return quotePage(out, h.endsWith('.oc-quote.pages.dev'), /^\/quote\/card-(?:return|admin)(?:\.html)?\/?$/.test(u.pathname), ['/quote/','/quote/index','/quote/index.html'].includes(u.pathname));
   return out;
 }
 
