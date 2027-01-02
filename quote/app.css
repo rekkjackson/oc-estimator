@@ -65,7 +65,7 @@ table.sum tr.s td{color:var(--mut);font-size:1rem}
 .btn.ghost{background:#fff;color:var(--fir2);border:1.5px solid var(--fir2)}
 .btn[disabled]{opacity:.5}
 .chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:1rem}.chk input{width:22px;height:22px;flex:none;margin-top:2px;accent-color:var(--fir2)}
-.err{color:#b42318;font-weight:600;margin-top:8px}
+.err{color:#a1261b;font-weight:600;margin-top:8px}
 #bar{position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -4px 18px rgba(0,0,0,.12);padding:10px 16px calc(10px + env(safe-area-inset-bottom));z-index:20}
 #bar .in{max-width:860px;margin:0 auto;display:flex;align-items:center;gap:12px}
 #bar .t{flex:1;line-height:1.2}#bar .t b{font:700 1.5rem var(--head)}#bar .t small{display:block;color:var(--mut);font-size:0.9375rem}
@@ -96,7 +96,7 @@ table.sum tr.s td{color:var(--mut);font-size:1rem}
 #ts .tsin p{font-size:1rem;margin:6px 0 10px;color:var(--mut)}
 .tier em small{font:500 0.9375rem var(--body);color:var(--mut)}
 .tier .dl{display:block;font-style:normal;font-size:0.9375rem;color:var(--mut);margin-top:2px}.tier .dl.on{color:var(--fir2);font-weight:600}
-[aria-invalid=true]{border-color:#b42318!important}
+[aria-invalid=true]{border-color:#a1261b!important}
 .proof{display:flex;flex-wrap:wrap;gap:6px 8px;margin:12px 0 0;font-size:1rem;font-weight:600}
 .proof>*{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:4px 12px;border-radius:999px;background:#fff;box-shadow:var(--sh);color:var(--ink);text-decoration:none}
 .proof .st{color:#b7791f;font-size:1rem}.proof .muted{font-weight:500}
@@ -669,3 +669,8 @@ body[data-step] .service-prompt{color:var(--fir)}
 #app .tl{overflow:hidden}
 .card-review-service,.quick-row{flex-wrap:wrap}
 #app details.quick-extras>summary{min-height:44px}
+.no-card{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);text-align:center}
+.no-card .help{margin:0}
+.no-card .lnk{text-decoration:underline;text-underline-offset:3px;max-width:100%}
+#card-consent[aria-invalid=true]{outline:3px solid #a1261b;outline-offset:2px}
+#app .no-card #go{display:inline-block;width:auto;min-height:44px;margin:2px 0 0;padding:8px 10px;border:0;background:none;box-shadow:none;color:var(--fir2);font-size:1rem}

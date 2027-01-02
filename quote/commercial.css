@@ -8,7 +8,7 @@
 .cform .opts button[aria-pressed=true]{border-color:var(--fir2);background:var(--moss);font-weight:600}
 .cform .grid2{margin-top:2px}
 .cform .btn{margin-top:14px;width:100%}
-.cform .bad{border-color:#b42318}
+.cform .bad{border-color:#a1261b}
 .hp{position:absolute;left:-5000px;width:1px;height:1px}
 .back{margin:8px 0 0;text-align:center}.back a{font-weight:600}
 #done .ok h2{font:700 1.5rem var(--head);margin-bottom:6px}#done .ok p+p{margin-top:8px}

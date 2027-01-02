@@ -38,7 +38,7 @@
   }
   function draw(state,q,verified){
     let h='';const end=state==='card_saved'&&verified===true
-      ? '<p class="help">Your estimate and start date still need confirmation.</p>'
+      ? '<p class="help">We’ll email your estimate within one business day. Accept it and we’ll confirm your start date.</p>'
       : '<p class="help">No paid work can be booked until your card is verified.</p>';
     if(state==='card_saved'&&verified===true)h=`<div class="status-icon" aria-hidden="true">✓</div><h1>Card saved</h1><p>You haven't been charged for service.</p>${summary(q)}${end}<a class="btn" id="card-done" href="./">Done</a>`;
     else if(state==='pending'||state==='checking'||state==='resume_setup'){
@@ -50,7 +50,7 @@
         <button type="button" class="btn ghost" id="card-defer">Finish for now</button>
         ${pending?'<button type="button" class="lnk" id="card-check">Check card status</button>':''}`;
     }
-    else h=`<h1>${ctx?'Your request is in':'Check your request'}</h1><p>${ctx?'Card setup isn’t confirmed. We’ll review your request. Please don’t resubmit.':'Unable to verify. If you sent a request, contact us with its reference.'}</p>${summary(q)}${end}${ctx?'<button type="button" class="btn" id="card-check">Check again</button>':''}<a class="btn ghost" href="./" id="card-done">Done</a>`;
+    else h=`<h1>${ctx?'Your request is in':'Check your request'}</h1><p>${ctx?'We couldn’t confirm a saved card, so no paid work is booked yet. We’ll email your estimate within one business day, and you can save a card when you accept it. Please don’t send this again.':'Unable to verify. If you sent a request, contact us with its reference.'}</p>${summary(q)}${ctx?'':end}<a class="btn" href="./" id="card-done">Done</a>${ctx?'<button type="button" class="btn ghost" id="card-check">Check again</button>':''}`;
     box.innerHTML=h;const done=document.getElementById('card-done');if(done)done.onclick=()=>{try{sessionStorage.removeItem(key);}catch{}};
     // A tap during a background check waits for its result. Never continue
     // to Stripe if that check has already replaced the pending screen.
