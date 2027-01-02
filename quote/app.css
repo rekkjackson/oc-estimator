@@ -649,3 +649,5 @@ body[data-step] .service-prompt{color:var(--fir)}
  font-size:18px;text-decoration:underline;text-underline-offset:3px
 }
 #app .call-form .err a{color:var(--fir2)}
+/* keep the mower in the shallow mowing banner */
+#c-mow .ban{object-position:50% 84%!important}

@@ -657,6 +657,18 @@ ok('reject a non-object body', (await post('null')).status === 400 && puts === 0
   }
   const a=await send(payload([line('patio',300,{kind:'siteVisit'})],{local:false,contact:{nm:'Synthetic QA',ph:'250 555 0100',pc:'V0R 2H0'},book:['patio']}));
   ok('exact configured Lantzville exception retains project review',a.status===200&&a.rec.lines[0].kind==='siteVisit'&&a.rec.freeVisit===true);
+  for(const pc of ['V0R 1V0','V0R 1M0']) {
+    const e=await send(payload([line('patio',300,{kind:'siteVisit'}),line('mow',5000,{kind:'quickCheck',price:null})],{local:false,contact:{nm:'Synthetic QA',ph:'250 555 0100',pc},book:['patio'],check:['mow']}));
+    ok('Errington and Coombs: free site visit, maintenance from photos '+pc,e.status===200&&e.rec.lines[0].kind==='siteVisit'&&e.rec.lines[1].kind==='quickCheck'&&e.rec.freeVisit===true&&!e.rec.outsideArea.length);
+  }
+  const tofino=await send(payload([line('patio',300,{kind:'siteVisit'})],{local:false,contact:{nm:'Synthetic QA',ph:'250 555 0100',pc:'V0R 2Z0'},book:['patio']}));
+  ok('the rest of V0R stays a coverage enquiry',tofino.rec.lines[0].kind==='outside'&&!tofino.rec.freeVisit);
+  for(const id of ['mow','aerate']) {
+    const big=await send(payload([line(id,20001,{kind:'priced',price:1})],{local:true}));
+    ok('over 20,000 sq ft is never an instant price: '+id,big.rec.lines[0].kind==='quickCheck'&&big.rec.lines[0].price===null&&big.rec.quickCheck.includes(id)&&new RegExp(id+': large lawn requires review').test(big.rec.priceCheck));
+    const edge=await send(payload([line(id,20000,{kind:'priced',price:1})],{local:true}));
+    ok('20,000 sq ft is still priced: '+id,edge.rec.lines[0].kind==='priced'&&edge.rec.lines[0].price>1);
+  }
 }
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
