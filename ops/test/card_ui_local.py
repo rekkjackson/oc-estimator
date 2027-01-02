@@ -221,7 +221,7 @@ with sync_playwright() as p:
   label=' + '.join(group)
   check(label+' offers setup without a start date and disables it before consent',
         pg.locator('#card-consent').count()==1 and not pg.is_checked('#card-consent') and pg.is_disabled('#card-continue'))
-  check(label+' alternate is explicitly pricing only', pg.inner_text('#go')=='Just send a pricing enquiry')
+  check(label+' primary action requests service without card setup', pg.inner_text('#go')=='Request my service — no card now')
   check(label+' fits mobile review and keeps GST',pg.evaluate("document.documentElement.scrollWidth<=innerWidth") and 'GST' in pg.inner_text('#sending'))
   fill(pg);pg.check('#card-consent');pg.click('#card-continue')
   pg.wait_for_function('window.__nav.length===1')
@@ -231,7 +231,7 @@ with sync_playwright() as p:
   c.close()
  c,pg,errors=page(390);seed(pg);fill(pg);pg.check('#card-consent');pg.click('#go');pg.wait_for_selector('#done')
  q=quotes(pg)
- check('choosing pricing even after checking consent suppresses all setup and service timing',len(q)==1 and not q[0].get('cardConsent') and q[0]['contact']['wh']=='Just getting prices for now' and 'Pricing enquiry only' in pg.inner_text('#app') and not errors)
+ check('request without card keeps start and service intent even after checking consent',len(q)==1 and not q[0].get('cardConsent') and q[0].get('serviceRequested') is True and q[0]['contact']['wh']=='Start of the season (mid-March)' and q[0]['contact']['requestedStart']=='Start of the season (mid-March)' and 'Service requested' in pg.inner_text('#app') and not errors)
  c.close()
  for width in [320,390,768,1280]:
   c,pg,errors=page(width);seed(pg,'mixed')
