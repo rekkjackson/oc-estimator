@@ -743,6 +743,17 @@ await test('non-card pricing enquiry preserves start separately from booking int
   assert.equal(rec.contact.requestedStart,'As soon as possible');assert.equal(rec.contact.timing,'Just getting prices for now');
   assert(rec.text.includes('As soon as possible'));assert(!rec.visit?.held&&!rec.cardSetup);
 });
+await test('explicit no-card service request preserves timing and blocks paid work',async()=>{
+  const p=payload({contact:{wh:'Start of the season (mid-March)',requestedStart:'Start of the season (mid-March)'}});delete p.cardConsent;p.serviceRequested=true;
+  assert.equal((await quote(p)).status,200);const rec=stored(p.ref);
+  assert.equal(rec.contact.requestedStart,'Start of the season (mid-March)');assert.equal(rec.contact.timing,'Start of the season (mid-March)');assert.equal(rec.serviceRequested,true);
+  assert(rec.paidWorkHold);assert(rec.paymentPolicy?.verifyBeforePaidWork);assert(!rec.cardSetup&&!rec.visit?.held);
+});
+await test('pricing-only choice overrides contradictory service intent',async()=>{
+  const p=payload({contact:{wh:'Just getting prices for now'}});delete p.cardConsent;p.serviceRequested=true;
+  assert.equal((await quote(p)).status,200);const rec=stored(p.ref);
+  assert(!rec.serviceRequested&&!rec.paidWorkHold&&!rec.cardSetup&&!rec.visit?.held);
+});
 // Review only. A failed check must not create a public path to native tasks.
 function manualRequest(){
  const p=callRequest();p.kind='callbackReview';p.reviewConsent=true;
