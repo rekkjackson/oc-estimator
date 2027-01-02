@@ -13,7 +13,7 @@ const pageNonce = document.currentScript?.nonce;
 const OFFICE = 'office@outsideconcepts.ca', PHONE = '(778) 909-1136', TEL = '+17789091136';
 // postal code area (first three characters). Served = in our regular area; others we confirm.
 const AREAS = { V9P: ['Parksville, Nanoose Bay and Fairwinds', true], V9K: ['Qualicum Beach', true], V9T: ['North Nanaimo and Lantzville', true], V9V: ['North Nanaimo and Lantzville', true],
-  V9R: ['Nanaimo', true], V9S: ['Nanaimo', true], V9X: ['South Nanaimo and Cedar', true], V0R: ['Errington, Coombs, Lantzville and rural areas', false] };
+  V9R: ['Nanaimo', true], V9S: ['Nanaimo', true], V9X: ['South Nanaimo and Cedar', true], V0R: ['Rural area', false] };
 const PC_RE = /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]) ?(\d[ABCEGHJ-NPRSTV-Z]\d)$/;
 const EM_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 // a usable phone number: 10 digits (Canada and the US), optionally +1 first and an extension after
@@ -139,7 +139,7 @@ const heardFrom = () => { const c = String(track.src || track.utm_source || '').
 const off = id => P.offerings.find(o => o.id === id);
 const LIMIT = { area: 100000, len: 5000, count: 200, zones: 60 };
 const pcNorm = v => { const m = String(v || '').toUpperCase().replace(/[\s-]+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/); return m && PC_RE.test(m[1] + ' ' + m[2]) ? m[1] + ' ' + m[2] : ''; };
-const AREA_CODES = { 'V0R 2H0': ['Lantzville', true] };
+const AREA_CODES = { 'V0R 2H0': ['Lantzville', true], 'V0R 1V0': ['Errington', true], 'V0R 1M0': ['Coombs', true] };
 const areaOf = pc => { const x = AREA_CODES[pc] || AREAS[pc.slice(0, 3)]; return x ? { name: x[0], served: x[1] } : { name: '', served: false }; };
 const fee = () => money0(P.assessFee || 45);
 // a site-visit service (photo-quoted services are priced from photos instead, even where they used to be booked)
@@ -151,7 +151,7 @@ const LOCAL_NAME = () => (P.online && P.online.localName) || 'Parksville and Nan
 function mode() { const pc = pcNorm(S.pc); return !pc ? 'unknown' : LOCAL().includes(pc.slice(0, 3)) ? 'local' : 'far'; }
 const ON = () => P.online || {};
 // project area (Nanaimo to Qualicum Beach); unknown postal code = not decided yet
-const projOK = () => { const pc = pcNorm(S.pc); return !pc || (ON().projectFSA || []).includes(pc.slice(0, 3)) || (ON().projectCodes || []).includes(pc); };
+const projOK = () => { const pc = pcNorm(S.pc); return !pc || OCQ.inProjectArea(P, pc); };
 // site visit: free everywhere we take projects while online.assessFree is on (growth year, Derek 2026-12-11).
 // Switch it off in ops/quote/offerings.json to go back to: free in the local area, the assessFee credited elsewhere.
 const freeVisit = () => projOK() && (!!ON().assessFree || (mode() === 'local' && !!ON().assessFreeLocal));
@@ -330,7 +330,7 @@ function lines() { const far = mode() === 'far', cov = OCQ.covered(P, S.sel); re
   l.ans = OCQ.answers(P, o, S.ans); l.fx = OCQ.effect(P, o, l.ans);
   if (far && !isBook(o)) l.check = true;
   // Large mowing sites need an office review, not an instant binding price.
-  if (s.id==='mow' && Number(s.q)>20000) { l.check=true; l.largeLawn=true; }
+  if (OCQ.largeLawn(s.id, s.q)) { l.check=true; l.largeLawn=true; }
   // No service is promised outside the approved area. Keep the enquiry; don't offer money or a visit.
   if (!projOK()) { l.outside = true; l.book = true; l.check = false; }
   if (!l.book && !l.check && l.fx.check) { l.check = true; l.byAns = 'check'; }
@@ -495,7 +495,7 @@ function barSum(L, T) {
   if (T.once.total) return { main: money(T.once.total), sub: onceKind(T) + ', incl. GST' + (T.visit.total ? ' · + ' + money(T.visit.total) + '/visit' + forWhat : '') + rest };
   if (T.visit.total) return { main: money(T.visit.total), sub: 'per visit' + forWhat + ', incl. GST' + rest };
   const r = L.filter(l => l.range); if (r.length === 1 && L.length === 1) return { main: levelFig(r[0], r[0].s.pref) || rangeTxt(r[0].range), sub: (r[0].s.unsure ? 'example size, ' : 'work budget example, ') + 'plus GST' + (r[0].o.per === 'visit' ? ', per visit' : '') };
-  if (L.every(l => l.outside)) return { main: 'Enquiry', sub: 'outside our project area' };
+  if (L.every(l => l.outside)) return { main: 'Enquiry', sub: 'we’ll confirm coverage' };
   if (L.some(l => l.book && !l.outside)) return { main: freeVisit() ? 'Free' : fee(), sub: freeVisit() ? 'site visit' : 'site assessment, credited' };
   return { main: 'From photos', sub: 'we send your price within one business day' };
 }
@@ -808,6 +808,7 @@ function minNote(l, T) {
 function confirmHow(l) {
   if (l.outside) return `We do site visits from ${esc(ON().projectName || 'Nanaimo to Qualicum Beach')}. Send your details anyway and we'll tell you honestly whether we can help or who we'd recommend.`;
   if (l.book) return `We confirm the full price at ${freeVisit() ? 'a free' : 'a'} site visit, including applicable site requirements, delivery and disposal, before work starts.`;
+  if (l.largeLawn) return 'We price lawns over 20,000 sq ft from a few photos (no charge), so the price fits the time it really takes.';
   if (l.check) return l.o.photo || l.byAns ? 'We confirm the full price from photos (no charge), including applicable materials, delivery, disposal and access.' : `Outside ${esc(LOCAL_NAME())} we confirm the price from a few photos (no charge).`;
   return '';
 }
@@ -1145,11 +1146,12 @@ function screenContact(h, L, T) {
       ${!API||resumeCard?'':'<button type="button" class="btn ghost" data-phone-help="quote">Prefer a call? No card needed</button>'}
       <div class="quick-fields">
         <div><label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required></div>
-        <div><label class="l" for="em">Email (required only for card setup)</label><input class="f" id="em" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"></div>
+        <div><label class="l" for="em">Email</label><input class="f" id="em" aria-describedby="reachh" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"></div>
       </div>
       <label class="l" for="ad">Service address</label><input class="f" id="ad" autocomplete="street-address" placeholder="Street number and name" required>
       <div class="quick-row"><span>${esc(pcNorm(S.pc))}</span><button type="button" class="lnk sm" data-gopc="1">Change postal code</button></div>
-      <label class="l" for="ph">Home or mobile phone (optional)</label><input class="f" id="ph" type="tel" autocomplete="tel">
+      <label class="l" for="ph">Home or mobile phone</label><input class="f" id="ph" type="tel" autocomplete="tel" aria-describedby="reachh">
+      <p class="help" id="reachh">Enter an email or phone number so we can reach you. Saving a card needs an email.</p>
       <details class="quick-extras"${S.c.nt||S.mk?' open':''}><summary>Notes &amp; preferences (optional)</summary>
         <label class="l" for="nt">Notes</label><textarea class="f" id="nt" placeholder="Please leave out gate codes" maxlength="1500"></textarea>
         <label class="l" for="hr">How did you hear about us?</label>

@@ -154,7 +154,19 @@
   // the yes/no of each required question
   const unanswered = (P, o, ans) => asksOf(P, o).filter(a => a.req && askOn(a, ans) && !(ans || {})[a.id]).map(a => a.id);
 
-  const api = { item, line, totals, gstOf, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
+  // Rural postal codes we serve on top of the price list's own list (online.projectCodes). V0R as a whole covers much of
+  // the Island, so codes are added one by one: Lantzville is in the price list; Errington and Coombs (owner, Jan 2, 2027)
+  // are here because quote/prices.json is the signed pricing baseline. Used by the page and by the server.
+  const SERVED_CODES = ['V0R 1V0', 'V0R 1M0'];
+  function inProjectArea(P, pc) {
+    const on = P.online || {}, code = String(pc || '');
+    return !!code && ((on.projectFSA || []).includes(code.slice(0, 3)) || (on.projectCodes || []).includes(code) || SERVED_CODES.includes(code));
+  }
+  // Lawns over this many sq ft are priced from photos, never instantly (mowing and aeration). Page and server.
+  const REVIEW_OVER = { mow: 20000, aerate: 20000 };
+  const largeLawn = (id, q) => Object.prototype.hasOwnProperty.call(REVIEW_OVER, id) && Number(q) > REVIEW_OVER[id];
+
+  const api = { inProjectArea, largeLawn, item, line, totals, gstOf, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);
 

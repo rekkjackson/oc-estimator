@@ -431,7 +431,7 @@ const oneOf = (list, v) => list.includes(clean(v, 80)) ? clean(v, 80) : '';
 export function commercialRecord(q, { ref, hp, botCheck, track, postal }, P = PRICES) {
   const c = q.contact || {}, p = q.property || {}, on = P.online || {};
   const pc = postal(p.pc), fsa = pc.slice(0, 3);
-  const area = !pc ? '' : (on.localFSA || ['V9P']).includes(fsa) ? 'local' : (on.projectFSA || []).includes(fsa) || (on.projectCodes || []).includes(pc) ? 'service area' : 'outside service area';
+  const area = !pc ? '' : (on.localFSA || ['V9P']).includes(fsa) ? 'local' : OCQ.inProjectArea(P, pc) ? 'service area' : 'outside service area';
   const deadline = /^\d{4}-\d{2}-\d{2}$/.test(clean(p.deadline, 10)) ? clean(p.deadline, 10) : '';
   const rec = {
     kind: 'commercial', ref, botCheck: hp ? 'hidden field filled; ' + botCheck : botCheck, receivedAt: new Date().toISOString(),
@@ -535,7 +535,7 @@ export function verifyPrices(q, rec, P = PRICES) {
   const local = !!fsa && (on.localFSA || ['V9P']).includes(fsa);
   const issues = [];
   if (rec.local !== local) issues.push('page said ' + (rec.local ? 'local' : 'not local') + ' for ' + (pcode || 'no postal code'));
-  const inProject = !!fsa && ((on.projectFSA || []).includes(fsa) || (on.projectCodes || []).includes(pcode));
+  const inProject = OCQ.inProjectArea(P, pcode);
   // free site visits everywhere projects are taken while online.assessFree is on; otherwise free in the local area only
   rec.local = local; rec.freeVisit = (!!on.assessFree && (local || inProject)) || (local && !!on.assessFreeLocal);
   if (clean(q.priceList, 20) !== P.built) issues.push('page used price list ' + (clean(q.priceList, 20) || '?') + ', current is ' + P.built);
@@ -601,10 +601,10 @@ export function verifyPrices(q, rec, P = PRICES) {
     if (o.fam && !o.tiers[t]) { issues.push(o.id + ': unknown level'); out.price = null; out.parts = []; return; }
     const qty = Math.round(+l.q);
     if (!(qty >= 1 && qty <= (LIMIT[o.m] || 100000))) { issues.push(o.id + ': size out of range'); out.price = null; out.parts = []; return; }
-    if (o.id==='mow' && qty>20000) {
-      if(out.kind==='priced')issues.push('mow: large lawn requires review');
+    if (OCQ.largeLawn(o.id, qty)) {
+      if(out.kind==='priced')issues.push(o.id + ': large lawn requires review');
       Object.assign(out,{kind:'quickCheck',q:qty,price:null,parts:[],firstCutExtra:null,answersNeed:'photos'});
-      rec.quickCheck=[...new Set([...rec.quickCheck,'mow'])];
+      rec.quickCheck=[...new Set([...rec.quickCheck,o.id])];
       return;
     }
     const first = l.first === true || (l.first == null && +l.firstCutExtra > 0);
