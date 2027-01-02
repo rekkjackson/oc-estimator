@@ -206,7 +206,11 @@ const SEASON = () => ON().season || { label: 'the growing season', visits: { '1w
 // a photo that fails to load is removed (no inline handlers: the page runs under a strict content policy)
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG') t.remove(); }, true);
 fetch(['oc-quote.pages.dev','quote.outsideconcepts.ca'].includes(location.hostname)?'/api/master-release?view=quote':'prices.json',{cache:'no-store',signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)throw Error('price list unavailable');return r.json()}).then(d => {
-  P = d; E = OCE.Engine(P);
+  P = d;
+  // Service is billed per visit; no season agreement is implied by the package copy.
+  if(P.online?.package)for(const k of ['text','textFar'])if(typeof P.online.package[k]==='string')P.online.package[k]=P.online.package[k].replace('One season agreement.','Billed per visit.');
+  for(const o of P.offerings)for(const k of ['scope','note'])if(typeof o[k]==='string')o[k]=o[k].replace(/ on a season agreement/g,'');
+  E = OCE.Engine(P);
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
   const originalFragment=location.hash;
@@ -330,7 +334,7 @@ function lines() { const far = mode() === 'far', cov = OCQ.covered(P, S.sel); re
   if (!projOK()) { l.outside = true; l.book = true; l.check = false; }
   if (!l.book && !l.check && l.fx.check) { l.check = true; l.byAns = 'check'; }
   if (!l.outside && l.fx.visit && !isBook(o)) { l.book = true; l.check = false; l.byAns = 'visit'; }
-  if (!l.outside && (l.book || l.check) && !(l.byAns === 'visit')) l.range = OCQ.rangeFor(P, o, s.unsure ? null : Math.round(s.q * l.fx.mult), o.twice ? s.times : 1, s.pref);
+  if (!l.outside && !l.largeLawn && (l.book || l.check) && !(l.byAns === 'visit')) l.range = OCQ.rangeFor(P, o, s.unsure ? null : Math.round(s.q * l.fx.mult), o.twice ? s.times : 1, s.pref);
   // priced from photos or at a visit, with a level the customer only leans toward: the level is their preference or none.
   // The default level the page calculates with (s.tier) is never shown or sent as theirs.
   if ((l.book || l.check) && prefLevel(o)) { l.tierName = o.tiers[s.pref] ? OCQ.TIER_NAME[s.pref] : ''; l.noPref = !o.tiers[s.pref]; }
@@ -727,7 +731,7 @@ function nextSteps(T, L) {
   st.push(S.sent.texted ? { t: 'We texted you', d: 'From ' + PHONE + '. Save the number: that’s us.', done: true } : { t: onlyOut ? 'We reply' : 'We get in touch', d: onlyOut ? 'Honestly: whether we can help, or who we’d recommend.' : S.sent.c.ph&&!S.sent.c.em?'Within one business day by phone.':S.sent.c.em&&!S.sent.c.ph?'Within one business day by email.':'Within one business day, by phone or email.' });
   if (T.check.length) st.push({ t: 'Send 3–4 photos', d: S.sent.texted ? 'Just reply to our text.' : 'Text them to ' + PHONE + '.' }, { t: 'Your price', d: 'Within one business day of your photos.' });
   if (S.sent.c.wh === PRICING_ONLY) {
-    st.push({ t: 'Pricing information', d: 'We’ll confirm what information is needed for your price. No visit or work is booked.' });
+    st.push({ t: 'Pricing information', d: instant&&!T.check.length&&!T.book.length?'Your price is shown above. We’ll reconfirm it if you decide to proceed. No work is booked.':'We’ll confirm any remaining information needed for your price. No visit or work is booked.' });
     return nextStepsList(st);
   }
   if (visitIn) st.push({ t: 'Your site visit', d: S.sent.pendingVisit ? 'We’ll check availability and confirm a time with you.' : S.sent.visit ? S.sent.visit + '. We confirm the arrival time.' : 'At a time that suits you.' }, { t: 'Your written price', d: 'Sent after the visit.' });
@@ -769,6 +773,7 @@ function shown(l) {
   const o = l.o;
   if (l.included) return ['Included', 'in your ' + l.planName + ', no extra charge'];
   if (l.outside) return ['Service area review', 'we’ll confirm coverage'];
+  if(l.largeLawn) return ['Personalized estimate', 'large lawn — we’ll confirm the scope'];
   if (l.book || l.check) {
     if (o.id === 'edging' && !l.s.pref) return ['Choose an edging type', 'natural recut, flexible edging or brick border'];
     if (l.range) { const both = o.per === 'visit' ? ', per visit' : l.times === 2 || (o.twice && l.s.times === 2) ? ', both visits' : '';
@@ -1153,13 +1158,13 @@ function screenContact(h, L, T) {
       <div id="choiceerr" class="err" role="alert"></div>
       <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
       <div class="quick-row due"><b>Due today</b><b>$0.00</b></div>
-      <button class="btn" type="button" id="go">${resumeCard?'Stop setup':alternative}</button>
+      <button class="btn" type="submit" id="go">${resumeCard?'Stop setup':alternative}</button>
       <p class="help center">Requesting service does not book work. We’ll confirm the estimate and availability; a verified card is required before paid work is booked.</p>
       <p class="help">Want to save your card now instead? This is optional at the request stage.</p>
       <label class="chk confirm"><input type="checkbox" id="card-consent" autocomplete="off"><span>${scope?'<b>'+scope+'</b>':''}I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
       <div id="tsbox" class="verify-inline"></div>
       <div id="err" class="err" role="alert" tabindex="-1"></div>
-      <button class="btn ghost" id="card-continue" type="submit" disabled>Email me a code</button>
+      <button class="btn ghost" id="card-continue" type="button" disabled>Email me a code</button>
       <p class="help center">Verify your email, then save a card on Stripe. ${mixed?'Your other requests are separate and don’t require a card.':'A card is required before we can book paid work.'}</p>
       <p class="help center">We’ll only contact you about this request unless you opt in.</p>
     </form>`;
@@ -1240,6 +1245,7 @@ function sysLines(L) {
     if (!l.book) { z.first = !!(l.first && l.firstSell); z.freq = l.freq || null; z.times = l.times || 1; z.price = l.unit != null ? l.unit : l.sell; z.parts = l.parts; if (l.first && l.firstSell) z.firstCutExtra = Math.round((l.firstSell - l.sell) * 100) / 100; }
     // size not known: no size and no figure worked out from an example size (the office measures, or prices from photos)
     if (l.check && l.s.unsure) { z.q = null; delete z.price; delete z.parts; delete z.firstCutExtra; z.first = false; z.needsMeasurement = true; }
+    if(l.largeLawn){delete z.price;delete z.parts;delete z.firstCutExtra;z.first=false;}
     if (l.range) z.range = l.range;
     if (l.ans && Object.keys(l.ans).length) z.ans = l.ans;
     if (l.s.pref && o.tiers && o.tiers[l.s.pref]) z.pref = OCQ.TIER_NAME[l.s.pref];
@@ -1965,8 +1971,8 @@ function bind() {
     if(consent&&send){
       consent.checked=false;
       consent.onchange=()=>{send.disabled=!consent.checked;};
-      f.onsubmit=e=>{e.preventDefault();if(consent.checked)submit(e,true);};
-      $('#go').onclick=e=>{if(!sending){if(resumeCard)finishSavedRequest();else submit(e,false);}};
+      f.onsubmit=e=>{e.preventDefault();if(!sending){if(resumeCard)finishSavedRequest();else submit(e,false);}};
+      send.onclick=e=>{e.preventDefault();if(consent.checked&&!sending)submit(e,true);};
     }else f.onsubmit=e=>{if(resumeCard){e.preventDefault();$('#err').textContent='Choose your original service and timing to continue card setup.';}else submit(e,false);};
     // the contact email follows the "email me this quote" box until the visitor changes it here
     ['nm', 'ph', 'em', 'ad', 'hr', 'nt'].forEach(k => { const el = $('#' + k), mirror = { em: S.em, hr: heardFrom() }[k];
