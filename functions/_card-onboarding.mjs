@@ -5,7 +5,7 @@
 import { instantPricing, pricingEnquiry, exactRequest, paidWorkHold } from './_paid-work.mjs';
 import { oauthConfigured } from './_card-oauth.mjs';
 import { emailReady, mailbox, relayAvailable } from './_card-email.mjs';
-import { cardProvider, tokenReady, PROVIDER_ORIGIN } from './_card-provider.mjs';
+import { cardProvider, tokenReady, PROVIDER_ORIGIN, isQuoteOrigin } from './_card-provider.mjs';
 export const VERSION = 'v68';
 export const GATE_VERSION = 'v67.1';
 export const CONSENT = 'card-save-v2';
@@ -29,7 +29,8 @@ function unb64u(v) { return unb64(v.replace(/-/g,'+').replace(/_/g,'/')+'='.repe
 const digest = async text => b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(text))));
 const constantEqual = (a,b) => { if (typeof a!=='string'||typeof b!=='string'||a.length!==b.length) return false; let x=0; for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i); return x===0; };
 const keyOK = v => { try { return proofOK(v) && unb64u(v).length === 32 && b64u(unb64u(v))===v; } catch { return false; } };
-const proofHash = (ref,month,proof) => digest(`${VERSION}|${PROVIDER_ORIGIN}|${ref}|${month}|${proof}`);
+const proofHash = (ref,month,proof,origin=PROVIDER_ORIGIN) => digest(`${VERSION}|${origin}|${ref}|${month}|${proof}`);
+const browserOrigin = m => m?.browserOrigin || PROVIDER_ORIGIN;
 const validMonth = (ref,month) => refOK(ref) && monthOK(month) && month === '20'+ref.slice(4,6)+'-'+ref.slice(6,8);
 const norm = v => String(v||'').normalize('NFKC').toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const mail = v => String(v||'').normalize('NFKC').trim().toLowerCase();
@@ -53,7 +54,7 @@ function validPrice(rec) {
 const snapshot = r => digest(JSON.stringify({ref:r.ref,serviceRequested:r.serviceRequested,contact:r.contact,lines:r.lines,billing:r.billing,estimateCheck:r.estimateCheck,adjustments:r.adjustments,priceList:r.priceList,local:r.local,botCheck:r.botCheck,priceCheck:r.priceCheck,visit:r.visit??null,siteVisit:r.siteVisit,quickCheck:r.quickCheck,outsideArea:r.outsideArea,serviceSplit:r.serviceSplit,freeVisit:r.serviceSplit?r.freeVisit:undefined}));
 export function cardEnabled(env, url) {
   try {
-    return new URL(url).origin === PROVIDER_ORIGIN && env.CARD_ON_FILE_MODE === 'production' &&
+    return isQuoteOrigin(new URL(url).origin) && env.CARD_ON_FILE_MODE === 'production' &&
       env.CARD_ON_FILE_V67 === 'true' && env.CARD_AUTH_PAUSED !== 'true' &&
       env.CARD_ON_FILE_INTAKE_ACK === VERSION && emailReady(env) && oauthConfigured(env) &&
       !!env.GITHUB_TOKEN && !!env.TURNSTILE_SECRET && keyOK(env.CARD_ON_FILE_KEY) &&
@@ -86,7 +87,7 @@ export async function reserveCard(env, request, rec, raw, currentPriceList, now=
      raw.contact?.em?.trim()!==rec.contact.email || Object.hasOwn(raw.cardConsent,'pilot'))return null;
   if (!cardEnabled(env,request.url)||raw?.cardConsent?.version!==CONSENT||raw.cardConsent.accepted!==true||!keyOK(proof)||!validMonth(rec.ref,month)||!validPrice(rec)||!exactRequest(rec,raw,currentPriceList)) return null;
   if (!await tokenReady(env,now)) return null;
-  return {version:VERSION,consentVersion:CONSENT,consentText:consentFor(rec),consentAt:iso(now),origin:PROVIDER_ORIGIN,state:'reserved',stage:'awaiting-email',emailVerificationRequested:true,crmOwner:'website',proofHash:await proofHash(rec.ref,month,proof),snapshot:await snapshot(rec),updatedAt:iso(now),noCharge:true,officeHold:true};
+  return {version:VERSION,consentVersion:CONSENT,consentText:consentFor(rec),consentAt:iso(now),origin:PROVIDER_ORIGIN,browserOrigin:new URL(request.url).origin,state:'reserved',stage:'awaiting-email',emailVerificationRequested:true,crmOwner:'website',proofHash:await proofHash(rec.ref,month,proof,new URL(request.url).origin),snapshot:await snapshot(rec),updatedAt:iso(now),noCharge:true,officeHold:true};
 }
 // A missing challenge still files the lead. A retry marker has no authority to
 // send a code or authorize setup. Only a newly validated, identical request
@@ -97,7 +98,7 @@ export async function cardRetryMarker(env,request,r,q,now=Date.now()){
     q.kind!=='quote'||q.cardConsent?.version!==CONSENT||q.cardConsent?.accepted!==true||
     q.cardConsent?.verifyEmail!==true||!keyOK(p)||!validMonth(r.ref,mo)||(r.visit&&!r.serviceSplit)||
     !validPrice({...r,botCheck:'passed'})||!exactRequest(r,q,r.priceList)||!mailbox(r.contact.email))return null;
-  return {proofHash:await proofHash(r.ref,mo,p),expires:now+START_TTL};
+  return {proofHash:await proofHash(r.ref,mo,p,new URL(request.url).origin),expires:now+START_TTL};
 }
 export async function retryCardRecord(prev,candidate,now=Date.now()){
   const m=candidate?.cardSetup, retry=prev?.cardRetry;
@@ -121,7 +122,7 @@ export async function retryCardRecord(prev,candidate,now=Date.now()){
 }
 export async function receiptCard(rec, raw, candidate) {
   const m=rec?.cardSetup, month=rec?.receivedAt?.slice(0,7), proof=raw?.cardConsent?.proof;
-  if (!candidate || !validMonth(rec?.ref,month) || !keyOK(proof)||m?.version!==VERSION||!constantEqual(m.proofHash,await proofHash(rec.ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!constantEqual(m.snapshot,await snapshot(candidate))) return null;
+  if (!candidate || !validMonth(rec?.ref,month) || !keyOK(proof)||m?.version!==VERSION||browserOrigin(m)!==browserOrigin(candidate.cardSetup)||!constantEqual(m.proofHash,await proofHash(rec.ref,month,proof,browserOrigin(m)))||!constantEqual(m.snapshot,await snapshot(rec))||!constantEqual(m.snapshot,await snapshot(candidate))) return null;
   return {ref:rec.ref,month};
 }
 function allowedPath(path){return path===GATE||/^leads\/(?:quotes|commercial)\/20\d{2}-(0[1-9]|1[0-2])\/OCQ-\d{6}-[A-Z0-9]{4}\.json$/.test(path);}
@@ -309,13 +310,13 @@ function quoteSummary(r){
 }
 const result=(state,rec,extra={})=>({ok:true,state,quote:quoteSummary(rec),...extra});
 const denied=()=>({ok:false,state:'unavailable'});
-export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}={}){
-  if(!keyOK(key))throw Error('invalid-key');
+export function cardService({store,hw,key,priceList,email,origin=PROVIDER_ORIGIN,clock=()=>Date.now()}={}){
+  if(!keyOK(key)||!isQuoteOrigin(origin))throw Error('invalid-key-or-origin');
   return async function handle(body){
     if(!body||!['send_code','start','check','cancel'].includes(body.action)||!validMonth(body.ref,body.month)||!keyOK(body.proof))return denied();
     const {ref,month,proof,action}=body,path=quotePath(ref,month),now=clock();let cur=await store.read(path);
     if(!cur||cur.rec.ref!==ref||cur.rec.deleted||cur.rec.suppressed||cur.rec.withdrawn)return denied();let rec=cur.rec,m=rec.cardSetup;
-    if(m?.version!==VERSION||m.crmOwner!=='website'||m.emailVerificationRequested!==true||m.consentVersion!==CONSENT||m.consentText!==consentFor(rec)||m.origin!==PROVIDER_ORIGIN||m.noCharge!==true||!constantEqual(m.proofHash,await proofHash(ref,month,proof))||!constantEqual(m.snapshot,await snapshot(rec))||!validPrice(rec)||!Number.isFinite(Date.parse(m.consentAt))||Date.parse(m.consentAt)>now+30000||now-Date.parse(m.consentAt)>STATUS_TTL)return denied();
+    if(m?.version!==VERSION||m.crmOwner!=='website'||m.emailVerificationRequested!==true||m.consentVersion!==CONSENT||m.consentText!==consentFor(rec)||m.origin!==PROVIDER_ORIGIN||browserOrigin(m)!==origin||m.noCharge!==true||!constantEqual(m.proofHash,await proofHash(ref,month,proof,origin))||!constantEqual(m.snapshot,await snapshot(rec))||!validPrice(rec)||!Number.isFinite(Date.parse(m.consentAt))||Date.parse(m.consentAt)>now+30000||now-Date.parse(m.consentAt)>STATUS_TTL)return denied();
     async function update(patch){const next={...rec,cardSetup:{...m,...patch,updatedAt:iso(clock())}};next.paidWorkHold=paidWorkHold(next);const saved=await store.write(path,next,cur.sha);if(!saved)throw Error('record-conflict');cur=saved;rec=cur.rec;m=rec.cardSetup;return m;}
     async function hold(reason,extra={}){try{await update({state:'office_review',stage:'held',reason,officeHold:true,...extra});}catch{/* leave previous durable hold */}return result('office_review',rec);}
     async function gateAcquire(attempt){const g=await store.read(GATE);if(!g||g.rec.version!==GATE_VERSION||g.rec.state!=='free'||!g.sha)return null;return store.write(GATE,{version:GATE_VERSION,state:'busy',owner:ref,attempt,updatedAt:iso(clock())},g?.sha??null);}
@@ -333,7 +334,7 @@ export function cardService({store,hw,key,priceList,email,clock=()=>Date.now()}=
       return result('card_saved',rec,{providerVerified:true,verifiedAt:m.verifiedAt});
     }
     async function hostedSetup(approval){
-      const session=await hw.setup(m.customerId,'ocq-v67-'+ref+'-'+m.attempt);
+      const session=await hw.setup(m.customerId,'ocq-v67-'+ref+'-'+m.attempt,origin);
       if(!session||session.customerId!==m.customerId||session.status!=='PENDING'||
          typeof session.id!=='string'||!validHostedURL(session.hostedUrl,session.id)||
          !(Date.parse(session.expiresAt)>clock()&&Date.parse(session.expiresAt)<=clock()+STATUS_TTL))
