@@ -210,6 +210,7 @@ fetch(['oc-quote.pages.dev','quote.outsideconcepts.ca'].includes(location.hostna
   // Service is billed per visit; no season agreement is implied by the package copy.
   if(P.online?.package)for(const k of ['text','textFar'])if(typeof P.online.package[k]==='string')P.online.package[k]=P.online.package[k].replace('One season agreement.','Billed per visit.');
   for(const o of P.offerings)for(const k of ['scope','note'])if(typeof o[k]==='string')o[k]=o[k].replace(/ on a season agreement/g,'');
+  for(const n of P.online?.needs||[]){const id=n.id==='gardens'?'soil':n.id==='project'?'pavercare':null;if(id&&P.offerings.some(o=>o.id===id)&&!n.ids.includes(id))n.ids.push(id);}
   E = OCE.Engine(P);
   // a link that names services starts fresh; otherwise pick up where this tab left off
   const linked = (params.get('s') || '').split(',').map(s => s.trim()).filter(off);
