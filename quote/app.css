@@ -637,3 +637,15 @@ body[data-step] .service-prompt{color:var(--fir)}
  #app .card-review-service .price small{font-size:15px}
  .measure-help{flex-wrap:wrap;gap:5px}
 }
+/* Sizing instructions, optional notes and the tappable number on the receipt. */
+.top .brand{min-height:44px;display:inline-flex;align-items:center}
+#app .call-notes summary,#app .incl summary,#app .incl p,#app .incl li,
+#app .svc .hd .price small,#app .sz2 small,#app .szq .legend,
+#app #c-mow .szq .help,#app #c-mow .q .opts button,#app #c-mow .q .opts.fps button b{
+ font-size:16px;line-height:1.35
+}
+#app .call-receipt a,#app .call-form .err a{
+ display:inline-flex;align-items:center;min-height:48px;font-weight:600;
+ font-size:18px;text-decoration:underline;text-underline-offset:3px
+}
+#app .call-form .err a{color:var(--fir2)}
