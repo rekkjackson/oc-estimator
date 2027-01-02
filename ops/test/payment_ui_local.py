@@ -94,7 +94,7 @@ with sync_playwright() as p:
   elif scenario.startswith('on'):
    check(label+' no payment taken and conditional acceptance', 'No payment has been taken' in text and 'accept the estimate' in text and 'confirm availability' in text)
   if scenario=='off':
-   check(label+' default receipt explains office review and card without claiming eligibility', 'Office review' in text and 'Card on file when you accept' in text and 'Your first visit' not in text)
+   check(label+' default receipt explains office review and card without claiming eligibility', 'Office review' in text and 'Service requested.' in text and 'a verified card is required before booking paid work' in text and 'Your first visit' not in text)
   check(label+' no horizontal overflow',pg.evaluate('document.documentElement.scrollWidth<=innerWidth'))
   check(label+' no page errors',not errors)
   pg.click('#again');check(label+' start over clears native receipt',pg.locator('#done').count()==0 and 'Review your official estimate' not in pg.locator('#app').inner_text())

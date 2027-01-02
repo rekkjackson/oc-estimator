@@ -162,11 +162,24 @@
     const on = P.online || {}, code = String(pc || '');
     return !!code && ((on.projectFSA || []).includes(code.slice(0, 3)) || (on.projectCodes || []).includes(code) || SERVED_CODES.includes(code));
   }
-  // Lawns over this many sq ft are priced from photos, never instantly (mowing and aeration). Page and server.
-  const REVIEW_OVER = { mow: 20000, aerate: 20000 };
+  // Lawns over this many sq ft are priced from photos, never instantly (mowing, aeration and fertilizing).
+  // Page and server.
+  const REVIEW_OVER = { mow: 20000, aerate: 20000, fert: 20000 };
   const largeLawn = (id, q) => Object.prototype.hasOwnProperty.call(REVIEW_OVER, id) && Number(q) > REVIEW_OVER[id];
 
-  const api = { inProjectArea, largeLawn, item, line, totals, gstOf, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
+  // Customer wording and menus that changed after the price file was signed (quote/prices.json is the pricing baseline and
+  // stays byte for byte as signed). Words and menu entries only: never a rate, size, minimum or factor. The page applies it
+  // on load; ops/test/run.sh applies it to both sides before comparing the price file with the master, so any other
+  // difference still fails the check.
+  function wording(P) {
+    const on = P.online || {};
+    if (on.package) ['text', 'textFar'].forEach(k => { if (typeof on.package[k] === 'string') on.package[k] = on.package[k].replace('One season agreement.', 'Billed per visit.'); });
+    (P.offerings || []).forEach(o => ['scope', 'note'].forEach(k => { if (typeof o[k] === 'string') o[k] = o[k].replace(/ on a season agreement/g, ''); }));
+    (on.needs || []).forEach(n => { const id = { gardens: 'soil', project: 'pavercare' }[n.id]; if (id && (P.offerings || []).some(o => o.id === id) && !n.ids.includes(id)) n.ids.push(id); });
+    return P;
+  }
+
+  const api = { wording, inProjectArea, largeLawn, item, line, totals, gstOf, floorOf, tiersOf, TIER_NAME, visitWindows, visitLabel, rangeFor, covered, asksOf, askOn, answers, effect, unanswered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OCQ = api;
 })(typeof self !== 'undefined' ? self : this);
 

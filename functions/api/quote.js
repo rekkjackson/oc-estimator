@@ -329,6 +329,7 @@ export async function onRequestPost({ request, env }) {
   rec.resume = resumeLink(q, rec, activePrices);
   rec.text = (rec.text + '\nPrice check (server): ' + (rec.priceCheck === 'ok' ? 'OK, matches price list ' + activePrices.built : rec.priceCheck.replace(/^MISMATCH/, 'DO NOT CONFIRM THIS PRICE YET')) ).slice(0, 6400);
   if (rec.lines.length && rec.lines.every(l => l.kind === 'outside')) rec.text += '\nSERVICE AREA REVIEW: enquiry only. Do not promise pricing, a visit or service until coverage is confirmed.';
+  if (rec.serviceRequested && !q.cardConsent) rec.text += '\nSERVICE REQUESTED, no card yet. Prepare the draft estimate; Homeworks asks for the card when they accept.';
   if (hold) rec.text += '\nPAID WORK ON HOLD. Free assessment only if requested. Verify a current card and accepted estimate in Homeworks before dispatch.';
   else if (rec.paymentPolicy) rec.text += '\nPaid work only — require a saved card at Homeworks acceptance. Verify before dispatch. Free assessments need no card.';
   // site-visit window: only for quotes with a project to price on site, only a window currently on offer

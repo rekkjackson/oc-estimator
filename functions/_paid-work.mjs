@@ -44,11 +44,17 @@ export function pricingEnquiry(r) {
   return r?.contact?.timing==='Just getting prices for now' &&
     !r.serviceRequested && !r.paidWorkHold && !r.paymentPolicy && instantAmounts(r);
 }
+// A start the page really offers: a listed choice, a real calendar day, or "not sure yet". The office confirms the date.
+export function startDay(t) {
+  if(typeof t!=='string'||!/^20\d\d-\d\d-\d\d$/.test(t))return false;
+  const d=new Date(t+'T12:00:00Z');
+  return Number.isFinite(+d)&&d.toISOString().slice(0,10)===t;
+}
 export function instantPricing(r) {
   if(!instantAmounts(r))return false;
   const recurring=r.lines.some(l=>l?.per==='visit'||l?.per==='year');
   const timing=r.contact?.timing;
-  return (timing===''&&r.serviceRequested===true)||['As soon as possible','Within the next month',
+  return ((timing===''||timing==='I’m not sure yet'||startDay(timing))&&r.serviceRequested===true)||['As soon as possible','Within the next month',
       recurring?'Start of the season (mid-March)':'Next season'].includes(timing);
 }
 function instantAmounts(r) {
