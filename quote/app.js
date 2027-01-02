@@ -30,7 +30,7 @@ const $ = q => document.querySelector(q);
 const KEEP = 'ocq-draft-2', KEEP_PC = 'ocq-postal-1', CARD_KEEP = 'ocq-card-67';
 let resumeCard = false, cardAvailable = false, clearRetiredReminder = false;
 function loadCardAvailability() {
-  if(!API || location.origin !== 'https://oc-quote.pages.dev' || window.top!==window.self) return;
+  if(!API || !['https://oc-quote.pages.dev','https://quote.outsideconcepts.ca'].includes(location.origin) || window.top!==window.self) return;
   fetch('/api/card-setup',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
     cardAvailable=j?.enabled===true;
     // Do not replace a live dialog or the customer's submission in progress.
@@ -324,6 +324,8 @@ function fromPrice(o) {
 function lines() { const far = mode() === 'far', cov = OCQ.covered(P, S.sel); return S.sel.map(s => { const o = off(s.id); const l = OCQ.line(E, o, s.tier, s.q, S.f, { first: s.first, freq: s.freq, times: s.times }); l.o = o; l.s = s;
   l.ans = OCQ.answers(P, o, S.ans); l.fx = OCQ.effect(P, o, l.ans);
   if (far && !isBook(o)) l.check = true;
+  // Large mowing sites need an office review, not an instant binding price.
+  if (s.id==='mow' && Number(s.q)>20000) { l.check=true; l.largeLawn=true; }
   // No service is promised outside the approved area. Keep the enquiry; don't offer money or a visit.
   if (!projOK()) { l.outside = true; l.book = true; l.check = false; }
   if (!l.book && !l.check && l.fx.check) { l.check = true; l.byAns = 'check'; }
@@ -469,6 +471,7 @@ function renderInner() {
   else if (S.step === 'book') ({ h, bar } = screenBook(h, L, T));
   else ({ h, bar } = screenContact(h, L, T));
   $('#app').innerHTML = h;
+  if(document.body.dataset.hero==='0'){const heading=$('#app h2');if(heading){heading.setAttribute('role','heading');heading.setAttribute('aria-level','1');}}
   if ($('#req')) tsInit();
   const b = $('#bar');
   if (!bar) b.hidden = true;
@@ -765,7 +768,7 @@ function levelFig(l, t) {
 function shown(l) {
   const o = l.o;
   if (l.included) return ['Included', 'in your ' + l.planName + ', no extra charge'];
-  if (l.outside) return ['Outside our area', 'we’ll let you know'];
+  if (l.outside) return ['Service area review', 'we’ll confirm coverage'];
   if (l.book || l.check) {
     if (o.id === 'edging' && !l.s.pref) return ['Choose an edging type', 'natural recut, flexible edging or brick border'];
     if (l.range) { const both = o.per === 'visit' ? ', per visit' : l.times === 2 || (o.twice && l.s.times === 2) ? ', both visits' : '';
@@ -1003,10 +1006,10 @@ function screenPrice(h, L, T) {
   if (T.check.length) h += `<div class="note"><b>📷 Priced from photos:</b> ${esc(listOf(T.check.map(l => l.name)))}. ${photoAsk(T)}</div>`;
   if (T.visit.lines.length) h += `<p class="help">${esc(cap(SEASON().label))}, billed per visit. Change or cancel any time with 14 days’ notice.</p>`;
   if (L.some(l => l.range)) h += `<p class="help">${esc('Work-budget examples are not all-in quotes. We confirm the full amount including applicable delivery, disposal and site conditions before work starts.')}${L.some(l => l.range && l.s.unsure) ? ' Where you chose Not sure, the range is an example for a typical size; we measure and confirm.' : ''}</p>`;
-  if (mowingPaymentScope(L,T)) h += `<p class="help">No travel or fuel fees. Valid ${P.valid_days} days.</p>
+  if (mowingPaymentScope(L,T)) h += `<p class="help">No travel or fuel fees. Valid ${P.valid_days} days. Later start dates can be requested; we’ll reconfirm the price before acceptance.</p>
     <label for="wh" class="l">When would you like to start?</label>
     <select class="f" id="wh"><option value="">Choose a start time (optional)</option>${whOpts(L).map(w=>`<option${whNow(L)===w?' selected':''}>${esc(w)}</option>`).join('')}</select>`;
-  else if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
+  else if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. For a later start, we’ll reconfirm the price before acceptance. Prices from ${esc(P.built)}.</p>`;
   if(API&&!resumeCard)h+='<div class="call-option"><button class="btn ghost" type="button" data-phone-help="quote">Call me about my quote</button><p class="help">A home phone is fine. No email, card or photos needed for a call.</p></div>';
   h += `</div>` + (cardAvailable && mowingPaymentScope(L,T) && whNow(L)!==PRICING_ONLY?'':mowingPaymentNotice(L,T,whNow(L))) + propertyCard(L);
   { const rows = tlRows(L.map(l => l.id)); if (rows.length >= 2 || (rows.length && L.some(l => l.o.per === 'visit' || l.o.per === 'year'))) h += timeline(rows, 'When the work happens'); }
@@ -1122,21 +1125,21 @@ function reviewRequests(L,T,windowLabel) {
 function screenContact(h, L, T) {
   const instant = T.once.lines.length || T.visit.lines.length, onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
   const visitIn = T.book.some(l => !l.outside);
-  const cta = onlyOut ? 'Send my enquiry' : whNow(L) === PRICING_ONLY && !(visitIn && S.visit) ? 'Send my pricing request' : visitIn ? (freeVisit() ? (instant ? 'Request quote & free visit' : 'Request my free visit') : 'Request my site visit') : instant && !T.check.length ? 'Send enquiry only' : 'Send my request';
+  const cta = onlyOut ? 'Send my enquiry' : whNow(L) === PRICING_ONLY && !(visitIn && S.visit) ? 'Send my pricing request' : visitIn ? (freeVisit() ? (instant ? 'Request quote & free visit' : 'Request my free visit') : 'Request my site visit') : instant && !T.check.length ? 'Request my service' : 'Send my request';
   const vw = visitIn && S.visit ? (OCQ.visitLabel(P, S.visit.date, S.visit.part) || '') : '';
   const ar = areaOf(pcNorm(S.pc));
   const quick=cardContactAvailable(L,T);
   if(quick) {
     const mixed=!!(T.book.length||T.check.length);
     const scope=mixed?'For '+esc(L.filter(l=>!l.check&&!l.book&&!l.included).map(l=>l.o.name).join(' · '))+' only. ':'';
-    const alternative=visitIn?'Request free visit and pricing without a card':T.check.length?'Request photo review and pricing without a card':'Just send a pricing enquiry';
+    const alternative=visitIn?'Request service and free visit without a card':T.check.length?'Request service and photo review without a card':'Request my service — no card now';
     h+=`<h2>Review your quote</h2><form class="card fast-quote" id="req" novalidate>
       ${mixed?reviewRequests(L,T,vw):reviewInstantOrder(L,T)}
       <div class="quick-row"><span>${esc(whNow(L)?startLabel(whNow(L)):'Start date to confirm')}</span><button type="button" class="lnk sm" data-back="1">Edit quote</button></div>
       ${!API||resumeCard?'':'<button type="button" class="btn ghost" data-phone-help="quote">Prefer a call? No card needed</button>'}
       <div class="quick-fields">
         <div><label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required></div>
-        <div><label class="l" for="em">Email for card setup</label><input class="f" id="em" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"></div>
+        <div><label class="l" for="em">Email (required only for card setup)</label><input class="f" id="em" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"></div>
       </div>
       <label class="l" for="ad">Service address</label><input class="f" id="ad" autocomplete="street-address" placeholder="Street number and name" required>
       <div class="quick-row"><span>${esc(pcNorm(S.pc))}</span><button type="button" class="lnk sm" data-gopc="1">Change postal code</button></div>
@@ -1150,12 +1153,14 @@ function screenContact(h, L, T) {
       <div id="choiceerr" class="err" role="alert"></div>
       <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
       <div class="quick-row due"><b>Due today</b><b>$0.00</b></div>
+      <button class="btn" type="button" id="go">${resumeCard?'Stop setup':alternative}</button>
+      <p class="help center">Requesting service does not book work. We’ll confirm the estimate and availability; a verified card is required before paid work is booked.</p>
+      <p class="help">Want to save your card now instead? This is optional at the request stage.</p>
       <label class="chk confirm"><input type="checkbox" id="card-consent" autocomplete="off"><span>${scope?'<b>'+scope+'</b>':''}I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.</span></label>
       <div id="tsbox" class="verify-inline"></div>
       <div id="err" class="err" role="alert" tabindex="-1"></div>
-      <button class="btn" id="card-continue" type="submit" disabled>Email me a code</button>
+      <button class="btn ghost" id="card-continue" type="submit" disabled>Email me a code</button>
       <p class="help center">Verify your email, then save a card on Stripe. ${mixed?'Your other requests are separate and don’t require a card.':'A card is required before we can book paid work.'}</p>
-      <button class="lnk sm" type="button" id="go">${resumeCard?'Stop setup':alternative}</button>
       <p class="help center">We’ll only contact you about this request unless you opt in.</p>
     </form>`;
     return {h,bar:null};
@@ -1464,9 +1469,10 @@ async function submit(e, cardIntent=false) {
   if (!c.ad) return bad('ad', 'Please add the property address.');
   if (!c.pc) { go('where'); return; }
   c.requestedStart=whNow(lines());
-  c.wh = !cardIntent && $('#card-consent') && !$('#req .separate-review') ? PRICING_ONLY : whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
+  c.wh = whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
   let limited = false;
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
+  const serviceRequested = c.wh !== PRICING_ONLY && L.some(l=>!l.outside&&!l.book&&!l.check&&!l.included);
   let card=null;
   if(cardIntent===true){
     if(!cardContactAvailable(L,T)||!$('#card-consent')?.checked)return;
@@ -1494,6 +1500,7 @@ async function submit(e, cardIntent=false) {
     const ts = await tsToken(!!card);err.textContent = 'Saving your request…'; dbg('token ' + (ts ? 'ok' : 'none') + (tsErr ? ' · ' + tsErr : ''));
     // same reference on every attempt, so a request that did arrive is never filed twice
     const payload = { kind: 'quote', ref: S.ref, subject, text, contact: c, area: ar.name, local: mode() === 'local', marketing: !!mkAddr(), marketingEmail: mkAddr(), lines: sysLines(L), pairs: pairsOut(), f: S.f, book: T.book.filter(l => !l.outside).map(l => l.id), outside: T.book.filter(l => l.outside).map(l => l.id), freeVisit: freeVisit(), check: T.check.map(l => l.id), visit: wantsVisit, track, page: location.pathname + location.search, priceList: P.built, elapsedMs: Date.now() - T0, ts, botcheck: ($('#hp') || {}).value || '' };
+    if(serviceRequested)payload.serviceRequested=true;
     if(card&&resumeCard)payload.resumeCard=true;
     if(card){
       payload.cardConsent={version:'card-save-v2',accepted:true,proof:card.proof,verifyEmail:true,requestService:true};
@@ -1525,7 +1532,7 @@ async function submit(e, cardIntent=false) {
             err.focus();return;
           }
           if(card){try{sessionStorage.removeItem(CARD_KEEP);}catch{}}
-          sending = false; S.sent = { how: 'form', c, cardDeferred:!!card, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent', nativeReview: c.wh !== PRICING_ONLY && j.ref === S.ref && j.onboarding === 'native-estimate-review' }; render(); scrollTo(0, 0); step(); return; }
+          sending = false; S.sent = { how: 'form', c, cardDeferred:!!card, visit: visitLabel, vw: j.visitHeld === true ? wantsVisit : null, pendingVisit: !!wantsVisit && j.visitHeld !== true, texted: j.text === 'sent', serviceRequested, nativeReview: c.wh !== PRICING_ONLY && j.ref === S.ref && j.onboarding === 'native-estimate-review' }; render(); scrollTo(0, 0); step(); return; }
         if(card&&r.status===409&&!['window full','window closed'].includes(j.error)){unlock();err.textContent='No code sent. Check that the details match your saved request.';err.focus();return;}
         if (r.status === 409) {   // the window filled (or closed) while they were typing: nothing was sent, offer the others
           sending = false; S.visit = null; S.slots = Array.isArray(j.slots) ? j.slots : null; S.c.nm = c.nm; S.c.ph = c.ph; S.c.em = c.em; S.c.ad = c.ad; S.c.nt = c.nt;
@@ -1561,13 +1568,13 @@ function icsHref(vw) {
 }
 function renderSent(T, L) {
   $('#bar').hidden = true;
-  const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : (S.sent.nativeReview || mowingPaymentScope(L, T)) ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to review your enquiry';
+  const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : (S.sent.serviceRequested || S.sent.nativeReview || mowingPaymentScope(L, T)) ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to review your enquiry';
   let h = `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`;
   if(c.requestedStart&&c.requestedStart!==PRICING_ONLY)h+='<p class="note">Preferred start: '+esc(startLabel(c.requestedStart))+'. No work booked.</p>';
   if (S.sent.how === 'form' && c.wh !== PRICING_ONLY && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
   if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
   else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>Can’t text photos? Call <a href="tel:${TEL}">${PHONE}</a> for help.<br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
-  if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> We’ll confirm your estimate and availability.</div>'; else if (cardContactAvailable(L,T)) h += '<div class="note">Enquiry only. No paid work has been booked.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
+  if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> We’ll confirm your estimate and availability.</div>'; else if (S.sent.serviceRequested) h += '<div class="note"><b>Service requested.</b> No paid work has been booked. We’ll confirm availability and the estimate; a verified card is required before booking paid work.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
   if(S.sent.cardDeferred)h=`<div class="ok" id="done" role="status" tabindex="-1"><b>Request saved. No code sent.</b><p>Card setup couldn’t start. Paid work stays on hold until we verify a card.</p><p>Reference ${esc(S.ref)}</p></div>`;
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
   $('#app').innerHTML = h;
