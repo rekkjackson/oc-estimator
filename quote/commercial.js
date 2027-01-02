@@ -91,7 +91,18 @@ $('#cf').addEventListener('submit', async e => {
   const pcm = v('#pc').toUpperCase().replace(/\s+/g, '').match(/^([A-Z]\d[A-Z])(\d[A-Z]\d)$/);
   const p = { name: c.org, ad: v('#ad'), pc: pcm ? pcm[1] + ' ' + pcm[2] : '', units: v('#units'), type: sel.type, grounds: sel.grounds, count: sel.count, deadline: v('#due') };
   document.querySelectorAll('.bad').forEach(x => x.classList.remove('bad'));
-  const bad = (id, msg) => { $(id).classList.add('bad'); $(id).focus(); err.textContent = msg; };
+  const bad = (id,msg) => {
+    const input=$(id);
+    err.textContent=msg;
+    input.classList.add('bad');input.setAttribute('aria-invalid','true');
+    let hint=document.getElementById(input.id+'-issue');
+    if(!hint){
+      hint=document.createElement('div');hint.id=input.id+'-issue';hint.className='field-issue';
+      input.after(hint);input.setAttribute('aria-describedby',((input.getAttribute('aria-describedby')||'')+' '+hint.id).trim());
+      input.addEventListener('input',()=>{hint.textContent='';input.classList.remove('bad');input.removeAttribute('aria-invalid');});
+    }
+    hint.textContent=msg;input.focus({preventScroll:true});input.scrollIntoView({block:'center'});
+  };
   if (!c.nm) return bad('#nm', 'Please enter your name.');
   if (!c.ph && !c.em) return bad('#ph', 'Enter a phone number or email so we can reach you.');
   if (c.ph && !phoneOK(c.ph)) return bad('#ph', 'That phone number looks incomplete. Include the area code, or leave it blank and use your email.');

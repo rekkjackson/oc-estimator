@@ -16,6 +16,7 @@
    and a written proposal) go to leads/commercial/<YYYY-MM>/<ref>.json with the same guards, bot check and text-back.
    Prices are never taken on trust: every priced line is recomputed here from quote/prices.json with the same engine the
    page uses (verifyPrices). The server figure is what gets filed; a difference is flagged for the office, the lead is still kept. */
+import {createCallback, requestedStart} from '../_quote-callback.mjs';
 import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
@@ -152,6 +153,7 @@ export async function onRequestPost({ request, env }) {
   if (raw.length > MAX) return json({ ok: false, error: 'too large' }, 413);
   let q; try { q = JSON.parse(raw); } catch { return json({ ok: false, error: 'bad request' }, 400); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) return json({ ok: false, error: 'bad request' }, 400);
+  if(!q || typeof q!=='object' || Array.isArray(q))return json({ok:false,error:'bad request'},400);
   const partial = q.kind === 'partial', visit = q.kind === 'visit';
   // a withdrawal (an unfinished quote with neither a copy nor a reminder left) can only clear what is filed: it skips the
   // timing check below and has its own allowance, so a customer can always opt out, even right after a reload
@@ -257,6 +259,19 @@ export async function onRequestPost({ request, env }) {
     page: clean(q.page, 200), priceList: clean(q.priceList, 20),
     country: (request.cf && request.cf.country) || '',
   };
+  if(q.kind==='quoteCallback'){
+    if(!hp && botCheck==='passed' && !priceUnavailable && q.measure!==true){
+      try { verifyPrices(q,rec,activePrices); } catch { rec.priceCheck='unverified'; }
+    }
+    return createCallback({env,request,q,rec,prices:activePrices});
+  }
+  // An enquiry may decline card setup without losing the desired service date.
+  // This field is informational and never releases paid work or reserves a visit.
+  const preferred=requestedStart(c.requestedStart);
+  if(preferred&&q.kind==='quote'){
+    rec.contact.requestedStart=preferred;
+    if(preferred!==rec.contact.timing)rec.text=('Preferred service start (no booking): '+preferred+'\n'+rec.text).slice(0,6000);
+  }
   if (!rec.contact.name || !(phoneOK(rec.contact.phone) || emailOK(rec.contact.email))) return json({ ok: false, error: 'missing contact' }, 400);
   if (q.kind==='callback') {
     rec.subject='Request a call or email about landscaping';

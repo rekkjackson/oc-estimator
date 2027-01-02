@@ -34,7 +34,7 @@ function loadCardAvailability() {
   fetch('/api/card-setup',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
     cardAvailable=j?.enabled===true;
     // Do not replace a live dialog or the customer's submission in progress.
-    if(cardAvailable&&P&&!sending&&!S.sent&&S.step==='contact'&&!$('#card-consent')&&cardContactAvailable(lines(),OCQ.totals(P,lines()))){
+    if(cardAvailable&&P&&!S.callMode&&!sending&&!S.sent&&S.step==='contact'&&!$('#card-consent')&&cardContactAvailable(lines(),OCQ.totals(P,lines()))){
       const active=document.activeElement?.id;
       render();
       if(['nt','ph','hr','mk2'].includes(active)&&$('.quick-extras'))$('.quick-extras').open=true;
@@ -57,7 +57,7 @@ function cardContactAvailable(L,T) {
 // The quote page uses no offline worker. If this browser picked one up from the estimator on the same address, remove it and
 // its saved pages so customers never see an old copy. (Not on GitHub Pages, where the estimator's own worker must stay.)
 try { if (!/github\.io$/.test(location.hostname) && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => { if (!rs.length) return; rs.forEach(r => r.unregister()); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }).catch(() => {}); } catch (x) { /* nothing to remove */ }
-function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), resumeCard, sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, savedKey: S.savedKey, pair: S.pair, dropped: S.dropped, mkTo: S.mkTo, mkBy: S.mkBy, remindCopy: S.remindCopy, pseq: S.pseq, filed: S.filed, sentChoice: S.sentChoice, started: S.started, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
+function keep() { try { if (S.sent) sessionStorage.removeItem(KEEP); else sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), resumeCard, callMode:S.callMode, sel: S.sel, pc: S.pc, f: S.f, em: S.em, mk: S.mk, remind: S.remind, remindTo: S.remindTo, saved: S.saved, savedKey: S.savedKey, pair: S.pair, dropped: S.dropped, mkTo: S.mkTo, mkBy: S.mkBy, remindCopy: S.remindCopy, pseq: S.pseq, filed: S.filed, sentChoice: S.sentChoice, started: S.started, c: S.c, ref: S.ref, vid: S.vid, visit: S.visit, step: S.step, di: S.di, view: S.view, ans: S.ans })); } catch (x) { /* private mode: nothing kept */ }
   // the postal code alone is remembered on this device, so a follow-up link or a later visit skips that step
   try { const pc = P && pcNorm(S.pc); if (pc) localStorage.setItem(KEEP_PC, pc); } catch (x) { /* nothing kept */ } }
 function selOf(x, tierPick) {
@@ -84,7 +84,7 @@ function restore() {
     if (/^OCQ-\d{6}-[A-Z0-9]{4}$/.test(d.ref || '')) {S.ref = d.ref;resumeCard=d.resumeCard===true;}
     if (/^V[a-z0-9]{10}$/.test(d.vid || '')) S.vid = d.vid;
     if (d.visit && /^\d{4}-\d{2}-\d{2}$/.test(d.visit.date || '') && /^[a-z]{2}$/.test(d.visit.part || '')) S.visit = { date: d.visit.date, part: d.visit.part };
-    if (STEPS.includes(d.step)) S.step = d.step; S.di = Math.max(0, Math.min(30, +d.di || 0)); if (typeof d.view === 'string') S.view = d.view.slice(0, 20);
+    if (STEPS.includes(d.step)) S.step = d.step; if(['measure','quote'].includes(d.callMode))S.callMode=d.callMode; S.di = Math.max(0, Math.min(30, +d.di || 0)); if (typeof d.view === 'string') S.view = d.view.slice(0, 20);
     return true; } catch (x) { return false; }
 }
 // a follow-up email links back to the same quote: ?r=<service.level.size.frequency.visits.firstcut>~…&f=<site answers>
@@ -225,10 +225,10 @@ fetch(['oc-quote.pages.dev','quote.outsideconcepts.ca'].includes(location.hostna
     S.ref=resume[1];resumeCard=true;history.replaceState(null,'',location.pathname);
   }
   if (start) { S.step = pcNorm(S.pc) ? start : 'where'; S.di = 0; }
-  if (['price', 'book', 'contact'].includes(S.step) && S.sel.length) { const ds = detailSteps(), k = ds.findIndex(id => { const l = lines().find(x => x.id === id); return l && pending(l); });
+  if (!S.callMode && ['price', 'book', 'contact'].includes(S.step) && S.sel.length) { const ds = detailSteps(), k = ds.findIndex(id => { const l = lines().find(x => x.id === id); return l && pending(l); });
     if (k >= 0) { S.step = 'details'; S.di = k; } }
   if (!S.sel.length) S.step = 'need';
-  history.replaceState({ st: S.step, di: S.di }, '');
+  history.replaceState({ st: S.step, di: S.di, call:S.callMode }, '');
   render(); loadCardAvailability();
   if (clearRetiredReminder) { clearRetiredReminder = false; saveChoice(); }
 }).catch(showEnquiry);
@@ -396,6 +396,7 @@ function next() {
   if (S.step === 'need') return go(pcNorm(S.pc) ? 'details' : 'where');
   if (S.step === 'where') { if (!pcNorm(S.pc)) { const e = $('#pcerr'); if (e) e.textContent = 'Please enter your postal code (example: V9P 1A1).'; const i = $('#pc'); if (i) i.focus(); return; } return go('details'); }
   if (S.step === 'details') { const ds = detailSteps(), cl = lines().find(x => x.id === ds[S.di]); if (cl && pending(cl)) return; return S.di + 1 < ds.length ? go('details', S.di + 1) : go('price'); }
+  if (!dateOK())return;
   if (S.step === 'price') return go($('#wh') ? 'contact' : 'book');
   if (S.step === 'book') return go('contact');
   if (S.step === 'contact') { const f = $('#req'); if (f) f.requestSubmit ? f.requestSubmit() : submit({ preventDefault() {} }); }
@@ -408,7 +409,7 @@ function back() {
   if (S.step === 'price') { const n = detailSteps().length; return n ? go('details', n - 1) : go('where'); }
   const i = STEPS.indexOf(S.step); if (i > 0) go(STEPS[i - 1]);
 }
-addEventListener('popstate', e => { const st = e.state && e.state.st; if (!P || S.sent || !STEPS.includes(st)) return; currentFrom = S.step; S.step = st; S.di = +e.state.di || 0; if (S.step !== 'need' && !S.sel.length) S.step = 'need'; render(); scrollTo(0, 0); });
+addEventListener('popstate', e => { const st = e.state && e.state.st; if (!P || S.sent || !STEPS.includes(st)) return; if(sending)return; S.callMode=['quote','measure'].includes(e.state.call)?e.state.call:'';currentFrom = S.step; S.step = st; S.di = +e.state.di || 0; if (S.step !== 'need' && !S.sel.length) S.step = 'need'; render(); scrollTo(0, 0); });
 
 const FOCUS_KEYS = ['need', 'tog', 'f', 'v', 'pre', 'i', 'tier', 't', 'q', 'first', 'freq', 'times', 'pkg', 'exact', 'unsure', 'visit', 'vday', 'edit'];
 function focusSel() {
@@ -448,7 +449,10 @@ function renderInner() {
   const L = lines(), T = OCQ.totals(P, L);
   document.body.dataset.step = S.sent ? 'done' : S.step;
   document.body.dataset.hero = !S.sent && S.step === 'need' && !S.view && !S.sel.length ? '1' : '0';   // the banner only on the very first screen
+  if(S.sent?.callback)return;
   if (S.sent) { renderSent(T, L); return; }
+  if(API&&S.callMode&&S.sel.length&&pcNorm(S.pc)&&!resumeCard)return callView(L,T);
+  S.callMode='';
   if (S.step !== 'need' && !S.sel.length) S.step = 'need';
   if (S.step === 'details') { const ds = detailSteps(); if (!ds.length) S.step = 'price'; else if (S.di >= ds.length) S.di = ds.length - 1; }
   if (['details', 'price', 'book', 'contact'].includes(S.step) && !pcNorm(S.pc)) S.step = 'where';
@@ -469,6 +473,10 @@ function renderInner() {
   const b = $('#bar');
   if (!bar) b.hidden = true;
   else { b.hidden = false; b.innerHTML = `<div class="in"><div class="t" aria-live="polite">${bar.main ? `<b>${bar.main}</b>` : ''}<small>${bar.sub || ''}</small></div><button class="btn" id="nextb" type="button"${bar.guide ? ' data-guide="1"' : ''}${bar.off ? ' aria-disabled="true"' : ''}>${esc(bar.btn || 'Next')}</button></div>`; }
+  if(API&&S.step==='price'&&!resumeCard){
+    const btn=$('#nextb');
+    btn.insertAdjacentHTML('beforebegin','<button type="button" class="call-now" data-phone-help="quote">Call me</button>');
+  }
   bind();
 }
 // what the bottom bar shows from screen 3 on: the instant total, or the range, or the visit
@@ -609,6 +617,7 @@ function sizeBlock(o, s, a) {
   const notSure = a.unsure ? `<button class="sz2" data-unsure="${o.id}" aria-pressed="${!!s.unsure}">${ICON.tape}<span><b>Not sure?</b><small>${isBook(o) ? 'We’ll measure at your free visit.' : 'We’ll work it out from your photos.'}</small></span>${rd}</button>` : '';
   const enter = `<button class="sz2" data-exact="${o.id}" aria-pressed="${ex}">${ICON.ruler}<span><b>Enter the exact ${Z.unit === 'sq ft' ? 'area' : 'size'}</b><small>Use your measurements.</small></span>${rd}</button>`;
   return offer + `<div class="szq"><div><span class="l">${esc(q)}</span><p class="help pick">${o.id === 'mow' ? 'Only the grass, not beds or driveway. Pick the closest size.' : 'Pick the closest match. A rough guess is fine.' + (Z.help ? ' ' + esc(Z.help) : '')}</p></div>${legend}</div>
+      ${API&&o.id==='mow'&&!resumeCard?'<button type="button" class="measure-help" data-phone-help="measure">Not sure? Help me measure <span>Request a call</span></button>':''}
       <div class="szs n${look.length}${Z.render ? ' rnd' : ''}" role="group" aria-label="${esc(q)}">${Z.presets.map(([n, v], i) => `<button class="sz" data-pre="${o.id}" data-i="${i}" aria-pressed="${on(i)}">
         <span class="szimg"><img src="${esc(look[i].img)}" alt="" loading="lazy" decoding="async"></span>
         <span class="szt"><b>${esc(n)}</b>${rd}</span><span class="szd">${esc(look[i].t)}</span>${look[i].q === false ? '' : `<small>About ${num(v)} ${esc(unitOf(Z, v))}</small>`}</button>`).join('')}</div>
@@ -712,7 +721,7 @@ function nextSteps(T, L) {
   const visitIn = T.book.some(l => !l.outside), instant = T.once.lines.length || T.visit.lines.length, plan = T.visit.lines.length || T.once.lines.some(l => l.per === 'year');
   const onlyOut = T.book.length && T.book.every(l => l.outside) && !instant && !T.check.length;
   const st = [{ t: 'Request sent', d: 'Reference ' + S.ref, done: true }];
-  st.push(S.sent.texted ? { t: 'We texted you', d: 'From ' + PHONE + '. Save the number: that’s us.', done: true } : { t: onlyOut ? 'We reply' : 'We get in touch', d: onlyOut ? 'Honestly: whether we can help, or who we’d recommend.' : 'Within one business day, by text or email.' });
+  st.push(S.sent.texted ? { t: 'We texted you', d: 'From ' + PHONE + '. Save the number: that’s us.', done: true } : { t: onlyOut ? 'We reply' : 'We get in touch', d: onlyOut ? 'Honestly: whether we can help, or who we’d recommend.' : S.sent.c.ph&&!S.sent.c.em?'Within one business day by phone.':S.sent.c.em&&!S.sent.c.ph?'Within one business day by email.':'Within one business day, by phone or email.' });
   if (T.check.length) st.push({ t: 'Send 3–4 photos', d: S.sent.texted ? 'Just reply to our text.' : 'Text them to ' + PHONE + '.' }, { t: 'Your price', d: 'Within one business day of your photos.' });
   if (S.sent.c.wh === PRICING_ONLY) {
     st.push({ t: 'Pricing information', d: 'We’ll confirm what information is needed for your price. No visit or work is booked.' });
@@ -998,6 +1007,7 @@ function screenPrice(h, L, T) {
     <label for="wh" class="l">When would you like to start?</label>
     <select class="f" id="wh"><option value="">Choose a start time (optional)</option>${whOpts(L).map(w=>`<option${whNow(L)===w?' selected':''}>${esc(w)}</option>`).join('')}</select>`;
   else if (instant) h += `<p class="help">Instant prices are our regular list prices plus GST, with no travel or fuel charges added${P.online && P.online.jobMin ? `; one-time work has a ${money(P.job_min)} minimum` : ''}. We confirm the scope at your property, and if anything's different you get the new price before we start. Valid ${P.valid_days} days. Prices from ${esc(P.built)}.</p>`;
+  if(API&&!resumeCard)h+='<div class="call-option"><button class="btn ghost" type="button" data-phone-help="quote">Call me about my quote</button><p class="help">A home phone is fine. No email, card or photos needed for a call.</p></div>';
   h += `</div>` + (cardAvailable && mowingPaymentScope(L,T) && whNow(L)!==PRICING_ONLY?'':mowingPaymentNotice(L,T,whNow(L))) + propertyCard(L);
   { const rows = tlRows(L.map(l => l.id)); if (rows.length >= 2 || (rows.length && L.some(l => l.o.per === 'visit' || l.o.per === 'year'))) h += timeline(rows, 'When the work happens'); }
   { const seen = new Set(), ba = L.filter(l => !asks(l) && !l.outside).flatMap(l => baFor(l.id)).filter(b => !seen.has(b.id) && seen.add(b.id)); h += baBlock(ba, 2, 'Our work'); }   // projects have no details screen: show our work here
@@ -1017,7 +1027,7 @@ function screenPrice(h, L, T) {
       <p class="help">We keep your email with these choices only to send you this quote, and one reminder if you tick that box. We never share or sell it.</p>`
     : `<button class="lnk sm" data-emopen="1">Not ready? Email me this ${instant ? 'quote' : 'summary'}</button>`}</div>`;
   const sum = barSum(L, T);
-  return { h, bar: Object.assign(sum, { btn: mowingPaymentScope(L,T) ? 'Next: your details' : T.book.some(l => !l.outside) ? 'Choose a visit time' : 'Next: timing' }) };
+  return { h, bar: Object.assign(sum, { btn: mowingPaymentScope(L,T) ? 'Continue online' : T.book.some(l => !l.outside) ? 'Choose a visit time' : 'Next: timing' }) };
 }
 
 // services chosen together that share some work (online.overlap): both stay on the quote. Say what each level includes,
@@ -1064,7 +1074,7 @@ const isProject = o => !!o && (P.groupsBook || []).includes(o.group) && o.projec
 const PRICING_ONLY = 'Just getting prices for now';
 function whOpts(L) { const plan = (L || lines()).some(l => l.o.per === 'visit' || l.o.per === 'year');
   return plan ? ['Start of the season (mid-March)', 'As soon as possible', 'Within the next month', PRICING_ONLY] : ['As soon as possible', 'Within the next month', 'Next season', PRICING_ONLY]; }
-const whNow = L => whOpts(L).includes(S.c.wh) ? S.c.wh : '';
+const whNow = L => whOpts(L).includes(S.c.wh)||dayPattern.test(S.c.wh)||S.c.wh==='I’m not sure yet' ? S.c.wh : '';
 function screenBook(h, L, T) {
   const visitIn = T.book.some(l => !l.outside), plan = L.some(l => l.o.per === 'visit' || l.o.per === 'year');
   h += `<h2>${visitIn ? 'When can we come by?' : 'When would you like it done?'}</h2><div class="card">`;
@@ -1081,6 +1091,7 @@ function screenBook(h, L, T) {
   if (T.check.length) h += `<div class="note"><b>📷 Photos:</b> ${esc(listOf(T.check.map(l => l.name)))} ${T.check.length > 1 ? 'are' : 'is'} priced from photos. ${photoAsk(T)}${photoGuide(L)}</div>`;
   if (visitIn) { const proj = T.book.some(l => !l.outside && isProject(l.o));
     h += `<p class="help"><b>How site visits work:</b> we come by, ${proj ? 'measure and talk through options with you' : 'look at the work with you'}, then send a written price. ${freeVisit() ? freeHere() : `The ${fee()} assessment is credited in full when you go ahead.`}${ON().planFee && proj ? ` A larger project that needs a full design gets a price range at the visit first; a detailed plan and proposal is then ${money0(ON().planFee)}, credited in full when you go ahead.` : ''}</p>`; }
+  if(API&&!resumeCard)h+='<div class="call-option"><button type="button" class="btn ghost" data-phone-help="quote">Call me instead</button><p class="help">No photos or card needed. A call won’t reserve a visit.</p></div>';
   h += `</div>`;
   return { h, bar: Object.assign(barSum(L, T), { btn: 'Next: your details' }) };
 }
@@ -1121,15 +1132,16 @@ function screenContact(h, L, T) {
     const alternative=visitIn?'Request free visit and pricing without a card':T.check.length?'Request photo review and pricing without a card':'Just send a pricing enquiry';
     h+=`<h2>Review your quote</h2><form class="card fast-quote" id="req" novalidate>
       ${mixed?reviewRequests(L,T,vw):reviewInstantOrder(L,T)}
-      <div class="quick-row"><span>${esc(whNow(L)||'Start date to confirm')}</span><button type="button" class="lnk sm" data-back="1">Edit quote</button></div>
+      <div class="quick-row"><span>${esc(whNow(L)?startLabel(whNow(L)):'Start date to confirm')}</span><button type="button" class="lnk sm" data-back="1">Edit quote</button></div>
+      ${!API||resumeCard?'':'<button type="button" class="btn ghost" data-phone-help="quote">Prefer a call? No card needed</button>'}
       <div class="quick-fields">
         <div><label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required></div>
-        <div><label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"></div>
+        <div><label class="l" for="em">Email for card setup</label><input class="f" id="em" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"></div>
       </div>
       <label class="l" for="ad">Service address</label><input class="f" id="ad" autocomplete="street-address" placeholder="Street number and name" required>
       <div class="quick-row"><span>${esc(pcNorm(S.pc))}</span><button type="button" class="lnk sm" data-gopc="1">Change postal code</button></div>
-      <details class="quick-extras"${S.c.ph||S.c.nt||S.mk?' open':''}><summary>Phone, notes &amp; preferences (optional)</summary>
-        <label class="l" for="ph">Phone</label><input class="f" id="ph" type="tel" autocomplete="tel">
+      <label class="l" for="ph">Home or mobile phone (optional)</label><input class="f" id="ph" type="tel" autocomplete="tel">
+      <details class="quick-extras"${S.c.nt||S.mk?' open':''}><summary>Notes &amp; preferences (optional)</summary>
         <label class="l" for="nt">Notes</label><textarea class="f" id="nt" placeholder="Please leave out gate codes" maxlength="1500"></textarea>
         <label class="l" for="hr">How did you hear about us?</label>
         <select class="f" id="hr"><option value="">Choose one</option>${HEARD.map(x=>`<option>${esc(x)}</option>`).join('')}</select>
@@ -1152,8 +1164,9 @@ function screenContact(h, L, T) {
       return `<div class="mrow"><span><b>${esc(l.o.name)}</b> <small>${esc(big)}${small ? ' · ' + esc(small) : ''}</small></span><button class="lnk sm rm" data-rm="${l.o.id}" aria-label="Remove ${esc(l.o.name)}">Remove</button></div>`; }).join('')}
     ${totalsTable(T)}${T.once.minTop ? `<p class="help">${T.once.floorSvc ? 'A visit with ' + esc(floorName(T).toLowerCase()) + ' has a ' + money(T.once.floor) + ' minimum' : 'One-time work has a ' + money(P.job_min) + ' minimum'}, included above.</p>` : ''}
     <button class="lnk sm" data-addmore="1">+ Add another service</button></div>${contactPaymentNotice(L, T)}<form class="card" id="req" novalidate>
+    ${!API||resumeCard?'':'<button type="button" class="btn ghost call-other" data-phone-help="quote">Prefer a call? Request one here</button>'}
     <label class="l" for="nm">Name</label><input class="f" id="nm" autocomplete="name" required>
-    <label class="l" for="ph">Mobile number</label><input class="f" id="ph" type="tel" autocomplete="tel" aria-describedby="reachh">
+    <label class="l" for="ph">Home or mobile phone</label><input class="f" id="ph" type="tel" autocomplete="tel" aria-describedby="reachh">
     <label class="l" for="em">Email</label><input class="f" id="em" type="email" autocomplete="email" aria-describedby="reachh">
     <p class="help" id="reachh">Enter a phone number or email so we can reach you. Both is best.</p>
     <div class="err small" id="choiceerr" role="alert"></div>
@@ -1254,7 +1267,7 @@ function savePartial(opt) {
   opt = opt || {};
   // A copy only for "Email it"; a reminder only if explicitly selected in the estimate panel.
   const remindTo = remindAddr(), copyTo = opt.copyTo || S.saved || '', consent = !!(copyTo || remindTo), mkTo = mkAddr(), choice = [copyTo, remindTo, mkTo].join('|');
-  if (!API || S.sent || (consent ? !S.sel.length : !S.filed)) return Promise.resolve(null);
+  if (!API || S.callMode || S.sent || (consent ? !S.sel.length : !S.filed)) return Promise.resolve(null);
   const L = lines(), T = OCQ.totals(P, L), pc = pcNorm(S.pc), ar = pc ? areaOf(pc) : null, content = savedContent(L, T);
   const key = [copyTo, remindTo, mkTo, content].join('|');
   if (key === S.partialKey && !opt.force) return Promise.resolve(null);
@@ -1442,13 +1455,15 @@ async function submit(e, cardIntent=false) {
     bud: pq('bud', PQ.budget), pst: pq('pst', PQ.stage) };
   const err = $('#err');
   dbg('send pressed');
-  const bad = (id, msg) => { err.textContent = msg; const el = $('#' + id); if (el) { if(el.closest('details'))el.closest('details').open=true;el.setAttribute('aria-invalid', 'true'); el.focus(); } };
+  const bad = (id, msg) => { err.textContent = msg; const el = $('#' + id); if (el) { if(el.closest('details'))el.closest('details').open=true;fieldError(el,msg); } };
   if (!c.nm) return bad('nm', 'Please add your name.');
+  if (cardIntent&&!c.em)return bad('em','Enter an email for card setup or choose a call instead.');
   if (!c.ph && !c.em) return bad('em', 'Enter your email or add a phone number.');
   if (c.ph && !phoneOK(c.ph)) return bad('ph', 'That phone number looks incomplete. Include the area code, or leave it blank and use your email.');
   if (c.em && !EM_RE.test(c.em)) return bad('em', 'That email address doesn’t look right.');
   if (!c.ad) return bad('ad', 'Please add the property address.');
   if (!c.pc) { go('where'); return; }
+  c.requestedStart=whNow(lines());
   c.wh = !cardIntent && $('#card-consent') && !$('#req .separate-review') ? PRICING_ONLY : whNow(lines());   // unanswered stays unspecified (never "as soon as possible" or a season start by default)
   let limited = false;
   const L = lines(), T = OCQ.totals(P, L), ar = areaOf(c.pc);
@@ -1548,9 +1563,10 @@ function renderSent(T, L) {
   $('#bar').hidden = true;
   const c = S.sent.c, next = c.wh === PRICING_ONLY ? 'about your pricing enquiry' : (S.sent.nativeReview || mowingPaymentScope(L, T)) ? 'to review your service request' : T.book.some(l => !l.outside) ? 'to book your site visit' : T.book.length && !T.check.length && !T.once.lines.length && !T.visit.lines.length ? 'about your project' : T.check.length ? 'with your price' : 'to review your enquiry';
   let h = `<div class="ok" id="done" role="status" tabindex="-1"><b>Thanks, ${esc(c.nm.split(' ')[0])} — your request is in.</b><br>Reference ${S.ref}. We'll be in touch within one business day ${next}.${EM_RE.test(c.em || '') ? ` We’ll email a confirmation to <b>${esc(c.em)}</b> within one business day.` : ''}${c.wh !== PRICING_ONLY && S.sent.visit ? `<br>You asked for <b>${esc(S.sent.visit)}</b>. ${S.sent.pendingVisit ? 'This time is a request only. We’ll contact you to confirm availability.' : 'We’ll confirm your exact arrival time by text or email.'}` : ''}${S.sent.texted ? `<br>We’ve just texted you from <b>${PHONE}</b>. Save the number: that’s us.` : ''}</div>`;
+  if(c.requestedStart&&c.requestedStart!==PRICING_ONLY)h+='<p class="note">Preferred start: '+esc(startLabel(c.requestedStart))+'. No work booked.</p>';
   if (S.sent.how === 'form' && c.wh !== PRICING_ONLY && S.sent.vw) { const href = icsHref(S.sent.vw); if (href) h += `<p><a class="btn ghost" id="ics" href="${href}" download="outside-concepts-visit.ics">Add the visit to my calendar</a></p>`; }
   if (S.sent.how === 'form' && T.check.length && S.sent.texted) h += `<div class="note photos"><b>📷 Next: reply to our text with 3–4 photos.</b><br>We text your price within one business day.${photoGuide(L)}</div>`;
-  else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
+  else if (S.sent.how === 'form' && T.check.length) h += `<div class="note photos"><b>📷 Next: send us a few photos.</b><br>Can’t text photos? Call <a href="tel:${TEL}">${PHONE}</a> for help.<br>${esc(PHOTOS().text)} Please include <b>${S.ref}</b>.${photoGuide(L)}${PHOTOS().phone ? ` <a class="btn ghost" href="sms:${esc(PHOTOS().phone.replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1'))}?&body=${encodeURIComponent('Photos for ' + S.ref)}">Text photos now</a>` : ''}</div>`;
   if (S.sent.how === 'form') { h += nextSteps(T, L); if (c.wh === PRICING_ONLY) h += '<div class="note"><b>Pricing enquiry only.</b> No payment method is needed. No visit or work has been booked by this request.</div>'; else if (S.sent.nativeReview) h += '<div class="note"><b>No payment has been taken.</b> We’ll confirm your estimate and availability.</div>'; else if (cardContactAvailable(L,T)) h += '<div class="note">Enquiry only. No paid work has been booked.</div>'; else h += mowingPaymentNotice(L, T, c.wh); }
   if(S.sent.cardDeferred)h=`<div class="ok" id="done" role="status" tabindex="-1"><b>Request saved. No code sent.</b><p>Card setup couldn’t start. Paid work stays on hold until we verify a card.</p><p>Reference ${esc(S.ref)}</p></div>`;
   h += `<h2>What you asked for</h2><div class="card">${L.map(priceRow).join('')}${totalsTable(T)}</div><p><button class="btn ghost" id="again">Start a new quote</button> <button class="btn ghost" id="prt">Print</button></p>`;
@@ -1561,7 +1577,135 @@ function renderSent(T, L) {
   const done = $('#done'); if (done) done.focus({ preventScroll: true });
 }
 
+// A call is an office task only. It never submits the quote, reserves a window
+// or begins card setup. Keep the same OCQ reference on refresh and retry.
+const dayPattern=/^20\d\d-\d\d-\d\d$/;
+function localDay(){return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+function startLabel(v){
+ if(!dayPattern.test(v))return v||'To discuss by phone';
+ const d=new Date(v+'T12:00:00Z');
+ return Number.isFinite(+d)?d.toLocaleDateString('en-CA',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'}):'Choose a date';
+}
+function setupTiming(){
+ const sel=$('#wh'); if(!sel)return;
+ const value=S.c.wh||'';
+ const exact=dayPattern.test(value);
+ if(value==='I’m not sure yet'&&![...sel.options].some(o=>o.value===value))sel.add(new Option(value,value,false,true));
+ sel.add(new Option('Choose a specific date','specific'));
+ if(exact||value==='specific')sel.value='specific';
+ sel.insertAdjacentHTML('afterend','<div id="start-wrap" hidden><label for="preferred-date" class="l">Preferred start date</label><input class="f" type="date" id="preferred-date" min="'+localDay()+'"><div id="date-error" class="err" role="alert"></div><p class="help">We’ll confirm availability with you.</p></div>');
+ const block=$('#start-wrap'),field=$('#preferred-date');
+ if(exact)field.value=value;
+ block.hidden=sel.value!=='specific';
+ sel.onchange=()=>{
+   if(sel.value==='specific'){
+     block.hidden=false;S.c.wh=field.value||'specific';keep();field.focus();return;
+   }
+   S.c.wh=sel.value;keep();
+   if(S.callMode)block.hidden=true;
+   else render();
+ };
+ field.oninput=field.onchange=()=>{S.c.wh=field.value||'specific';$('#date-error').textContent='';field.removeAttribute('aria-invalid');keep();};
+}
+function dateOK(){
+ if($('#wh')?.value!=='specific')return true;
+ const d=$('#preferred-date');
+ if(d.value&&d.value>=localDay()&&d.validity.valid)return true;
+ $('#date-error').textContent='Choose today or a later date, or select a different start option.';
+ d.setAttribute('aria-invalid','true');d.setAttribute('aria-describedby','date-error');d.focus();d.scrollIntoView({block:'center'});return false;
+}
+function fieldError(input,msg){
+ const id=input.id+'-issue';
+ let hint=document.getElementById(id);
+ if(!hint){
+   hint=document.createElement('div');hint.id=id;hint.className='field-issue';
+   input.after(hint);input.setAttribute('aria-describedby',((input.getAttribute('aria-describedby')||'')+' '+id).trim());
+   input.addEventListener('input',()=>{if($('#err')?.textContent===hint.textContent)$('#err').textContent='';hint.textContent='';input.removeAttribute('aria-invalid');});
+ }
+ hint.textContent=msg;input.setAttribute('aria-invalid','true');input.focus({preventScroll:true});input.scrollIntoView({block:'center'});
+}
+function showCall(mode){
+ if(!API||sending||resumeCard)return;
+ S.callMode=mode;
+ try{history.pushState({st:S.step,di:S.di,call:mode},'');}catch{}
+ render();window.scrollTo(0,0);$('#call-title')?.focus({preventScroll:true});
+}
+function callView(L,T){
+ const measure=S.callMode==='measure';
+ const services=L.map(l=>esc(l.o.name)).join(', ');
+ const when=whNow(L);
+ const choices=whOpts(L).concat('I’m not sure yet');
+ const sum=measure?null:barSum(L,T);
+ $('#bar').hidden=true;$('#bar').innerHTML='';
+ document.body.dataset.step='callback';
+ $('#app').innerHTML=`<button class="lnk backl" id="call-back" type="button">‹ Back to my choices</button>
+ <h2 id="call-title" tabindex="-1">${measure?'Get help with lawn size':'Request a call'}</h2>
+ <form class="card call-form" id="call-form" novalidate>
+ <div class="call-summary"><b>${services}</b> · ${esc(pcNorm(S.pc))}
+ ${measure?'<p>We’ll help you work out the size by phone. No measurements or photos needed now.</p>':T.visit.total||T.once.total?'<p>'+sum.main+' '+sum.sub+'</p>':''}</div>
+ <label class="l" for="nm">Your name</label><input class="f" id="nm" autocomplete="name" maxlength="65" required>
+ <label class="l" for="ph">Home or mobile phone</label><input class="f" id="ph" type="tel" inputmode="tel" placeholder="Include area code" maxlength="24" autocomplete="tel" required>
+ <label class="l" for="wh">When would you like work to start?</label>
+ <select id="wh" class="f"><option value="">Discuss it on the call</option>${choices.map(x=>'<option'+(when===x?' selected':'')+'>'+esc(x)+'</option>').join('')}</select>
+ <details class="call-notes"${S.c.nt||S.c.ad?' open':''}><summary>Address or notes (optional)</summary>
+ <label class="l" for="ad">Street address</label><input class="f" id="ad" autocomplete="street-address" maxlength="180">
+ <label class="l" for="nt">Anything we should know?</label><textarea class="f" id="nt" maxlength="500" placeholder="Please leave out gate codes"></textarea></details>
+ <p class="help">We’ll call about your request within one business day. No email or card needed. This won’t book work or a visit.</p>
+ <input id="hp" name="oc_x7q" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-5000px;width:1px;height:1px">
+ <div id="tsbox" class="verify-inline"></div><div id="err" tabindex="-1" class="err" role="alert"></div>
+ <button type="submit" id="send-call" class="btn">Request a call</button></form>`;
+ for(const k of ['nm','ph','ad','nt']){
+   const el=$('#'+k);el.value=S.c[k]||'';
+   el.oninput=el.onchange=()=>{S.c[k]=el.value;keep();if(k==='nm'||k==='ph')step();};
+ }
+ setupTiming();
+ $('#call-back').onclick=()=>{
+   if(sending)return;
+   S.callMode='';go(S.step,S.di,true);
+ };
+ tsInit();
+ const form=$('#call-form');
+ form.onsubmit=async e=>{
+   e.preventDefault();if(sending)return;
+   const err=$('#err');
+   const nm=$('#nm').value.trim(),ph=$('#ph').value.trim();
+   if(!/\p{L}/u.test(nm))return fieldError($('#nm'),'Please enter your name.');
+   if(!/^1?[2-9]\d{2}[2-9]\d{6}$/.test(ph.replace(/[\s+.()-]/g,'')))return fieldError($('#ph'),'Enter your 10-digit phone number, including the area code.');
+   if(!dateOK())return;
+   const wh=whNow(L),ref=S.ref;
+   const payload={kind:'quoteCallback',ref,measure,services:L.map(l=>l.id),contact:{nm,ph,wh,pc:pcNorm(S.pc),ad:$('#ad').value.trim(),nt:$('#nt').value.trim()},
+     lines:measure?[]:sysLines(L),priceList:P.built,local:mode()==='local',f:S.f,pairs:pairsOut(),botcheck:$('#hp').value,elapsedMs:Math.max(0,Date.now()-S.started)};
+   sending=true;keep();
+   const controls=[...form.elements,$('#call-back')];controls.forEach(el=>el.disabled=true);
+   err.textContent='Checking your request…';
+   try{
+     payload.ts=await tsToken(true);
+     if(!form.isConnected)return;
+     if(ON().turnstileSiteKey&&!payload.ts){err.textContent='Please complete the check and try again, or call '+PHONE+'.';err.focus();return;}
+     err.textContent='Sending your callback request…';
+     const res=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(35000)});
+     const j=await res.json();
+     if(!res.ok||j.ok!==true||j.ref!==ref||j.callbackConfirmed!==true){
+       if(res.status===429){err.textContent='Please wait a moment, then try again. You can also call '+PHONE+'.';err.focus();return;}
+       throw Error('unconfirmed');
+     }
+     tsDetach();S.sent={how:'form',callback:true,c:payload.contact};S.callMode='';keep();step();
+     $('#bar').hidden=true;
+     $('#app').innerHTML=`<div role="status" id="done" tabindex="-1" class="card call-receipt"><h2>We’ll call you</h2>
+       <p>Thanks, ${esc(nm)}. We’ll call <b>${esc(ph)}</b> within one business day about ${services}.</p>
+       <p>${measure?'We’ll help you measure the lawn.<br>':''}Requested start<br><b>${esc(startLabel(wh))}</b></p>
+       <p>This is a callback only. No work or visit has been booked. No payment is due.</p>
+       <p>Reference <b>${esc(ref)}</b></p><a href="tel:${TEL}">Call us at ${PHONE}</a></div><p><a class="btn ghost" href="./">Start a new quote</a></p>`;
+     window.scrollTo(0,0);$('#done').focus({preventScroll:true});
+   }catch{
+     err.innerHTML='We couldn’t confirm your callback. Your details are still here. Try again or call <a href="tel:'+TEL+'">'+PHONE+'</a> with reference '+esc(ref)+'.';err.focus();
+   }finally{sending=false;controls.forEach(el=>el.disabled=false);}
+ };
+}
+
 function bind() {
+  document.querySelectorAll('[data-phone-help]').forEach(b=>b.onclick=()=>showCall(b.dataset.phoneHelp));
+
   const nb = $('#nextb'); if (nb) nb.onclick = () => { if (nb.dataset.guide || nb.getAttribute('aria-disabled') === 'true') { if (S.step === 'where') next();
     const e = $('#dterr'); if (S.step === 'details' && e) { const l = lines().find(x => x.id === detailSteps()[S.di]), t = l && pending(l); const qa = t === 'ask' ? (ON().asks || {})[OCQ.unanswered(P, l.o, S.ans)[0]] : null;
     e.textContent = nb.dataset.guide ? '' : t === 'size' ? 'Tap the picture closest to your property' + (asks(l).unsure ? ', or Not sure,' : '') + ' to continue.' : qa ? 'Please answer: ' + qa.q.replace(/\?$/, '').toLowerCase() + '?' : 'Please answer: is the grass long?';
@@ -1665,7 +1809,7 @@ function bind() {
     pc.onchange = () => { const n = pcNorm(pc.value); if (n) { S.pc = n; pc.value = n; keep(); } };
     pc.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const n = pcNorm(pc.value); if (n) S.pc = n; next(); } };
   }
-  const wh = $('#wh'); if (wh) { if (!S.c.wh) S.c.wh = wh.value; wh.onchange = () => { S.c.wh = wh.value; keep(); render(); }; }
+  setupTiming();
   document.querySelectorAll('[data-pronly]').forEach(b => b.onclick = () => { if (b.dataset.pronly === 'drop') S.visit = null; else S.c.wh = ''; keep(); render(); });
   ['bud', 'pst'].forEach(k => { const el = $('#' + k); if (el) el.onchange = () => { S.c[k] = el.value; keep(); }; });
   const em0 = $('#em0'); if (em0) em0.oninput = em0.onchange = () => { S.em = em0.value.trim(); addrChanged(S.em); };

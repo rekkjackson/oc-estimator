@@ -72,6 +72,13 @@ globalThis.fetch=async(url,opt={})=>{
     if(delayAt===op)await new Promise(r=>setTimeout(r,60));
     if(failAt===op)throw Error('synthetic timeout');
     const linked={currentUser:{id:350},stripe:{stripeAccountId:'acct_synthetic'}};
+    if(op==='CallbackCheck')return json(200,{data:{company,...linked,present:todos.filter(x=>x.title.includes(v.ref)),removed:[],...scanExtra}});
+    if(op==='NewQuoteCallback'){
+      const e={...v.input,id:todos.length+1,status:'OPEN',isDeleted:false};
+      todos.push(e);
+      if(failAt==='afterInsert')throw Error('lost response');
+      return json(200,{data:{createEvent:e}});
+    }
     if(op==='OnboardReady')return json(200,{data:{company,...linked,...scanExtra}});
     if(op==='OnboardIdentity')return json(200,{data:{company,...linked,active:[...people.values()].map(clone),deleted:[],p1:[],p2:[],p3:[],...scanExtra}});
     if(op==='OnboardCustomer'){
@@ -677,5 +684,63 @@ await test('Master outage retains the requested visit without holding it twice',
   const p=payload({over:{lines:[{kind:'siteVisit',id:offer.id}],book:[offer.id],visit,cardConsent:null}});
   for(let i=0;i<2;i++){const a=await quote(p);assert.equal(a.status,200);assert.equal(a.body.visitHeld,false);}
   assert.equal(stored(p.ref).visit.held,false);assert(!files.has('leads/slots.json'));assert(!calls.length&&!envelope);
+});
+// Phone-only callbacks go through the same handler, token check and SQL reservation.
+const todos=[];
+function callRequest(wh='2098-04-15',measure=false){
+  const p=payload({freq:'1w',contact:{wh,ad:'',em:''},over:{kind:'quoteCallback',services:['mow'],measure}});
+  delete p.cardConsent;
+  if(measure)p.lines=[];
+  return p;
+}
+await test('landline, exact date, tax-inclusive amount and one callback after retry',async()=>{
+  const p=callRequest(),r=await quote(p);
+  assert.deepEqual(r.body,{ok:true,ref:p.ref,callbackConfirmed:true});
+  const e=todos.at(-1);
+  assert.equal(e.type,'TODO');assert.deepEqual(e.userIds,[350]);assert.equal(e.categoryId,114);
+  assert.equal(e.startDate,new Intl.DateTimeFormat('en-CA',{timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
+  assert(e.title.includes('(250) 555-0199'));assert(e.title.includes(p.ref));
+  assert(e.description.includes('Requested service start: 2098-04-15.'));
+  assert(e.description.includes('$82.95 incl. GST'),e.description);
+  assert.deepEqual((await quote(p)).body,r.body);assert.equal(opCount('NewQuoteCallback'),1);
+  p.contact.wh='Next season';assert.equal((await quote(p)).status,409);
+  assert(!stored(p.ref)&&!people.size&&!envelope&&!files.has('leads/slots.json'));
+});
+for(const wh of ['As soon as possible','Within the next month','Start of the season (mid-March)','Next season','I’m not sure yet','Just getting prices for now','']){
+  await test('measurement without invented size or price, timing '+(wh||'unspecified'),async()=>{
+    const p=callRequest(wh,true);assert.equal((await quote(p)).body.callbackConfirmed,true);
+    const e=todos.at(-1);assert(e.description.includes('Requested service start: '+(wh||'Not specified')+'.'));
+    assert(e.description.includes('Needs help measuring'));assert(!e.description.includes('$'));
+  });
+}
+await test('parallel clicks create one TODO',async()=>{
+  delayAt='NewQuoteCallback';const p=callRequest();
+  const results=await Promise.all([quote(p),quote(p)]);
+  assert(results.some(r=>r.body.callbackConfirmed));assert.equal(opCount('NewQuoteCallback'),1);
+});
+await test('lost provider response confirms by readback only',async()=>{
+  failAt='afterInsert';const p=callRequest();assert((await quote(p)).body.callbackConfirmed);
+  assert((await quote(p)).body.callbackConfirmed);assert.equal(opCount('NewQuoteCallback'),1);
+});
+await test('no false receipt or repeat mutation on uncertain write',async()=>{
+  failAt='NewQuoteCallback';const p=callRequest();assert.equal((await quote(p)).status,503);
+  failAt='';assert.equal((await quote(p)).status,503);assert.equal(opCount('NewQuoteCallback'),1);
+});
+await test('wrong account, deleted task or provider outage halts callback',async()=>{
+  const p=callRequest();scanExtra={company:{id:1}};assert.equal((await quote(p)).status,503);
+  scanExtra={removed:[{id:99}]};assert.equal((await quote(p)).status,503);
+  scanExtra={};failAt='CallbackCheck';assert.equal((await quote(p)).status,503);assert.equal(opCount('NewQuoteCallback'),0);
+});
+await test('reject invalid date, phone, bot, stale date and combined card request',async()=>{
+  for(const edit of [p=>p.contact.wh='2098-02-30',p=>p.contact.wh='2001-01-01',p=>p.contact.ph='250',p=>p.ts='',p=>p.botcheck='spam',p=>p.cardConsent={accepted:true}]){
+    const p=callRequest();edit(p);assert((await quote(p)).status>=400);
+  }
+  assert(!calls.length);
+});
+await test('non-card pricing enquiry preserves start separately from booking intent',async()=>{
+  const p=payload({contact:{wh:'Just getting prices for now',requestedStart:'As soon as possible'}});delete p.cardConsent;
+  assert.equal((await quote(p)).status,200);const rec=stored(p.ref);
+  assert.equal(rec.contact.requestedStart,'As soon as possible');assert.equal(rec.contact.timing,'Just getting prices for now');
+  assert(rec.text.includes('As soon as possible'));assert(!rec.visit?.held&&!rec.cardSetup);
 });
 console.log(`${passed}/${passed+failed} actual handler checks passed; all provider and GitHub calls isolated`);process.exit(failed?1:0);

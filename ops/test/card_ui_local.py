@@ -33,6 +33,7 @@ mock='''({prices,variant,stored})=>{
   if(url==='prices.json')return new Response(JSON.stringify(prices),{headers:{'content-type':'application/json'}});
   if(url==='/api/quote?slots=1')return new Response(JSON.stringify({ok:false}));
   const q=JSON.parse(opt.body||'{}');window.__requests.push({url,...q});
+  if(url==='/api/quote'&&q.kind==='quoteCallback')return Response.json({ok:true,ref:q.ref,callbackConfirmed:variant!=='unconfirmed'});
   if(url==='/api/quote'&&q.cardConsent&&window.__variant==='retry'&&!q.resumeCard)return new Response(JSON.stringify({ok:true,ref:q.ref,retryCheck:true}));
   if(url==='/api/quote')return new Response(JSON.stringify({ok:true,ref:q.ref,text:'off',...(q.cardConsent&&window.__variant!=='mismatch'?{cardSetup:{ref:q.ref,month:'20'+q.ref.slice(4,6)+'-'+q.ref.slice(6,8)}}:{})}));
   if(url==='/api/card-setup'){
@@ -70,6 +71,38 @@ with sync_playwright() as p:
  def seed(pg,scenario='biweekly'):
   pg.evaluate('''(scenario)=>{cardAvailable=true;S.pc=scenario==='outside'?'V9K 1A1':'V9P 2M9';add('mow');const l=S.sel[0];l.q=5000;l.todo={size:false,first:false};l.first=false;l.freq='2w';S.ans={lawnlook:'open',reach:'yes'};S.c.wh=scenario==='pricing'?'Just getting prices for now':'Start of the season (mid-March)';if(scenario==='mixed')add('patio');if(scenario==='busy')S.ans.lawnlook='busy';go('contact');}''',scenario)
  def quotes(pg):return pg.evaluate('window.__requests.filter(q=>q.kind===\'quote\')')
+ for width,mode in [(320,'measure'),(390,'normal'),(768,'unconfirmed'),(1280,'card')]:
+  c,pg,errors=page(width,mode)
+  if mode in ('card','unconfirmed'):
+   seed(pg);pg.click('#req [data-phone-help=quote]')
+  else:
+   pg.click('[data-need=lawn]');pg.click('[data-tog=mow]');pg.click('#nextb');pg.fill('#pc','V9P 2M9');pg.press('#pc','Enter')
+   if mode=='measure':
+    pg.click('[data-phone-help=measure]')
+    pg.select_option('#wh','As soon as possible')
+   else:
+    pg.click('.sz[data-pre=mow][data-i="1"]');pg.click('[data-ask=lawnlook][data-v="open"]');pg.click('[data-ask=reach][data-v="yes"]')
+    for opt in ['[data-f=slope][data-v="flat"]','[data-first=mow][data-v="0"]']:
+     if pg.locator(opt).count():pg.click(opt)
+    for _ in range(6):
+     if pg.locator('#wh').count():break
+     pg.click('#nextb');pg.wait_for_timeout(60)
+    pg.select_option('#wh','specific');pg.fill('#preferred-date','2098-04-15');pg.click('#bar .call-now')
+    check('exact date remains visible on callback',pg.input_value('#preferred-date')=='2098-04-15')
+  check('callback no overflow '+mode,pg.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+  pg.fill('#nm','Synthetic QA');pg.fill('#ph','250555');pg.click('#send-call')
+  check('inline phone error '+mode,pg.locator('#ph-issue').is_visible() and pg.evaluate('document.activeElement.id')=='ph')
+  pg.fill('#ph','250-555-0199');pg.click('#send-call')
+  if mode=='unconfirmed':
+   pg.wait_for_selector('#err a');check('unconfirmed callback retains details, no receipt',not pg.locator('#done').count() and pg.input_value('#ph')=='250-555-0199')
+  else:
+   pg.wait_for_selector('#done')
+   check('phone receipt '+mode,'email' not in pg.inner_text('#done').lower() and '250-555-0199' in pg.inner_text('#done'))
+  requests=pg.evaluate("window.__requests.filter(q=>q.kind!=='visit')")
+  check('one callback without card, email or booking '+mode,len(requests)==1 and requests[0]['kind']=='quoteCallback' and 'em' not in requests[0]['contact'] and not requests[0].get('cardConsent') and not requests[0].get('visit'))
+  check('preserves timing '+mode,requests[0]['contact']['wh']=={'normal':'2098-04-15','measure':'As soon as possible'}.get(mode,'Start of the season (mid-March)'))
+  check('measurement help only when requested '+mode,requests[0]['measure']==(mode=='measure') and (mode!='measure' or requests[0]['lines']==[]))
+  check('no page errors '+mode,not errors);c.close()
  stored=None
  for width in [390,1280]:
   c,pg,errors=page(width);label=str(width)
@@ -87,7 +120,7 @@ with sync_playwright() as p:
   s=pg.locator('#req').inner_text()
   check(label+' one review, no pop-up or repeated disclosure',pg.locator('dialog,#payment-method-info').count()==0)
   check(label+' actual price, due now and frequency',all(t in s for t in ['107.84','$0.00','Biweekly lawn mowing']))
-  check(label+' only three essential visible fields',pg.locator('#req input.f:visible').count()==3)
+  check(label+' three original fields plus optional visible phone',pg.locator('#req input.f:visible').count()==4 and pg.locator('#ph').is_visible() and not pg.locator('#ph').get_attribute('required'))
   check(label+' exact consent',pg.locator('#req .confirm').inner_text().strip()=="I authorize Outside Concepts to save my card through Homeworks and Stripe. No charge, estimate acceptance or booking today.")
   check(label+' consent not prechecked and button disabled',not pg.is_checked('#card-consent') and pg.is_disabled('#card-continue'))
   check(label+' no quote sent before consent',len(quotes(pg))==0)

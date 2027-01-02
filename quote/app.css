@@ -582,3 +582,58 @@ body[data-step] .service-prompt{color:var(--fir)}
 .separate-review b {font-size:15px}
 .separate-review span {font-size:15px}
 .separate-review small {font-size:13px;line-height:1.4;color:#3e5945}
+
+/* Quote help and callback. Keep both choices visible before online setup. */
+.call-option{margin:18px 0 4px;text-align:center}
+.call-option button,.call-other,.call-form .btn{width:100%;padding:10px 12px}
+.call-form,.call-receipt{max-width:590px;margin:0 auto 18px}
+.call-summary{padding:12px 14px;background:#edf6e5;color:#123e30;border-radius:12px;overflow-wrap:anywhere}
+.call-summary p{margin:.3em 0 0}
+.call-receipt p{line-height:1.48;margin:14px 0;overflow-wrap:anywhere}
+.call-notes{margin:14px 0 4px;border-block:1px solid var(--line)}
+.call-notes summary,.call-form .l{font-weight:600}
+.call-notes summary{min-height:48px;padding:12px 0;color:var(--fir2);cursor:pointer}
+.call-form .btn{margin-top:12px}
+.call-form .f,.call-form select{font-size:18px;max-width:100%;min-width:0}
+#preferred-date{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+#call-title:focus{outline:none}
+.measure-help{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;margin:12px 0;width:100%;text-align:left;min-height:50px;border:1.5px solid var(--fir2);border-radius:12px;background:#f0f8e9;color:var(--fir);font-size:17px;font-weight:600;line-height:1.25}
+.measure-help span{font-size:16px;text-decoration:underline;text-underline-offset:3px}
+#bar .call-now{font-weight:600;border-radius:14px;background:white;color:var(--fir);border:2px solid var(--fir);padding:8px 18px;min-height:52px;font-size:18px;line-height:1.15}
+#bar .call-now:hover,.measure-help:hover{background:#ddf0e1}
+.field-issue:not(:empty){margin:4px 0 12px;color:#9a2117;font-weight:600;line-height:1.3}
+#app input[aria-invalid=true]{border:2px solid #a1261b}
+#app .help,#app .quick-row,#app .fast-quote summary,#app .lnk.sm,#app .need .nt small,#app .sz .szd,#app .sz small,#app .tile .fr,#app .svc .hd .lead,#app .location-card .help:last-child,#app .card-review-service .price small,#app .job-preview small{font-size:16px;line-height:1.32}
+#app .lnk,#app .opts button,#app .vbtn,#app .incl summary,.top .call{min-height:44px}
+#app .lnk,#app .opts button{min-width:44px}
+#app .lnk.sm{white-space:normal}
+#app .quick-row{gap:10px}
+#app .quick-row .lnk{flex-shrink:0}
+#app .stages{font-size:15px}
+#app .stages li{min-width:0}
+#bar .t small{font-size:15px}
+#app .fast-quote .btn.ghost{padding:9px 10px;margin-bottom:6px}
+#app .fast-quote #go{font-size:17px;min-height:50px;border:1.5px solid var(--fir2);border-radius:12px;margin-top:12px;padding:8px}
+#app .fast-quote .err:not(:empty),#app .field-issue{font-size:16px}
+@media(max-width:600px){
+ #app .stages{display:none}
+ #app .stepn,.top .call{font-size:17px}
+ #app .fast-quote .card-review-service{flex-wrap:wrap}
+ #app .quick-row{flex-wrap:wrap}
+ #app .need .nt small{font-size:15px}
+ body[data-step=price] #bar .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:8px}
+ body[data-step=price] #bar .t{grid-column:1/-1;display:flex;align-items:center;gap:9px;overflow-wrap:anywhere}
+ body[data-step=price] #bar .t b{white-space:nowrap;font-size:21px}
+ body[data-step=price] #bar .t small{font-size:15px}
+ body[data-step=price] #bar .btn,body[data-step=price] #bar .call-now{font-size:17px;min-width:0;min-height:50px;line-height:1.16;padding:7px 6px}
+ body[data-step=price] .foot{padding-bottom:190px}
+ html:has(body[data-step=price]){scroll-padding-bottom:172px}
+}
+@media(max-height:520px){
+ body[data-step=price] #bar .t{display:none}
+ body[data-step=price] #bar .in{justify-content:center}
+}
+@media(max-width:380px){
+ #app .card-review-service .price small{font-size:15px}
+ .measure-help{flex-wrap:wrap;gap:5px}
+}
