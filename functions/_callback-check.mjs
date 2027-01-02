@@ -2,7 +2,7 @@
 // The browser receives only a short-lived challenge. D1 keeps the signed original
 // and per-request verification keys until consumption or expiration.
 import {createChallenge,verifySolution,randomInt,deriveKey} from './_altcha-v2.mjs';
-const SITE='https://oc-quote.pages.dev';
+const SITES=new Set(['https://oc-quote.pages.dev','https://quote.outsideconcepts.ca']);
 const ttl=180000;
 const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
 const pattern=/^OCQ-(\d\d)(\d\d)(\d\d)-[A-Z0-9]{4}$/;
@@ -14,7 +14,8 @@ function recent(ref,now) {
  return Math.abs(now-t)<48*3600000&&new Date(t).toISOString().slice(0,10)===date;
 }
 function allowed(env,request,q,now){
- return new URL(request.url).origin===SITE&&request.headers.get('origin')===SITE&&
+ const origin=new URL(request.url).origin;
+ return SITES.has(origin)&&request.headers.get('origin')===origin&&
    !!env.HW_AUTH_DB&&env.CARD_AUTH_PAUSED!=='true'&&!q.botcheck&&
    Number.isFinite(q.elapsedMs)&&q.elapsedMs>=4000&&recent(q.ref,now)&&
    !q.visit&&!q.cardConsent&&!q.resumeCard&&!q.marketing&&!q.ts;
