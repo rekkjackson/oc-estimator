@@ -61,7 +61,7 @@ export async function holdForOffice({env,request,q,rec,prices,saveReview,now=Dat
  if(q.kind!=='callbackReview'||q.reviewConsent!==true||q.ts||q.botcheck||
     !Number.isFinite(q.elapsedMs)||q.elapsedMs<4000||q.marketing||q.book?.length||
     q.contact?.em||q.cardConsent||q.resumeCard||q.visit)return fail(400,'check details');
- if(new URL(request.url).origin!=='https://oc-quote.pages.dev'||!env.HW_AUTH_DB||
+ if(!['https://oc-quote.pages.dev','https://quote.outsideconcepts.ca'].includes(new URL(request.url).origin)||!env.HW_AUTH_DB||
     (env.QUOTE_REPO||'rekkjackson/oc-leads')!=='rekkjackson/oc-leads')return fail(503,'review unavailable');
  const data=fields(q,rec,prices);
  if(!data)return fail(400,'check details');
@@ -99,7 +99,7 @@ export async function createCallback({env,request,q,rec,prices,now=Date.now()},a
  const result=(status,error)=>Response.json(error?{ok:false,error}:{ok:true,ref:rec.ref,callbackConfirmed:true},{status,headers:{'cache-control':'no-store'}});
  const invalid=()=>result(400,'check details'), pending=()=>result(503,'callback not confirmed');
  if(rec.botCheck!=='passed'||q.botcheck||!Number.isFinite(q.elapsedMs)||q.elapsedMs<4000)return result(403,'verify');
- if(new URL(request.url).origin!=='https://oc-quote.pages.dev'||Number(env.HW_ONBOARDING_COMPANY_ID)!==301||
+ if(!['https://oc-quote.pages.dev','https://quote.outsideconcepts.ca'].includes(new URL(request.url).origin)||Number(env.HW_ONBOARDING_COMPANY_ID)!==301||
     Number(env.HW_ONBOARDING_USER_ID)!==350||env.CARD_AUTH_PAUSED==='true'||!env.HW_AUTH_DB)return pending();
  const data=fields(q,rec,prices);
  if(!data)return invalid();
