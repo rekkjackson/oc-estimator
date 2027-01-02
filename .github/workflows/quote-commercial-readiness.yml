@@ -1,0 +1,47 @@
+name: Quote commercial readiness
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quote-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Syntax and JSON checks
+        run: |
+          node --check quote/app.js
+          node --check quote/quote.js
+          node --check functions/_card-onboarding.mjs
+          node --check functions/_card-provider.mjs
+          node --check functions/_callback-check.mjs
+          node --check functions/_quote-callback.mjs
+          python -m json.tool ops/quote/offerings.json >/dev/null
+      - name: Bundle public quote and card APIs
+        run: |
+          npx --yes esbuild@0.25.12 functions/api/quote.js --bundle --format=esm --outfile=/tmp/filer.mjs
+          npx --yes esbuild@0.25.12 functions/api/card-setup.js --bundle --format=esm --outfile=/tmp/card.mjs
+      - name: Isolated server regressions
+        run: |
+          node ops/quote/test_filer.mjs /tmp/filer.mjs
+          node ops/quote/test_card_flow.mjs /tmp/filer.mjs /tmp/card.mjs
+      - name: Browser dependencies
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Isolated browser regressions
+        run: |
+          python ops/test/card_ui_local.py
+          python ops/test/callback_widget.py
+          python ops/test/prelaunch_ui.py

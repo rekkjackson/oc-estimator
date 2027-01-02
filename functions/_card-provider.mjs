@@ -18,6 +18,7 @@ export const HW_CARD_OPERATIONS = Object.freeze({
 });
 export const PROVIDER_ORIGIN = 'https://oc-quote.pages.dev';
 export const RETURN_URL = PROVIDER_ORIGIN + '/quote/card-return.html';
+export const isQuoteOrigin = origin => [PROVIDER_ORIGIN,'https://quote.outsideconcepts.ca'].includes(origin);
 const id = v => Number.isSafeInteger(v) && v > 0;
 const tokenOK = v => typeof v === 'string' && v.length >= 12 && v.length <= 16000 && !/[\s\x00-\x1f\x7f]/.test(v);
 export function tokenConfigured(env, now = Date.now()) {
@@ -65,7 +66,7 @@ export function cardProvider(env, fetchImpl = globalThis.fetch) {
     async create(input) { return (await call('create',{input})).createCustomer; },
     async property(input) { return (await call('property',{input})).createProperty; },
     async customer(customerId) { if (!id(customerId)) throw Error('invalid-id'); const d=await call('customer',{customerId}); if(d.company?.id!==expected||d.company.currency!=='CAD'||d.company.paymentMethodRequired!==true)throw Error('wrong-company-or-policy');return d.customer; },
-    async setup(customerId, idempotencyKey) { if (!id(customerId) || !/^ocq-v67-[A-Z0-9-]{6,80}$/.test(idempotencyKey)) throw Error('invalid-setup'); return (await call('setup',{customerId,returnUrl:RETURN_URL,idempotencyKey})).createCustomerPaymentSetup; },
+    async setup(customerId, idempotencyKey, origin=PROVIDER_ORIGIN) { if (!isQuoteOrigin(origin) || !id(customerId) || !/^ocq-v67-[A-Z0-9-]{6,80}$/.test(idempotencyKey)) throw Error('invalid-setup'); return (await call('setup',{customerId,returnUrl:origin+'/quote/card-return.html',idempotencyKey})).createCustomerPaymentSetup; },
     async sync(setupSessionId) { if (typeof setupSessionId !== 'string' || !/^[A-Za-z0-9_-]{8,255}$/.test(setupSessionId)) throw Error('invalid-session'); return (await call('sync',{setupSessionId})).syncCustomerPaymentSetup; }
   };
 }

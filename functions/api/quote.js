@@ -309,8 +309,8 @@ export async function onRequestPost({ request, env }) {
   else try { verifyPrices(q, rec, activePrices); } catch (x) { rec.priceCheck = 'unverified: check failed (' + clean(x && x.message, 80) + ')'; }
   if (priceUnavailable || /^MISMATCH/.test(rec.priceCheck)) rec.subject = '[CHECK PRICE] ' + rec.subject;
   // Requesting setup without picking a start date requires explicit service intent.
-  if (q.cardConsent?.requestService === true && q.cardConsent.accepted === true &&
-      !pricingOnly(rec.contact.timing)) rec.serviceRequested = true;
+  if (!pricingOnly(rec.contact.timing) && ((q.cardConsent?.requestService === true && q.cardConsent.accepted === true) ||
+      (q.serviceRequested === true && rec.lines.some(l=>l.kind==='priced' && l.id)))) rec.serviceRequested = true;
   const hold = paidWorkHold(rec);
   if (hold) {
     rec.paidWorkHold = hold;
@@ -601,6 +601,12 @@ export function verifyPrices(q, rec, P = PRICES) {
     if (o.fam && !o.tiers[t]) { issues.push(o.id + ': unknown level'); out.price = null; out.parts = []; return; }
     const qty = Math.round(+l.q);
     if (!(qty >= 1 && qty <= (LIMIT[o.m] || 100000))) { issues.push(o.id + ': size out of range'); out.price = null; out.parts = []; return; }
+    if (o.id==='mow' && qty>20000) {
+      if(out.kind==='priced')issues.push('mow: large lawn requires review');
+      Object.assign(out,{kind:'quickCheck',q:qty,price:null,parts:[],firstCutExtra:null,answersNeed:'photos'});
+      rec.quickCheck=[...new Set([...rec.quickCheck,'mow'])];
+      return;
+    }
     const first = l.first === true || (l.first == null && +l.firstCutExtra > 0);
     const s = OCQ.line(E, o, t, qty, f, { first, freq: out.freq === '2w' ? '2w' : '1w', times: out.times });
     const price = s.unit != null ? s.unit : s.sell, extra = s.first && s.firstSell ? r2(s.firstSell - s.sell) : null;

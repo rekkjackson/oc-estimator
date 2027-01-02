@@ -13,7 +13,7 @@ import {claimMail,emailVerification} from '../../functions/_card-email.mjs';
 import {GATE,GATE_VERSION,VERSION,validHostedURL} from '../../functions/_card-onboarding.mjs';
 const require=createRequire(import.meta.url), OCE=require('../../engine.js'), OCQ=require('../../quote/quote.js'), P=require('../../quote/prices.json'), E=OCE.Engine(P);
 const filer=await import(pathToFileURL(path.resolve(process.argv[2]))), card=await import(pathToFileURL(path.resolve(process.argv[3])));
-const SITE='https://oc-quote.pages.dev', key=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+const SITE='https://oc-quote.pages.dev', BRAND='https://quote.outsideconcepts.ca', key=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 const db = new DatabaseSync(':memory:');
 for(const type of ['auth','email','intake']) db.exec(readFileSync(new URL('./card-'+type+'.sql',import.meta.url),'utf8'));
 const cfg={
@@ -47,7 +47,7 @@ const sessionId='cs_live_synthetic_session_12345';
 const hosted='https://checkout.stripe.com/g/pay/'+sessionId+'#synthetic';
 globalThis.fetch=async(url,opt={})=>{
   const u=String(url);networkCalls++;
-  if(u==='https://challenges.cloudflare.com/turnstile/v0/siteverify')return json(200,{success:opt.body.get('response')==='valid',hostname:'oc-quote.pages.dev',action:'quote'});
+  if(u==='https://challenges.cloudflare.com/turnstile/v0/siteverify')return json(200,{success:['valid','brand-valid'].includes(opt.body.get('response')),hostname:opt.body.get('response')==='brand-valid'?'quote.outsideconcepts.ca':'oc-quote.pages.dev',action:'quote'});
   if(u.startsWith('https://api.github.com/repos/')){
     if(u.endsWith('/git/trees/main?recursive=1'))return json(200,{truncated:failAt==='tree',tree:[...files.keys()].map(path=>({type:'blob',path,sha:versions.get(path)}))});
     const p=u.split('/contents/')[1];if(!p)return json(404,{});
@@ -88,7 +88,7 @@ globalThis.fetch=async(url,opt={})=>{
     }
     if(op==='OnboardProperty'){const c=people.get(v.input.customerId);assert(c);const p={id:300+c.id,customerId:c.id,deletedStatus:'ACTIVE',address:v.input.address};c.properties.push(p);return json(200,{data:{createProperty:p}});}
     if(op==='OnboardReadback'){const c=people.get(v.customerId);assert(c);return json(200,{data:{company,customer:{...c,...readbackPatch}}});}
-    if(op==='OnboardSetup'){assert.equal(v.returnUrl,SITE+'/quote/card-return.html');assert.match(v.idempotencyKey,/^ocq-v67-OCQ-/);assert.equal(v.customerId,active);return json(200,{data:{createCustomerPaymentSetup:{id:sessionId,customerId:v.customerId,status:'PENDING',hostedUrl:hosted,expiresAt:new Date(Date.now()+86400e3).toISOString(),...setupPatch}}});}
+    if(op==='OnboardSetup'){assert([SITE,BRAND].some(origin=>v.returnUrl===origin+'/quote/card-return.html'));assert.match(v.idempotencyKey,/^ocq-v67-OCQ-/);assert.equal(v.customerId,active);return json(200,{data:{createCustomerPaymentSetup:{id:sessionId,customerId:v.customerId,status:'PENDING',hostedUrl:hosted,expiresAt:new Date(Date.now()+86400e3).toISOString(),...setupPatch}}});}
     if(op==='OnboardSync'){assert.equal(v.setupSessionId,sessionId);const c=people.get(active);if(cardPresent){c.hasPaymentMethod=true;c.paymentMethods=[{type:'card',card:{brand:'visa',last4:'4242'}}];}return json(200,{data:{syncCustomerPaymentSetup:{id:sessionId,customerId:active,status:cardPresent?'SUCCEEDED':'PENDING',hasPaymentMethod:cardPresent,card:cardPresent?{brand:'visa',last4:'4242'}:null,...syncPatch}}});}
     throw Error('Unexpected native operation '+op);
   }
@@ -359,8 +359,10 @@ for(const field of ['CARD_ON_FILE_INTAKE_ACK','CARD_ON_FILE_COMMS_ACK','CARD_ON_
 for(const [name,mutate] of [['no requested code',p=>p.cardConsent.verifyEmail=false],['multiple mail recipients',p=>p.contact.em='a,b@example.test'],['old private invitation',p=>p.cardConsent.pilot=key()],['consent unchecked',p=>p.cardConsent.accepted=false],['consent version stale',p=>p.cardConsent.version='old'],['invalid capability',p=>p.cardConsent.proof='guess'],['price only',p=>p.contact.wh='Just getting prices for now'],['timing unspecified',p=>p.contact.wh=''],['outside V9P',p=>{p.contact.pc='V9K 1A1';p.local=false;}],['bot failed',p=>p.ts='bad'],['honeypot',p=>p.botcheck='spam'],['wrong price by one cent',p=>p.lines[0].price+=.01],['stale list',p=>p.priceList='old'],['contradictory visit',p=>p.visit={date:'2027-01-01',part:'am'}],['PO box address',p=>p.contact.ad='PO Box 12'],['mixed basket',p=>{p.lines.push({id:'patio',kind:'siteVisit',q:300,tier:'Signature',t:'S',per:'once'});p.book=['patio'];}]])await test(name+' retains quote but denies setup',async()=>{const p=payload();mutate(p);const r=await quote(p);assert.equal(r.status,200);assert(!r.body.cardSetup);assert(!stored(p.ref).cardSetup);assert.equal(calls.length,0);});
 // Regression coverage for half cents in the estimate and the first-cut charge.
 for(const [q,slope,first] of [[15500,'flat',false],[38000,'flat',false],[33000,'moderate',false],[17500,'steep',true]]){
- await test('whole-cent GST allows setup for '+q+' sq ft '+slope,async()=>{
-   const p=await ready(payload({q,slope,first,freq:first?'1w':'2w'}),false), r=stored(p.ref);
+ await test('whole-cent GST and size eligibility for '+q+' sq ft '+slope,async()=>{
+   const p=payload({q,slope,first,freq:first?'1w':'2w'});
+   if(q>20000){const amount=p.lines[0].price,cents=Math.round(amount*100);assert.equal(OCQ.gstOf(amount,P.gst),Math.floor((5*cents+50)/100)/100);const response=await quote(p),r=stored(p.ref);assert.equal(response.status,200);assert(!response.body.cardSetup&&!r.cardSetup);assert.equal(r.lines[0].kind,'quickCheck');assert.equal(r.lines[0].price,null);assert(r.quickCheck.includes('mow'));assert.equal(calls.length,0);return;}
+   await ready(p,false);const r=stored(p.ref);
    for(const x of [r.billing.perVisit,r.billing.firstVisitExtra,r.estimateCheck]){
      const c=Math.round(x.subtotal*100), g=Math.floor((5*c+50)/100);
      assert.equal(x.gst,g/100);assert.equal(x.total,(c+g)/100);
@@ -742,6 +744,31 @@ await test('non-card pricing enquiry preserves start separately from booking int
   assert.equal((await quote(p)).status,200);const rec=stored(p.ref);
   assert.equal(rec.contact.requestedStart,'As soon as possible');assert.equal(rec.contact.timing,'Just getting prices for now');
   assert(rec.text.includes('As soon as possible'));assert(!rec.visit?.held&&!rec.cardSetup);
+});
+await test('explicit no-card service request preserves timing and blocks paid work',async()=>{
+  const p=payload({contact:{wh:'Start of the season (mid-March)',requestedStart:'Start of the season (mid-March)'}});delete p.cardConsent;p.serviceRequested=true;
+  assert.equal((await quote(p)).status,200);const rec=stored(p.ref);
+  assert.equal(rec.contact.requestedStart,'Start of the season (mid-March)');assert.equal(rec.contact.timing,'Start of the season (mid-March)');assert.equal(rec.serviceRequested,true);
+  assert(rec.paidWorkHold);assert(rec.paymentPolicy?.verifyBeforePaidWork);assert(!rec.cardSetup&&!rec.visit?.held);
+});
+await test('pricing-only choice overrides contradictory service intent',async()=>{
+  const p=payload({contact:{wh:'Just getting prices for now'}});delete p.cardConsent;p.serviceRequested=true;
+  assert.equal((await quote(p)).status,200);const rec=stored(p.ref);
+  assert(!rec.serviceRequested&&!rec.paidWorkHold&&!rec.cardSetup&&!rec.visit?.held);
+});
+await test('branded domain keeps card capability and hosted return on the originating host',async()=>{
+ const p=payload();p.ts='brand-valid';
+ const r=await filer.onRequestPost({env,request:post(BRAND+'/api/quote',p,BRAND)});assert.equal(r.status,200);assert.equal((await r.json()).cardSetup?.ref,p.ref);
+ const m=stored(p.ref).cardSetup;assert.equal(m.browserOrigin,BRAND);
+ const body={action:'send_code',ref:p.ref,month:'20'+p.ref.slice(4,6)+'-'+p.ref.slice(6,8),proof:p.cardConsent.proof};
+ assert.equal((await card.onRequestPost({env,request:post(SITE+'/api/card-setup',body,SITE)})).status,403);
+ const sent=await card.onRequestPost({env,request:post(BRAND+'/api/card-setup',body,BRAND)});assert.equal((await sent.json()).delivery,'sent');
+ const started=await card.onRequestPost({env,request:post(BRAND+'/api/card-setup',{...body,action:'start',code:envelope.code},BRAND)});assert.equal((await started.json()).state,'checkout');
+ assert.equal(calls.find(c=>c.op==='OnboardSetup').v.returnUrl,BRAND+'/quote/card-return.html');
+});
+await test('mowing threshold is inclusive at 20,000 and review begins at 20,001',async()=>{
+ await ready(payload({q:20000}),false);
+ const p=payload({q:20001});const response=await quote(p),r=stored(p.ref);assert.equal(response.status,200);assert(!response.body.cardSetup&&!r.cardSetup);assert.equal(r.lines[0].kind,'quickCheck');assert.equal(r.lines[0].price,null);
 });
 // Review only. A failed check must not create a public path to native tasks.
 function manualRequest(){
