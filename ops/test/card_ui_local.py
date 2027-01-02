@@ -33,6 +33,7 @@ mock='''({prices,variant,stored})=>{
   if(url==='prices.json')return new Response(JSON.stringify(prices),{headers:{'content-type':'application/json'}});
   if(url==='/api/quote?slots=1')return new Response(JSON.stringify({ok:false}));
   const q=JSON.parse(opt.body||'{}');window.__requests.push({url,...q});
+  if(url==='/api/quote'&&q.kind==='callbackReview')return Response.json({ok:true,ref:q.ref,reviewReceived:variant==='office',callbackConfirmed:false},{status:202});
   if(url==='/api/quote'&&q.kind==='quoteCallback')return Response.json({ok:true,ref:q.ref,callbackConfirmed:variant!=='unconfirmed'});
   if(url==='/api/quote'&&q.cardConsent&&window.__variant==='retry'&&!q.resumeCard)return new Response(JSON.stringify({ok:true,ref:q.ref,retryCheck:true}));
   if(url==='/api/quote')return new Response(JSON.stringify({ok:true,ref:q.ref,text:'off',...(q.cardConsent&&window.__variant!=='mismatch'?{cardSetup:{ref:q.ref,month:'20'+q.ref.slice(4,6)+'-'+q.ref.slice(6,8)}}:{})}));
@@ -122,6 +123,26 @@ with sync_playwright() as p:
   pg.wait_for_selector('#done')
   sends=pg.evaluate("window.__requests.filter(q=>q.kind==='quoteCallback')")
   check(scenario+' one confirmed send, same reference and start',len(sends)==1 and sends[0]['ts']=='fresh' and sends[0]['contact']['wh']=='2098-04-15' and not errors and (scenario!='server' or pg.evaluate('window.__rejected.ref')==sends[0]['ref']))
+  c.close()
+ for variant in ['office','lost-review']:
+  c,pg,errors=page(320,variant)
+  seed(pg);pg.click('#req [data-phone-help=quote]')
+  pg.fill('#nm','Synthetic Office Test');pg.fill('#ph','2505550136')
+  pg.select_option('#wh','specific');pg.fill('#preferred-date','2098-04-15')
+  pg.evaluate("""()=>{P.online.turnstileSiteKey='isolated';window.turnstile={render:(n,o)=>{window.qaw=o;return 0},remove(){}}}""")
+  pg.click('#send-call');pg.evaluate("window.qaw['error-callback']('local')")
+  pg.wait_for_selector('#send-review:enabled')
+  check(variant+' failed check offers review but never forwards automatically',pg.is_visible('#send-review') and not pg.evaluate("window.__requests.some(q=>q.kind==='callbackReview'||q.kind==='quoteCallback')"))
+  pg.click('#send-review')
+  if variant=='office':
+   pg.wait_for_selector('#done')
+   check('office-only receipt, exact date, no false confirmation','Our office received' in pg.inner_text('#done') and '2098' in pg.inner_text('#done') and 'We’ll call you' not in pg.inner_text('#done'))
+  else:
+   pg.wait_for_selector('#err a')
+   check('no false office confirmation when save fails',not pg.locator('#done').count() and pg.input_value('#preferred-date')=='2098-04-15')
+  req=pg.evaluate("window.__requests.filter(q=>q.kind!=='visit')")
+  check(variant+' one explicit office request with the original timing and phone only',len(req)==1 and req[0]['kind']=='callbackReview' and req[0]['reviewConsent'] and not req[0].get('ts') and req[0]['contact']['wh']=='2098-04-15' and not errors)
+  check(variant+' no narrow screen overflow',pg.evaluate('document.documentElement.scrollWidth<=innerWidth'))
   c.close()
  for width,mode in [(320,'measure'),(390,'normal'),(768,'unconfirmed'),(1280,'card')]:
   c,pg,errors=page(width,mode)

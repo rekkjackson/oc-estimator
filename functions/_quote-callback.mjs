@@ -52,6 +52,49 @@ async function hw(token,query,variables) {
  if(!j.data||j.errors?.length)throw Error('Unconfirmed response');
  return j.data;
 }
+const table='CREATE TABLE IF NOT EXISTS quote_callbacks_v1 (ref TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, created INTEGER NOT NULL, event_id INTEGER)';
+// The office route only files an unverified request. It cannot write Homeworks,
+// send a message or approve a request. Share the primary key with the direct
+// route, so a delayed request, tab or double tap cannot start both workflows.
+export async function holdForOffice({env,request,q,rec,prices,saveReview,now=Date.now()}) {
+ const fail=(status,error)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
+ if(q.kind!=='callbackReview'||q.reviewConsent!==true||q.ts||q.botcheck||
+    !Number.isFinite(q.elapsedMs)||q.elapsedMs<4000||q.marketing||q.book?.length||
+    q.contact?.em||q.cardConsent||q.resumeCard||q.visit)return fail(400,'check details');
+ if(new URL(request.url).origin!=='https://oc-quote.pages.dev'||!env.HW_AUTH_DB||
+    (env.QUOTE_REPO||'rekkjackson/oc-leads')!=='rekkjackson/oc-leads')return fail(503,'review unavailable');
+ const data=fields(q,rec,prices);
+ if(!data)return fail(400,'check details');
+ const {title,description,identity}=data,{ref}=rec;
+ const day='20'+ref.slice(4,6)+'-'+ref.slice(6,8)+'-'+ref.slice(8,10);
+ if(!requestedStart(day)||Math.abs(new Date(day+'T12:00:00Z')-now)>48*3600000)return fail(400,'check details');
+ const db=env.HW_AUTH_DB,tag='review:'+await fingerprint(identity);
+ const conflict=()=>fail(409,'reference already used');
+ try{
+   await db.prepare(table).bind().run();
+   const state=()=>db.prepare('SELECT fingerprint,event_id FROM quote_callbacks_v1 WHERE ref=?').bind(ref).first();
+   let row=await state();
+   if(!row){
+     if(/^20\d\d-/.test(identity[3])&&identity[3]<today(now))return fail(400,'check details');
+     await db.prepare('INSERT OR IGNORE INTO quote_callbacks_v1(ref,fingerprint,created) VALUES(?,?,?)').bind(ref,tag,now).run();
+     row=await state();
+   }
+   if(!row||row.fingerprint!==tag||row.event_id!=null)return conflict();
+   const [name,phone,postal,timing,measure,services,address,notes]=identity;
+   const record={
+     kind:'quote',ref,receivedAt:rec.receivedAt,subject:'Office review required — phone request '+ref,
+     botCheck:'unverified: manual review only',priceCheck:'unverified: confirm with office',
+     reviewRequired:true,callbackOnly:true,serviceRequested:false,marketing:false,
+     contact:{name,phone,postal,address,notes,timing,requestedStart:timing,email:''},
+     services,measure,lines:[],siteVisit:[],quickCheck:[],outsideArea:[],local:false,
+     text:'HOLD for office review. Check for an existing callback by reference and phone before action. '+description,
+     suggestedCallback:{title,description},reviewKey:tag
+   };
+   const ok=await saveReview('leads/quotes/'+day.slice(0,7)+'/'+ref+'.json',record);
+   if(ok!==true)return fail(503,'review not confirmed');
+   return Response.json({ok:true,ref,reviewReceived:true,callbackConfirmed:false},{status:202,headers:{'cache-control':'no-store'}});
+ }catch{return fail(503,'review not confirmed');}
+}
 export async function createCallback({env,request,q,rec,prices,now=Date.now()},authorize=getOAuthToken) {
  const result=(status,error)=>Response.json(error?{ok:false,error}:{ok:true,ref:rec.ref,callbackConfirmed:true},{status,headers:{'cache-control':'no-store'}});
  const invalid=()=>result(400,'check details'), pending=()=>result(503,'callback not confirmed');
@@ -66,7 +109,7 @@ export async function createCallback({env,request,q,rec,prices,now=Date.now()},a
  const conflict=()=>result(409,'reference already used');
  const matches=e=>e&&Number.isSafeInteger(e.id)&&e.id>0&&e.type==='TODO'&&e.title===title&&e.description===description&&e.isDeleted===false;
  try{
-   await stmt('CREATE TABLE IF NOT EXISTS quote_callbacks_v1 (ref TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, created INTEGER NOT NULL, event_id INTEGER)').run();
+   await stmt(table).run();
    const prior=await stmt('SELECT fingerprint,event_id FROM quote_callbacks_v1 WHERE ref=?',ref).first();
    if(prior&&prior.fingerprint!==hash)return conflict();
    if(prior?.event_id)return result(200);

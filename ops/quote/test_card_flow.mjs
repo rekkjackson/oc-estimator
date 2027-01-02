@@ -743,4 +743,49 @@ await test('non-card pricing enquiry preserves start separately from booking int
   assert.equal(rec.contact.requestedStart,'As soon as possible');assert.equal(rec.contact.timing,'Just getting prices for now');
   assert(rec.text.includes('As soon as possible'));assert(!rec.visit?.held&&!rec.cardSetup);
 });
+// Review only. A failed check must not create a public path to native tasks.
+function manualRequest(){
+ const p=callRequest();p.kind='callbackReview';p.reviewConsent=true;
+ delete p.ts;return p;
+}
+await test('review replay keeps one private, unverified phone-only request with requested timing',async()=>{
+ const p=manualRequest(),a=await quote(p);assert.equal(a.status,202);
+ assert.deepEqual(a.body,{ok:true,ref:p.ref,reviewReceived:true,callbackConfirmed:false});
+ const rec=stored(p.ref);assert(rec.reviewRequired&&rec.callbackOnly&&!rec.serviceRequested);
+ assert.equal(rec.contact.requestedStart,p.contact.wh);assert.equal(rec.botCheck,'unverified: manual review only');
+ assert(rec.suggestedCallback.description.includes('Requested service start: '+p.contact.wh));
+ assert(rec.suggestedCallback.description.includes('$82.95 incl. GST'));
+ const before=versions.get(recordPath(p.ref));
+ assert.equal((await quote(p)).status,202);assert.equal(versions.get(recordPath(p.ref)),before);
+ p.contact.wh='Next season';assert.equal((await quote(p)).status,409);
+ assert(!calls.length&&!people.size&&!envelope&&!files.has('leads/slots.json'));
+});
+await test('review requires consent and blocks hidden spam fields, booking and payment setup',async()=>{
+ for(const patch of [{reviewConsent:false},{cardConsent:{}},{visit:{}},{botcheck:'filled'},{ts:'valid'},{marketing:true}]){
+   const p=Object.assign(manualRequest(),patch);assert((await quote(p)).status>=400);assert(!stored(p.ref));
+ }
+ assert(!calls.length&&!envelope);
+});
+await test('failed check by itself files nothing, explicit office review prevents a second direct action',async()=>{
+ const p=manualRequest();const bad={...p,kind:'quoteCallback'};delete bad.reviewConsent;
+ assert.equal((await quote(bad)).status,403);assert(!stored(p.ref));
+ assert.equal((await quote(p)).status,202);
+ assert.equal((await quote({...bad,ts:'valid'})).status,409);
+ assert(!calls.length&&!envelope);
+});
+await test('one outcome when manual and direct submissions race',async()=>{
+ const p=manualRequest(),a=await Promise.all([quote({...p,kind:'quoteCallback',ts:'valid',reviewConsent:false}),quote(p)]);
+ assert.equal(Number(!!stored(p.ref))+opCount('NewQuoteCallback'),1);
+ assert.equal(a.filter(r=>r.body.ok).length,1);
+});
+await test('never acknowledge a different or unreadable office record',async()=>{
+ const p=manualRequest(),path='leads/quotes/20'+p.ref.slice(4,6)+'-'+p.ref.slice(6,8)+'/'+p.ref+'.json';
+ files.set(path,{kind:'quote',ref:p.ref,subject:'existing'});versions.set(path,'existing');
+ assert.equal((await quote(p)).status,503);assert.equal(files.get(path).subject,'existing');
+ assert(!calls.length&& !envelope);
+});
+await test('a direct callback cannot be filed as a second manual one',async()=>{
+ const p=manualRequest();assert.equal((await quote({...p,kind:'quoteCallback',ts:'valid',reviewConsent:false})).status,200);
+ assert.equal((await quote(p)).status,409);assert(!stored(p.ref));assert.equal(opCount('NewQuoteCallback'),1);
+});
 console.log(`${passed}/${passed+failed} actual handler checks passed; all provider and GitHub calls isolated`);process.exit(failed?1:0);

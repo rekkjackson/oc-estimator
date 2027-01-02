@@ -1673,7 +1673,12 @@ function callView(L,T){
  <div id="tsbox" class="verify-inline"></div>
  <button type="button" class="lnk" id="cancel-check" hidden>Cancel check and edit my details</button>
  <div id="err" tabindex="-1" class="err" role="alert"></div>
- <button type="submit" id="send-call" class="btn">Request a call</button></form>`;
+ <button type="submit" id="send-call" class="btn">Request a call</button>
+ <details class="call-notes" id="office-choice">
+ <summary>Having trouble with the check?</summary>
+ <p class="help">Send these details to our office instead. We’ll review your request before arranging a phone call. No email or card needed.</p>
+ <button type="submit" id="send-review" class="btn ghost">Send to the office for review</button>
+ </details></form>`;
  for(const k of ['nm','ph','ad','nt']){
    const el=$('#'+k);el.value=S.c[k]||'';
    el.oninput=el.onchange=()=>{S.c[k]=el.value;keep();if(k==='nm'||k==='ph')step();};
@@ -1692,6 +1697,7 @@ function callView(L,T){
    if(!/^1?[2-9]\d{2}[2-9]\d{6}$/.test(ph.replace(/[\s+.()-]/g,'')))return fieldError($('#ph'),'Enter your 10-digit phone number, including the area code.');
    if(!dateOK())return;
    const wh=whNow(L),ref=S.ref;
+   const office=e.submitter?.id==='send-review',choice=$('#office-choice'),review=$('#send-review');
    const payload={kind:'quoteCallback',ref,measure,services:L.map(l=>l.id),contact:{nm,ph,wh,pc:pcNorm(S.pc),ad:$('#ad').value.trim(),nt:$('#nt').value.trim()},
      lines:measure?[]:sysLines(L),priceList:P.built,local:mode()==='local',f:S.f,pairs:pairsOut(),botcheck:$('#hp').value,elapsedMs:Math.max(0,Date.now()-S.started)};
    sending=true;keep();
@@ -1699,12 +1705,44 @@ function callView(L,T){
    controls.forEach(el=>el.disabled=true);
    err.textContent='';
    let cancelled=false;
-   const retryCheck=()=>{
+   const retryCheck=(server=false)=>{
+     const cause=server?'The check wasn’t accepted.':tsErr.startsWith('check failed')?'The check didn’t finish.':tsErr.includes('timed out')?'The check ran out of time.':'The check couldn’t load.';
      status.textContent='';
      btn.textContent='Try again to request a call';
-     err.innerHTML='Your request hasn’t been sent. Your details are still here. Try again for a new check or call <a href="tel:'+TEL+'">'+PHONE+'</a>.';
+     choice.open=true;
+     err.innerHTML='Your request hasn’t been sent. '+cause+' Your details are still here. Try again, send to the office below or call <a href="tel:'+TEL+'">'+PHONE+'</a>.';
      err.focus();err.scrollIntoView({block:'center'});
    };
+   if(office){
+     // A separate, explicit request for manual review. No automatic callback
+     // is claimed or initiated from this path, even on a successful save.
+     payload.kind='callbackReview';payload.reviewConsent=true;
+     status.textContent='Sending to our office for review…';
+     review.textContent='Sending…';
+     try{
+       const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(30000)});
+       const saved=await r.json();
+       if(!form.isConnected)return;
+       if(r.status!==202||saved.ok!==true||saved.ref!==ref||saved.reviewReceived!==true||saved.callbackConfirmed!==false)throw Error('review not confirmed');
+       tsDetach();S.sent={how:'form',officeReview:true,c:payload.contact};S.callMode='';keep();step();
+       $('#bar').hidden=true;
+       $('#app').innerHTML=`<div role="status" id="done" tabindex="-1" class="card call-receipt">
+         <h2>Our office received your request</h2>
+         <p>Thanks, ${esc(nm)}. We’ll review your request for ${services} before arranging a call to <b>${esc(ph)}</b>.</p>
+         <p>${measure?'You asked for help measuring the lawn.<br>':''}Requested start<br><b>${esc(startLabel(wh))}</b></p>
+         <p>No need to send it again. No work or visit has been booked. No payment is due.</p>
+         <p>Reference <b>${esc(ref)}</b></p><a href="tel:${TEL}">Call us at ${PHONE}</a></div>`;
+       window.scrollTo(0,0);$('#done').focus({preventScroll:true});
+     }catch{
+       err.innerHTML='We couldn’t confirm that our office received your request. Your details are here. Please call <a href="tel:'+TEL+'">'+PHONE+'</a> and give reference '+esc(ref)+'.';
+       err.focus();err.scrollIntoView({block:'center'});
+     }finally{
+       sending=false;controls.forEach(el=>el.disabled=false);
+       if(form.isConnected){status.textContent='';review.textContent='Retry office review';}
+     }
+     return;
+   }
+   choice.open=false;
    status.textContent='Checking before we send…';
    btn.textContent='Waiting for verification…';
    cancel.hidden=false;
@@ -1714,7 +1752,7 @@ function callView(L,T){
      cancel.hidden=true;cancel.onclick=null;
      if(!form.isConnected)return;
      if(cancelled){status.textContent='Check cancelled. Nothing was sent. You can edit your details.';btn.textContent='Request a call';return;}
-     if(ON().turnstileSiteKey&&!payload.ts){tsDetach();retryCheck();return;}
+     if(ON().turnstileSiteKey&&!payload.ts){retryCheck();tsDetach();return;}
      tsDetach();
      status.textContent='Sending your callback request…';
      btn.textContent='Sending…';
@@ -1722,7 +1760,7 @@ function callView(L,T){
      const res=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(35000)});
      const j=await res.json();
      if(!res.ok||j.ok!==true||j.ref!==ref||j.callbackConfirmed!==true){
-       if(res.status===403&&j.error==='verify'){retryCheck();return;}
+       if(res.status===403&&j.error==='verify'){retryCheck(true);return;}
        if(res.status===429){err.textContent='Your request hasn’t been sent. Please wait a moment and try again or call '+PHONE+'.';err.focus();return;}
        throw Error('unconfirmed');
      }

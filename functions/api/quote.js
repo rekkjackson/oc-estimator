@@ -16,7 +16,7 @@
    and a written proposal) go to leads/commercial/<YYYY-MM>/<ref>.json with the same guards, bot check and text-back.
    Prices are never taken on trust: every priced line is recomputed here from quote/prices.json with the same engine the
    page uses (verifyPrices). The server figure is what gets filed; a difference is flagged for the office, the lead is still kept. */
-import {createCallback, requestedStart} from '../_quote-callback.mjs';
+import {createCallback, requestedStart, holdForOffice} from '../_quote-callback.mjs';
 import OCE from '../../engine.js';
 import OCQ from '../../quote/quote.js';
 import PRICES from '../../quote/prices.json';
@@ -259,6 +259,21 @@ export async function onRequestPost({ request, env }) {
     page: clean(q.page, 200), priceList: clean(q.priceList, 20),
     country: (request.cf && request.cf.country) || '',
   };
+  if(q.kind==='callbackReview'){
+    if(typeof caches!=='undefined'&&(await limited(request,'office-callback',3)||await limited(request,'office-callback-all',20,true)))return json({ok:false,error:'too many requests'},429);
+    if(!hp&&!priceUnavailable&&q.measure!==true){
+      try{verifyPrices(q,rec,activePrices);}catch{rec.priceCheck='unverified';}
+    }
+    return holdForOffice({env,request,q,rec,prices:activePrices,saveReview:async(file,held)=>{
+      // Only create. Never replace a quote, an older submission or a staff decision.
+      const saved=await putVersion(env,repo,file,'Phone request for office review '+held.ref,held,null);
+      if(saved!==true&&saved!==409&&saved!==422&&saved!=='network')return false;
+      const copy=(await readRecord(env,repo,file))?.rec;
+      return copy?.ref===held.ref&&copy.reviewRequired===true&&copy.reviewKey===held.reviewKey&&
+        copy.botCheck===held.botCheck&&copy.contact?.requestedStart===held.contact.requestedStart&&
+        copy.contact?.phone===held.contact.phone&&copy.suggestedCallback?.title===held.suggestedCallback.title;
+    }});
+  }
   if(q.kind==='quoteCallback'){
     if(!hp && botCheck==='passed' && !priceUnavailable && q.measure!==true){
       try { verifyPrices(q,rec,activePrices); } catch { rec.priceCheck='unverified'; }
